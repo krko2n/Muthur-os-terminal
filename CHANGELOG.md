@@ -19,6 +19,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 - First-boot setup opens as a SETTINGS tab inside the main window instead of a floating dialog; choices apply live.
 - On-screen keyboard matches eDEX-UI: flat keys, solid fill while pressed, a blink on release, outlined space bar and a seamless L-shaped Enter.
 - The boot screen follows the selected theme instead of a fixed dark blue.
+- README rewritten: screenshots, a three-command quick start, start-at-boot and theme status-colour tables, the terminal-only CLI, current tab and globe names, and troubleshooting for blank windows and the boot session. Outdated labels and the manual uninstall list were replaced with `make uninstall`.
 
 ### Fixed
 - WebKit aborted on the first sound (blank window) because the installer and PKGBUILD did not pull in gst-plugins-base/good (autoaudiosink).
