@@ -173,3 +173,60 @@ export function renderMuthurConfig(result: MuthurConfigLoadResult): string {
     `  baseUrl: ${result.config.ai.baseUrl}`,
   ].join('\n');
 }
+
+export interface ConfigValidation {
+  readonly path: string;
+  readonly exists: boolean;
+  readonly errors: string[];
+  readonly warnings: string[];
+}
+
+const KNOWN_KEYS: Record<string, readonly string[]> = { ai: ['model', 'base_url'] };
+
+/** Checks the config file for syntax errors, unknown keys and bad values. A missing file is valid. */
+export function validateMuthurConfig(configPath = resolveMuthurConfigPath()): ConfigValidation {
+  if (!fs.existsSync(configPath)) {
+    return { path: configPath, exists: false, errors: [], warnings: [] };
+  }
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  let tables: TomlTable;
+  try {
+    tables = parseConfigToml(fs.readFileSync(configPath, 'utf8'));
+  } catch (error) {
+    return { path: configPath, exists: true, errors: [error instanceof Error ? error.message : String(error)], warnings };
+  }
+
+  for (const [section, values] of Object.entries(tables)) {
+    const keys = Object.keys(values);
+    if (section === '' && keys.length) warnings.push(`Keys outside a [section] are ignored: ${keys.join(', ')}`);
+    if (section === '') continue;
+    const known = KNOWN_KEYS[section];
+    if (!known) {
+      warnings.push(`Unknown section [${section}] is ignored`);
+      continue;
+    }
+    for (const key of keys) {
+      if (!known.includes(key)) warnings.push(`Unknown key '${section}.${key}' is ignored (known: ${known.join(', ')})`);
+    }
+  }
+
+  const ai = tables.ai ?? {};
+  if (ai.model !== undefined && (typeof ai.model !== 'string' || !ai.model.trim())) {
+    errors.push("ai.model must be a non-empty string");
+  }
+  if (ai.base_url !== undefined) {
+    if (typeof ai.base_url !== 'string' || !/^https?:\/\/[^\s/]+/.test(ai.base_url)) {
+      errors.push(`ai.base_url must be an http(s) URL, got ${JSON.stringify(ai.base_url)}`);
+    }
+  }
+  return { path: configPath, exists: true, errors, warnings };
+}
+
+export function renderConfigValidation(v: ConfigValidation): string {
+  if (!v.exists) return `Config OK: ${v.path} not found, defaults apply.`;
+  const lines = [v.errors.length ? `Config INVALID: ${v.path}` : `Config OK: ${v.path}`];
+  for (const e of v.errors) lines.push(`  error: ${e}`);
+  for (const w of v.warnings) lines.push(`  warning: ${w}`);
+  return lines.join('\n');
+}
