@@ -293,7 +293,60 @@ fn search_zim_with_kiwix(
     }
 }
 
+/// Folders that may hold content packs, in priority order. Same order as
+/// `packRoots` in src/core/paths.ts and the list in docs/PACKAGE_FORMAT.md, so
+/// the desktop and the `muthur` CLI read the same packs.
+pub fn content_pack_roots(get_env: impl Fn(&str) -> Option<String>) -> Vec<PathBuf> {
+    let non_empty = |key: &str| get_env(key).filter(|value| !value.is_empty());
+    let mut roots = Vec::new();
+    if let Some(dir) = non_empty("MUTHUR_PACKS_DIR") {
+        roots.push(PathBuf::from(dir));
+    }
+    let data_home = non_empty("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| non_empty("HOME").map(|home| PathBuf::from(home).join(".local").join("share")));
+    if let Some(data_home) = data_home {
+        roots.push(data_home.join("muthur").join("packs"));
+    }
+    roots.push(PathBuf::from("/usr/local/share/muthur/packs"));
+    roots.push(PathBuf::from("/usr/share/muthur/packs"));
+    roots
+}
+
+/// The `wiki` folder of every installed pack (manifests and other pack files
+/// are not wiki content).
+fn pack_wiki_dirs(pack_roots: &[PathBuf]) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for root in pack_roots {
+        let Ok(entries) = fs::read_dir(root) else {
+            continue;
+        };
+        let mut packs: Vec<PathBuf> = entries
+            .flatten()
+            .map(|entry| entry.path().join("wiki"))
+            .collect();
+        packs.sort();
+        dirs.extend(packs.into_iter().filter(|wiki| wiki.is_dir()));
+    }
+    dirs
+}
+
 pub fn search_offline_wiki(query: &str, limit: usize) -> Vec<OfflineWikiHit> {
+    let pack_dir = offline_pack_dir();
+    let mut roots = vec![
+        pack_dir.join("wiki"),
+        pack_dir.join("docs"),
+        std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join("docs"),
+    ];
+    roots.extend(pack_wiki_dirs(&content_pack_roots(|key| {
+        std::env::var(key).ok()
+    })));
+    search_offline_wiki_in(&roots, query, limit)
+}
+
+fn search_offline_wiki_in(roots: &[PathBuf], query: &str, limit: usize) -> Vec<OfflineWikiHit> {
     let mut terms = query_terms(query);
     if terms.is_empty() {
         terms = vec![
@@ -305,15 +358,6 @@ pub fn search_offline_wiki(query: &str, limit: usize) -> Vec<OfflineWikiHit> {
         ];
     }
 
-    let pack_dir = offline_pack_dir();
-    let roots = [
-        pack_dir.join("wiki"),
-        pack_dir.join("docs"),
-        std::env::current_dir()
-            .unwrap_or_else(|_| PathBuf::from("."))
-            .join("docs"),
-    ];
-
     let mut hits = Vec::new();
     for root in roots {
         if !root.exists() {
@@ -321,17 +365,30 @@ pub fn search_offline_wiki(query: &str, limit: usize) -> Vec<OfflineWikiHit> {
         }
 
         let mut files = Vec::new();
-        collect_searchable_files(&root, 0, &mut files);
+        collect_searchable_files(root, 0, &mut files);
         for file in files {
             search_plain_file(&file, &terms, &mut hits);
         }
 
-        search_zim_with_kiwix(&root, query, &terms, &mut hits);
+        search_zim_with_kiwix(root, query, &terms, &mut hits);
     }
 
     hits.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.title.cmp(&b.title)));
     hits.truncate(limit.max(1));
     hits
+}
+
+/// Shortens `text` to at most `max` bytes without splitting a UTF-8 character
+/// (String::truncate panics inside one).
+fn truncate_on_char_boundary(text: &mut String, max: usize) {
+    if text.len() <= max {
+        return;
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
 }
 
 pub fn build_offline_wiki_context(query: &str, limit: usize) -> Option<String> {
@@ -349,7 +406,7 @@ pub fn build_offline_wiki_context(query: &str, limit: usize) -> Option<String> {
     }
 
     if context.len() > 7000 {
-        context.truncate(7000);
+        truncate_on_char_boundary(&mut context, 7000);
         context.push_str("\n[offline context truncated]");
     }
 
@@ -559,5 +616,82 @@ impl OllamaClient {
             response = self.generate(prompt) => response,
             _ = &mut cancel => Err(anyhow::anyhow!("AI request cancelled")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        content_pack_roots, pack_wiki_dirs, search_offline_wiki_in, truncate_on_char_boundary,
+    };
+    use std::path::PathBuf;
+
+    fn env<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
+        move |key| {
+            pairs
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.to_string())
+        }
+    }
+
+    #[test]
+    fn pack_roots_follow_the_documented_order() {
+        let roots = content_pack_roots(env(&[
+            ("MUTHUR_PACKS_DIR", "/opt/packs"),
+            ("XDG_DATA_HOME", "/data"),
+            ("HOME", "/home/u"),
+        ]));
+        let expected: Vec<PathBuf> = [
+            "/opt/packs",
+            "/data/muthur/packs",
+            "/usr/local/share/muthur/packs",
+            "/usr/share/muthur/packs",
+        ]
+        .iter()
+        .map(PathBuf::from)
+        .collect();
+        assert_eq!(roots, expected);
+    }
+
+    #[test]
+    fn pack_roots_fall_back_to_home_and_ignore_empty_values() {
+        let roots = content_pack_roots(env(&[
+            ("MUTHUR_PACKS_DIR", ""),
+            ("XDG_DATA_HOME", ""),
+            ("HOME", "/home/u"),
+        ]));
+        assert_eq!(roots[0], PathBuf::from("/home/u/.local/share/muthur/packs"));
+        assert_eq!(roots.len(), 3);
+    }
+
+    #[test]
+    fn the_desktop_finds_the_shipped_manual_pack() {
+        let packs = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("packs");
+        let wiki_dirs = pack_wiki_dirs(&[packs]);
+        assert!(
+            wiki_dirs
+                .iter()
+                .any(|dir| dir.ends_with("muthur-manual/wiki")),
+            "{wiki_dirs:?}"
+        );
+        let hits = search_offline_wiki_in(&wiki_dirs, "keyboard shortcuts", 3);
+        assert!(
+            hits.iter().any(|hit| hit.title == "Keyboard shortcuts"),
+            "no manual hit"
+        );
+    }
+
+    #[test]
+    fn truncation_never_splits_a_character() {
+        let mut text = format!("{}\u{2603}tail", "a".repeat(6999));
+        assert!(!text.is_char_boundary(7000));
+        truncate_on_char_boundary(&mut text, 7000);
+        assert_eq!(text.len(), 6999);
+        let mut short = String::from("ok");
+        truncate_on_char_boundary(&mut short, 7000);
+        assert_eq!(short, "ok");
     }
 }
