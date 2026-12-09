@@ -48,8 +48,19 @@ function trackedFiles() {
   }
 }
 
+function isSymlink(file) {
+  try {
+    return fs.lstatSync(path.join(ROOT, file)).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 function shouldCheck(file) {
   if (EXCLUDED.some(pattern => pattern.test(file))) return false;
+  // Symlinks have no content of their own; distro overlays link to paths that
+  // only exist inside the built image (e.g. /usr/lib/systemd/system/...).
+  if (isSymlink(file)) return false;
   return TEXT_EXTENSIONS.has(path.posix.extname(file).toLowerCase());
 }
 
