@@ -32,7 +32,8 @@ done
 die() { echo "build-iso: $*" >&2; exit 1; }
 
 [ "$(id -u)" -eq 0 ] || die "must run as root (mkarchiso needs it)"
-command -v mkarchiso >/dev/null || die "archiso is not installed (pacman -S archiso)"
+command -v mkarchiso >/dev/null || die "archiso is not installed (pacman -S archiso grub)"
+command -v grub-install >/dev/null || die "grub is not installed; the UEFI boot mode needs it (pacman -S grub)"
 [ -d "$BASELINE" ] || die "archiso baseline profile not found at $BASELINE"
 [ -n "$PACKAGES_DIR" ] || die "--packages <dir> is required (build them with makepkg in packaging/arch)"
 PACKAGES_DIR="$(cd "$PACKAGES_DIR" && pwd)"

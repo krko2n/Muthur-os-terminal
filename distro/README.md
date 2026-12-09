@@ -14,7 +14,7 @@ What you get when it boots:
 
 ## Build
 
-On Arch Linux, as root, with `archiso` installed:
+On Arch Linux, as root, with `archiso` and `grub` installed (`pacman -S archiso grub`):
 
 ```bash
 # 1. Build the packages (as a normal user)
