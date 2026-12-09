@@ -69,5 +69,6 @@ fi
 sleep 0.5
 
 echo "[$(date)] Handing display to MUTHUR"
-MUTHUR_BIN="$(command -v muthur-bin 2>/dev/null || echo /usr/local/bin/muthur-bin)"
+# install.sh ships the app as muthur-bin; the Arch package as muthur-os-terminal.
+MUTHUR_BIN="$(command -v muthur-bin 2>/dev/null || command -v muthur-os-terminal 2>/dev/null || echo /usr/local/bin/muthur-bin)"
 exec "$SESSION_HOST" -d -- "$MUTHUR_BIN" --fullscreen-force --session-mode
