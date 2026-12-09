@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# Builds the MUTHUR OS live ISO (Bare Core preset: terminal-only, no GUI).
+# Builds a MUTHUR OS live ISO.
 #
-# Runs on Arch Linux as root with the archiso package installed.
-#   distro/build-iso.sh --packages <dir-with-muthur-*.pkg.tar.zst> [--out <dir>] [--work <dir>]
+# Runs on Arch Linux as root with archiso and grub installed.
+#   distro/build-iso.sh --packages <dir-with-muthur-*.pkg.tar.zst> [--preset bare-core|session]
+#                       [--out <dir>] [--work <dir>]
+#
+# Presets: bare-core (default) is terminal-only with no GUI toolkit; session
+# boots straight into the MUTHUR desktop in the cage compositor.
 #
 # The repo keeps only MUTHUR's overlay (distro/profile); it is applied on top
 # of the upstream archiso "baseline" profile so Arch's boot files stay current.
@@ -13,6 +17,7 @@ PROFILE_SRC="$SCRIPT_DIR/profile"
 BASELINE="/usr/share/archiso/configs/baseline"
 PACKAGES_DIR=""
 OUT_DIR="$PWD/out"
+PRESET="bare-core"
 WORK_DIR="${TMPDIR:-/tmp}/muthur-iso-work"
 
 usage() {
@@ -23,6 +28,7 @@ while [ "$#" -gt 0 ]; do
     case "$1" in
         --packages) PACKAGES_DIR="$2"; shift 2 ;;
         --out) OUT_DIR="$2"; shift 2 ;;
+        --preset) PRESET="$2"; shift 2 ;;
         --work) WORK_DIR="$2"; shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
@@ -39,6 +45,14 @@ command -v grub-install >/dev/null || die "grub is not installed; the UEFI boot 
 PACKAGES_DIR="$(cd "$PACKAGES_DIR" && pwd)"
 compgen -G "$PACKAGES_DIR/muthur-cli-git-*.pkg.tar.zst" >/dev/null \
     || die "no muthur-cli-git package in $PACKAGES_DIR"
+case "$PRESET" in
+    bare-core) ISO_NAME="muthur-os"; ISO_APP="MUTHUR OS live (Bare Core)" ;;
+    session)
+        ISO_NAME="muthur-os-session"; ISO_APP="MUTHUR OS live (Terminal + Session)"
+        compgen -G "$PACKAGES_DIR/muthur-os-terminal-git-0*.pkg.tar.zst" >/dev/null \
+            || die "the session preset needs the muthur-os-terminal-git package in $PACKAGES_DIR" ;;
+    *) die "unknown preset '$PRESET' (bare-core, session)" ;;
+esac
 
 PROFILE="$WORK_DIR/profile"
 REPO="$WORK_DIR/repo"
@@ -50,10 +64,15 @@ cp "$PACKAGES_DIR"/muthur-*.pkg.tar.zst "$REPO/"
 rm -f "$REPO"/*-debug-*.pkg.tar.zst
 repo-add -q "$REPO/muthur.db.tar.gz" "$REPO"/*.pkg.tar.zst
 
-echo ">> Profile: archiso baseline + MUTHUR overlay"
+echo ">> Profile: archiso baseline + MUTHUR overlay (preset: $PRESET)"
 cp -a "$BASELINE"/. "$PROFILE"/
 cp -a "$PROFILE_SRC/airootfs"/. "$PROFILE/airootfs"/
 grep -v '^\s*#' "$PROFILE_SRC/packages.x86_64.extra" | sed '/^\s*$/d' >> "$PROFILE/packages.x86_64"
+if [ "$PRESET" != "bare-core" ]; then
+    PRESET_DIR="$SCRIPT_DIR/presets/$PRESET"
+    cp -a "$PRESET_DIR/airootfs"/. "$PROFILE/airootfs"/
+    grep -v '^\s*#' "$PRESET_DIR/packages.x86_64.extra" | sed '/^\s*$/d' >> "$PROFILE/packages.x86_64"
+fi
 sort -u -o "$PROFILE/packages.x86_64" "$PROFILE/packages.x86_64"
 
 # Local repo first so pacman resolves muthur-* from it.
@@ -61,10 +80,10 @@ sed -i "/^\[core\]/i [muthur]\nSigLevel = Optional TrustAll\nServer = file://$RE
 
 # Identity.
 sed -i \
-    -e 's/^iso_name=.*/iso_name="muthur-os"/' \
+    -e "s/^iso_name=.*/iso_name=\"$ISO_NAME\"/" \
     -e 's/^iso_label=.*/iso_label="MUTHUR_$(date --date="@${SOURCE_DATE_EPOCH:-$(date +%s)}" +%Y%m)"/' \
     -e 's/^iso_publisher=.*/iso_publisher="MUTHUR Development <https:\/\/github.com\/krko2n\/Muthur-os-terminal>"/' \
-    -e 's/^iso_application=.*/iso_application="MUTHUR OS live (Bare Core)"/' \
+    -e "s/^iso_application=.*/iso_application=\"$ISO_APP\"/" \
     "$PROFILE/profiledef.sh"
 
 # Serial console on every boot entry, so the ISO is usable (and testable)
@@ -77,6 +96,6 @@ sed -i "s|^\(options .*\)$|\1 $CONSOLE_ARGS|" "$PROFILE"/efiboot/loader/entries/
 echo ">> mkarchiso"
 mkarchiso -v -w "$WORK_DIR/build" -o "$OUT_DIR" "$PROFILE"
 
-ISO="$(ls -t "$OUT_DIR"/muthur-os-*.iso | head -1)"
+ISO="$(ls -t "$OUT_DIR"/"$ISO_NAME"-2*.iso | head -1)"
 sha256sum "$ISO" > "$ISO.sha256"
 echo ">> Built $ISO ($(du -h "$ISO" | cut -f1))"
