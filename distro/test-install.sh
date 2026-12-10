@@ -4,9 +4,11 @@
 # checks the result (real login, muthur doctor, root on the disk, root locked).
 #
 #   distro/test-install.sh <muthur-os.iso> [workdir]
+#   FIRMWARE=uefi distro/test-install.sh <muthur-os.iso> [workdir]
 #
-# Needs qemu-system-x86_64, qemu-img and expect. BIOS firmware (SeaBIOS) is
-# used, so the syslinux path is what gets tested.
+# Needs qemu-system-x86_64, qemu-img and expect. FIRMWARE=bios (default) boots
+# SeaBIOS and tests the MBR + syslinux path; FIRMWARE=uefi boots OVMF (package
+# edk2-ovmf) and tests the GPT + systemd-boot path.
 set -euo pipefail
 
 ISO="${1:?usage: distro/test-install.sh <iso> [workdir]}"
@@ -18,16 +20,27 @@ for tool in qemu-system-x86_64 qemu-img expect; do
 done
 ACCEL="tcg"
 [ -w /dev/kvm ] && ACCEL="kvm"
+FIRMWARE="${FIRMWARE:-bios}"
+FW_ARGS=""
+if [ "$FIRMWARE" = "uefi" ]; then
+    OVMF_CODE="${OVMF_CODE:-/usr/share/edk2/x64/OVMF_CODE.4m.fd}"
+    OVMF_VARS_SRC="${OVMF_VARS:-/usr/share/edk2/x64/OVMF_VARS.4m.fd}"
+    [ -f "$OVMF_CODE" ] || { echo "test-install: OVMF firmware not found (install edk2-ovmf)" >&2; exit 1; }
+    cp "$OVMF_VARS_SRC" "$WORK/ovmf-vars.fd"
+    FW_ARGS="-drive if=pflash,format=raw,readonly=on,file=$OVMF_CODE -drive if=pflash,format=raw,file=$WORK/ovmf-vars.fd"
+elif [ "$FIRMWARE" != "bios" ]; then
+    echo "test-install: FIRMWARE must be bios or uefi" >&2; exit 1
+fi
 
 rm -f "$DISK"
 qemu-img create -q -f qcow2 "$DISK" 10G
-echo ">> Stage 1: install from $ISO onto a blank disk (accel=$ACCEL)"
+echo ">> Stage 1: install from $ISO onto a blank disk (accel=$ACCEL, firmware=$FIRMWARE)"
 
-ISO="$ISO" DISK="$DISK" ACCEL="$ACCEL" LOG="$WORK/install.log" expect <<'EXPECT'
+ISO="$ISO" DISK="$DISK" ACCEL="$ACCEL" FW_ARGS="$FW_ARGS" LOG="$WORK/install.log" expect <<'EXPECT'
 set timeout 1800
 log_file -noappend $env(LOG)
 proc fail {msg} { send_user "\nTEST FAILED: $msg\n"; exit 1 }
-spawn qemu-system-x86_64 -machine accel=$env(ACCEL) -m 3072 -smp 2 -nographic \
+spawn qemu-system-x86_64 -machine accel=$env(ACCEL) -m 3072 -smp 2 -nographic {*}$env(FW_ARGS) \
     -cdrom $env(ISO) -drive file=$env(DISK),if=virtio,format=qcow2 -boot d -no-reboot
 expect {
     -re {root@muthur[^#]*# } {}
@@ -45,11 +58,11 @@ expect eof
 EXPECT
 
 echo ">> Stage 2: boot the installed disk without the ISO"
-DISK="$DISK" ACCEL="$ACCEL" LOG="$WORK/firstboot.log" expect <<'EXPECT'
+DISK="$DISK" ACCEL="$ACCEL" FW_ARGS="$FW_ARGS" LOG="$WORK/firstboot.log" expect <<'EXPECT'
 set timeout 900
 log_file -noappend $env(LOG)
 proc fail {msg} { send_user "\nTEST FAILED: $msg\n"; exit 1 }
-spawn qemu-system-x86_64 -machine accel=$env(ACCEL) -m 2048 -smp 2 -nographic \
+spawn qemu-system-x86_64 -machine accel=$env(ACCEL) -m 2048 -smp 2 -nographic {*}$env(FW_ARGS) \
     -drive file=$env(DISK),if=virtio,format=qcow2 -boot c -no-reboot
 expect {
     -re {root@muthur[^#]*# } { fail "installed system logged in as root by itself" }
