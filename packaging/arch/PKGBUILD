@@ -1,31 +1,22 @@
 # Maintainer: MUTHUR Development <noreply@github.com>
 #
-# Builds MUTHUR from source (there are no prebuilt release binaries).
+# Builds MUTHUR from source (there are no prebuilt release binaries) as two
+# packages, so a terminal-only system never pulls in WebKit/GTK:
+#   muthur-cli-git          terminal CLI, content packs, tools (needs only nodejs)
+#   muthur-os-terminal-git  the desktop app (depends on muthur-cli-git)
+#
 # Local test build from a checkout:
 #   MUTHUR_PKG_SOURCE="git+file:///path/to/Muthur-os-terminal#branch=main" makepkg -si
 
-pkgname=muthur-os-terminal-git
+pkgbase=muthur-os-terminal-git
+pkgname=('muthur-cli-git' 'muthur-os-terminal-git')
 pkgver=0.1.1
 pkgrel=1
 pkgdesc="Cinematic terminal inspired by MU/TH/UR 6000 and eDEX-UI, with a terminal-only CLI"
 arch=('x86_64')
 url="https://github.com/krko2n/Muthur-os-terminal"
 license=('MIT')
-depends=(
-  'webkit2gtk-4.1'
-  'gtk3'
-  'gst-plugins-base'  # WebKit media/audio; the boot sound aborts WebKit without it
-  'gst-plugins-good'  # provides autoaudiosink
-  'nodejs'   # terminal-only CLI (muthur status, muthur config show)
-)
-makedepends=('git' 'npm' 'rust')
-optdepends=(
-  'ollama: optional local AI assistant'
-  'cage: fullscreen kiosk session host'
-  'greetd: boot straight into MUTHUR'
-)
-provides=('muthur-os-terminal')
-conflicts=('muthur-os-terminal' 'muthur-os-terminal-bin')
+makedepends=('git' 'npm' 'nodejs' 'rust' 'webkit2gtk-4.1' 'gtk3')
 source=("muthur::${MUTHUR_PKG_SOURCE:-git+https://github.com/krko2n/Muthur-os-terminal.git}")
 sha256sums=('SKIP')
 # makepkg's default LTO compiles bundled C crypto (aws-lc-sys) to GCC bitcode
@@ -56,24 +47,64 @@ check() {
   cargo test --release --locked
 }
 
-package() {
+package_muthur-cli-git() {
+  pkgdesc="MUTHUR terminal-only CLI, offline content packs and tools (no GUI required)"
+  depends=('nodejs')
+  optdepends=('muthur-os-terminal-git: the MUTHUR desktop app'
+              'curl: download voluntary offline packs with muthur-offline-pack')
+  provides=('muthur-cli')
+  conflicts=('muthur-cli')
   cd muthur
 
-  install -Dm755 src-tauri/target/release/muthur-os-terminal "$pkgdir/usr/bin/muthur-os-terminal"
   install -Dm755 dist-cli/muthur.cjs "$pkgdir/usr/lib/muthur/muthur-cli.cjs"
 
-  # 'muthur <command>' is the terminal-only CLI; plain 'muthur' opens the GUI.
+  # 'muthur <command>' runs the CLI; plain 'muthur' opens the desktop app when
+  # it is installed, and otherwise shows the CLI help.
   install -dm755 "$pkgdir/usr/bin"
   cat > "$pkgdir/usr/bin/muthur" <<'EOF'
 #!/bin/sh
-if [ "$#" -gt 0 ]; then
-  exec node /usr/lib/muthur/muthur-cli.cjs "$@"
+if [ "$#" -eq 0 ] && [ -x /usr/bin/muthur-os-terminal ] && { [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]; }; then
+  exec /usr/bin/muthur-os-terminal
 fi
-exec /usr/bin/muthur-os-terminal
+exec node /usr/lib/muthur/muthur-cli.cjs "$@"
 EOF
   chmod 755 "$pkgdir/usr/bin/muthur"
 
   install -Dm755 packaging/bin/kys "$pkgdir/usr/bin/kys"
+  install -Dm755 scripts/muthur-offline-pack.sh "$pkgdir/usr/bin/muthur-offline-pack"
+
+  # Offline content packs read by 'muthur wiki' and 'muthur package'.
+  local pack
+  for pack in packs/*/ games/*/; do
+    [ -f "${pack}manifest.json" ] || continue
+    install -dm755 "$pkgdir/usr/share/muthur/packs"
+    cp -r --no-preserve=ownership "${pack%/}" "$pkgdir/usr/share/muthur/packs/"
+  done
+
+  install -Dm644 examples/config.toml.example "$pkgdir/etc/muthur/config.toml.example"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/muthur-cli/README.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+package_muthur-os-terminal-git() {
+  pkgdesc="MUTHUR desktop: eDEX-UI style terminal, system monitor, globe and offline AI panel"
+  depends=(
+    'muthur-cli-git'
+    'webkit2gtk-4.1'
+    'gtk3'
+    'gst-plugins-base'  # WebKit media/audio; the boot sound aborts WebKit without it
+    'gst-plugins-good'  # provides autoaudiosink
+  )
+  optdepends=(
+    'ollama: optional local AI assistant'
+    'cage: fullscreen kiosk session host'
+    'greetd: boot straight into MUTHUR'
+  )
+  provides=('muthur-os-terminal')
+  conflicts=('muthur-os-terminal' 'muthur-os-terminal-bin')
+  cd muthur
+
+  install -Dm755 src-tauri/target/release/muthur-os-terminal "$pkgdir/usr/bin/muthur-os-terminal"
   install -Dm755 packaging/bin/muthur-ui "$pkgdir/usr/bin/muthur-ui"
   install -Dm755 packaging/muthur-session "$pkgdir/usr/bin/muthur-session"
 
@@ -81,8 +112,5 @@ EOF
   install -Dm644 packaging/muthur-session.desktop "$pkgdir/usr/share/wayland-sessions/muthur.desktop"
   # Autostart is opt-in per user via 'muthur-ui enable', not forced on everyone.
   install -Dm644 packaging/muthur-autostart.desktop "$pkgdir/usr/share/muthur/muthur-autostart.desktop"
-
-  install -Dm644 examples/config.toml.example "$pkgdir/etc/muthur/config.toml.example"
-  install -Dm644 README.md "$pkgdir/usr/share/doc/muthur-os-terminal/README.md"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

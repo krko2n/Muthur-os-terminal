@@ -27,7 +27,7 @@ Minimal terminal-only installation. No display server, no GUI.
 | network            | networkmanager, iwd                                        |
 | shell              | bash, zsh, zsh-completions                                 |
 | core-utils         | git, curl, less, man-db, htop, tree, neovim                |
-| muthur-cli         | muthur-os-terminal-cli (planned: terminal-only CLI binary)  |
+| muthur-cli         | muthur-cli-git (terminal CLI, packs, kys; needs only nodejs) |
 
 **Post-install state:** Boots to TTY login. User runs `muthur status`,
 `muthur config show`, etc. from the shell. No graphical session.
@@ -46,7 +46,7 @@ terminal in a lightweight session (no full desktop environment).
 | compositor         | cage                                                        |
 | session            | greetd, greetd-tuigreet                                    |
 | gpu                | mesa, vulkan-icd-loader                                    |
-| muthur-gui         | muthur-os-terminal (full Tauri app)                         |
+| muthur-gui         | muthur-os-terminal-git (Tauri app, depends on muthur-cli-git) |
 | muthur-session     | muthur-session files, systemd service, desktop entry        |
 
 **Post-install state:** Boots to greetd TUI login. Selecting "MUTHUR OS"
@@ -159,7 +159,7 @@ User manually selects from all available package groups:
 | audio              | extra (official Arch)                      |
 | fonts              | extra (official Arch) + bundled            |
 | ai-runtime         | AUR or official (ollama)                   |
-| muthur-cli         | muthur repo (custom, planned)              |
+| muthur-cli         | muthur repo (custom: packaging/arch/PKGBUILD) |
 | muthur-gui         | muthur repo (custom: PKGBUILD)             |
 | muthur-session     | muthur repo (custom: session files)        |
 | kiosk-hardening    | (config files only, no package)            |
@@ -210,7 +210,10 @@ This guarantee is non-negotiable across all future ISO work.
 | Preset definitions      | done    |
 | Package group mapping   | done    |
 | Installer script        | planned |
-| ISO build (archiso)     | planned |
-| Custom muthur repo      | planned |
-| muthur-cli package      | planned |
-| Testing matrix          | planned |
+| ISO build (archiso)     | Bare Core live ISO done: `distro/build-iso.sh` |
+| Custom muthur repo      | local repo generated per build by `distro/build-iso.sh` |
+| muthur-cli package      | done: `muthur-cli-git` in `packaging/arch/PKGBUILD` |
+| Testing matrix          | Bare Core boot check done: `distro/test-iso.sh` (QEMU) |
+
+The live ISO currently boots straight to a root shell with the MUTHUR banner
+(Bare Core). Installing to disk (the installer flow above) is the next step.

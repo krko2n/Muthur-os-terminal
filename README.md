@@ -196,6 +196,22 @@ muthur
 
 Launches the terminal in fullscreen. Use it like any terminal -- type commands, install packages, write code.
 
+### Use MUTHUR without a desktop
+
+Every `muthur <command>` works on a plain text console, with no GUI, AI or network:
+
+```bash
+muthur doctor                  # check this machine (exit 1 if not ready)
+muthur status                  # host, memory, uptime, readiness
+muthur config validate         # check ~/.config/muthur/config.toml
+muthur wiki search shortcuts   # offline manual and survival archive
+muthur package list            # installed content packs
+muthur permissions check "rm -rf /tmp/x"   # why a command needs confirmation
+```
+
+`muthur --help` lists everything. A bootable terminal-only MUTHUR OS image can
+be built from [`distro/`](distro/README.md).
+
 ### Make MUTHUR start automatically on login
 
 ```bash
@@ -538,8 +554,8 @@ MIT -- see [LICENSE](LICENSE).
 ---
 
 <!-- MUTHUR-STATS:START -->
-![Lines of Code](https://img.shields.io/badge/lines%20of%20code-30%2C295-c9d1d9?style=flat-square&labelColor=161b22)
-![Project Files](https://img.shields.io/badge/project%20files-173-c9d1d9?style=flat-square&labelColor=161b22)
+![Lines of Code](https://img.shields.io/badge/lines%20of%20code-31%2C732-c9d1d9?style=flat-square&labelColor=161b22)
+![Project Files](https://img.shields.io/badge/project%20files-194-c9d1d9?style=flat-square&labelColor=161b22)
 <!-- MUTHUR-STATS:END -->
 
 </div>

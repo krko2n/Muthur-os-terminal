@@ -1,0 +1,11 @@
+{
+  "id": "muthur-manual",
+  "name": "MUTHUR Manual",
+  "version": "0.1.0",
+  "type": "data",
+  "description": "Offline manual for MUTHUR itself: commands, shortcuts, themes, sessions and troubleshooting.",
+  "author": "MUTHUR Development",
+  "license": "MIT",
+  "entrypoint": "wiki/muthur-manual.jsonl",
+  "dependencies": []
+}

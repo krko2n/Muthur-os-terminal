@@ -541,7 +541,7 @@ offer_offline_pack() {
             fi
             ;;
         *)
-            dimtext "  Offline pack skipped. Run later: scripts/muthur-offline-pack.sh"
+            dimtext "  Offline pack skipped. Run later: muthur-offline-pack --install"
             ;;
     esac
 }
@@ -608,7 +608,10 @@ install_assets() {
 # show, muthur --help). It must never start the graphical session, so this
 # check runs before the display/compositor logic below.
 if [ "$#" -gt 0 ]; then
-    MUTHUR_CLI="$(dirname "$(readlink -f "$0")")/muthur-cli"
+    MUTHUR_BIN_DIR="$(dirname "$(readlink -f "$0")")"
+    MUTHUR_CLI="$MUTHUR_BIN_DIR/muthur-cli"
+    # Packs live next to this install's prefix, whatever --prefix was used.
+    export MUTHUR_PACKS_DIR="${MUTHUR_PACKS_DIR:-$MUTHUR_BIN_DIR/../share/muthur/packs}"
     if [ ! -x "$MUTHUR_CLI" ]; then
         echo "muthur: terminal CLI not installed at $MUTHUR_CLI" >&2
         echo "Rebuild it from the source folder with: npm run build:cli && ./install.sh" >&2
@@ -813,10 +816,34 @@ WRAPPER
         warn "Terminal CLI not built (dist-cli/muthur.cjs missing); run: npm run build:cli"
     fi
 
+    # ── Content packs (offline wiki, games) read by muthur wiki / package ──
+    local packs_dir="$PREFIX/share/muthur/packs"
+    local run=""
+    if needs_sudo_for_install_dir; then
+        confirm_privileged_operation \
+            "system-install-paths" \
+            "write files under system install paths" \
+            "sudo install content packs into $packs_dir" || exit 1
+        run="maybe_sudo"
+    fi
+    $run rm -rf "${packs_dir:?}.new"
+    $run mkdir -p "$packs_dir.new"
+    local pack
+    for pack in "$SCRIPT_DIR"/packs/*/ "$SCRIPT_DIR"/games/*/; do
+        [ -f "${pack}manifest.json" ] && $run cp -r "${pack%/}" "$packs_dir.new/"
+    done
+    $run rm -rf "${packs_dir:?}"
+    $run mv "$packs_dir.new" "$packs_dir"
+    info "Content packs: $packs_dir ($(find "$packs_dir" -mindepth 1 -maxdepth 1 -type d | wc -l) installed)"
+
     # ── CLI Utilities ──
     if [ -f "$SCRIPT_DIR/packaging/bin/kys" ]; then
         install_binary_file "$SCRIPT_DIR/packaging/bin/kys" "$INSTALL_DIR/kys"
         info "Command: $INSTALL_DIR/kys"
+    fi
+    if [ -f "$SCRIPT_DIR/scripts/muthur-offline-pack.sh" ]; then
+        install_binary_file "$SCRIPT_DIR/scripts/muthur-offline-pack.sh" "$INSTALL_DIR/muthur-offline-pack"
+        info "Command: $INSTALL_DIR/muthur-offline-pack (voluntary AI/wiki/maps packs)"
     fi
 
     if [ -f "$SCRIPT_DIR/packaging/bin/muthur-ui" ]; then

@@ -41,7 +41,7 @@ for arg in "$@"; do
         --install) ;;
         --status) STATUS_ONLY=1 ;;
         --help|-h)
-            echo "Usage: scripts/muthur-offline-pack.sh [--install] [--auto|--update] [--status]"
+            echo "Usage: $(basename "$0") [--install] [--auto|--update] [--status]"
             exit 0
             ;;
         *) echo "Unknown option: $arg" >&2; exit 2 ;;
@@ -232,7 +232,7 @@ This folder can hold local AI models, wiki ZIM archives, map bundles, and MUTHUR
 Useful commands:
 
 - `scripts/muthur-health-check.sh`
-- `scripts/muthur-offline-pack.sh --status`
+- `muthur-offline-pack --status`
 - `scripts/muthur-offline-pack.sh --update`
 - `make update`
 - `kys`
