@@ -785,7 +785,7 @@ function OfflineTab({ settings, onSettingsChange }: { settings: InterfaceSetting
     : 'STATUS UNKNOWN';
 
   const buildOfflineCommand = (action: '--status' | '--install' | '--update') => {
-    if (action === '--status') return 'scripts/muthur-offline-pack.sh --status';
+    if (action === '--status') return 'muthur-offline-pack --status';
     return [
       `MUTHUR_OFFLINE_AI=${offline.ai ? '1' : '0'}`,
       `MUTHUR_OFFLINE_WIKI=${offline.wiki ? '1' : '0'}`,
@@ -794,7 +794,7 @@ function OfflineTab({ settings, onSettingsChange }: { settings: InterfaceSetting
       `MUTHUR_AI_MODEL=${shellQuote(offline.aiModel)}`,
       `MUTHUR_WIKI_PACK=${shellQuote(offline.wikiPack)}`,
       `MUTHUR_MAP_REGION=${shellQuote(offline.mapRegion)}`,
-      `scripts/muthur-offline-pack.sh ${action}`,
+      `muthur-offline-pack ${action}`,
     ].join(' ');
   };
 

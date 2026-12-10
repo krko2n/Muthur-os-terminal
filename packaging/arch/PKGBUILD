@@ -50,7 +50,8 @@ check() {
 package_muthur-cli-git() {
   pkgdesc="MUTHUR terminal-only CLI, offline content packs and tools (no GUI required)"
   depends=('nodejs')
-  optdepends=('muthur-os-terminal-git: the MUTHUR desktop app')
+  optdepends=('muthur-os-terminal-git: the MUTHUR desktop app'
+              'curl: download voluntary offline packs with muthur-offline-pack')
   provides=('muthur-cli')
   conflicts=('muthur-cli')
   cd muthur
@@ -70,6 +71,7 @@ EOF
   chmod 755 "$pkgdir/usr/bin/muthur"
 
   install -Dm755 packaging/bin/kys "$pkgdir/usr/bin/kys"
+  install -Dm755 scripts/muthur-offline-pack.sh "$pkgdir/usr/bin/muthur-offline-pack"
 
   # Offline content packs read by 'muthur wiki' and 'muthur package'.
   local pack

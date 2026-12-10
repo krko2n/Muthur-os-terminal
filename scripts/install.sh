@@ -541,7 +541,7 @@ offer_offline_pack() {
             fi
             ;;
         *)
-            dimtext "  Offline pack skipped. Run later: scripts/muthur-offline-pack.sh"
+            dimtext "  Offline pack skipped. Run later: muthur-offline-pack --install"
             ;;
     esac
 }
@@ -840,6 +840,10 @@ WRAPPER
     if [ -f "$SCRIPT_DIR/packaging/bin/kys" ]; then
         install_binary_file "$SCRIPT_DIR/packaging/bin/kys" "$INSTALL_DIR/kys"
         info "Command: $INSTALL_DIR/kys"
+    fi
+    if [ -f "$SCRIPT_DIR/scripts/muthur-offline-pack.sh" ]; then
+        install_binary_file "$SCRIPT_DIR/scripts/muthur-offline-pack.sh" "$INSTALL_DIR/muthur-offline-pack"
+        info "Command: $INSTALL_DIR/muthur-offline-pack (voluntary AI/wiki/maps packs)"
     fi
 
     if [ -f "$SCRIPT_DIR/packaging/bin/muthur-ui" ]; then

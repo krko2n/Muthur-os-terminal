@@ -82,7 +82,7 @@ fi
 
 # Confirm uninstall
 echo -e "${YELLOW}This will remove:${NC}"
-echo "  - Commands in $BIN_DIR: muthur, muthur-bin, muthur-cli, muthur-ui, kys"
+echo "  - Commands in $BIN_DIR: muthur, muthur-bin, muthur-cli, muthur-ui, muthur-offline-pack, kys"
 echo "  - Content packs: $PREFIX/share/muthur/packs"
 [ "$PREFIX" = "/usr/local" ] && echo "  - System link: /usr/bin/muthur-os-terminal"
 echo "  - Desktop entry: ~/.local/share/applications/muthur.desktop"
@@ -97,7 +97,7 @@ fi
 
 # Remove every command the installer deploys (launcher, app binary, CLI, tools)
 removed_any=false
-for cmd in muthur muthur-bin muthur-cli muthur-ui kys; do
+for cmd in muthur muthur-bin muthur-cli muthur-ui muthur-offline-pack kys; do
     if [ -e "$BIN_DIR/$cmd" ] || [ -L "$BIN_DIR/$cmd" ]; then
         prefix_sudo rm -f "$BIN_DIR/$cmd"
         echo -e "${GREEN}[OK]${NC} Removed $BIN_DIR/$cmd"

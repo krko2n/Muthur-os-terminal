@@ -15,7 +15,7 @@ test('uninstall.sh --prefix removes that install and leaves unrelated files alon
   const packs = path.join(prefix, 'share', 'muthur', 'packs', 'survival-pack');
   fs.mkdirSync(bin, { recursive: true });
   fs.mkdirSync(packs, { recursive: true });
-  for (const cmd of ['muthur', 'muthur-bin', 'muthur-cli', 'muthur-ui', 'kys', 'other-tool']) {
+  for (const cmd of ['muthur', 'muthur-bin', 'muthur-cli', 'muthur-ui', 'muthur-offline-pack', 'kys', 'other-tool']) {
     fs.writeFileSync(path.join(bin, cmd), '#!/bin/sh\n', { mode: 0o755 });
   }
   fs.writeFileSync(path.join(packs, 'manifest.json'), '{}');
@@ -28,7 +28,7 @@ test('uninstall.sh --prefix removes that install and leaves unrelated files alon
 
   try {
     assert.equal(result.status, 0, result.stdout + result.stderr);
-    for (const cmd of ['muthur', 'muthur-bin', 'muthur-cli', 'muthur-ui', 'kys']) {
+    for (const cmd of ['muthur', 'muthur-bin', 'muthur-cli', 'muthur-ui', 'muthur-offline-pack', 'kys']) {
       assert.equal(fs.existsSync(path.join(bin, cmd)), false, `${cmd} was left behind`);
     }
     assert.equal(fs.existsSync(path.join(prefix, 'share', 'muthur')), false, 'packs were left behind');
