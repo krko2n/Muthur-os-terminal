@@ -4,6 +4,8 @@ node_modules/
 
 # Build outputs
 dist/
+distro/out/
+*.iso
 dist-ssr/
 dist-cli/
 dist-verify*/

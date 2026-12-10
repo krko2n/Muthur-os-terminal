@@ -1,0 +1,8 @@
+# MUTHUR live session: tty1 always shows MUTHUR fullscreen; if it exits,
+# greetd starts it again. The serial console keeps a root shell.
+[terminal]
+vt = 1
+
+[default_session]
+command = "/usr/bin/muthur-session"
+user = "root"

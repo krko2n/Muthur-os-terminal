@@ -1,0 +1,11 @@
+# Terminal + Session preset: boots straight into the MUTHUR desktop in the
+# cage kiosk compositor. Everything ships on the image; nothing to download.
+muthur-os-terminal-git
+cage
+greetd
+seatd
+mesa
+ttf-dejavu
+polkit
+gst-plugins-base
+gst-plugins-good

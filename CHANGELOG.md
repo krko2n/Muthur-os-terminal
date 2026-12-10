@@ -10,6 +10,11 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 ## [Unreleased]
 
 ### Added
+- Terminal commands: `muthur doctor`, `muthur config validate`, `muthur package list|inspect|validate`, `muthur permissions list|check`, `muthur wiki search|open`, plus the old names `info`, `sysinfo`, `conf`, `settings`, `perms`, `pkg`, `check`. `muthur status` now reports real readiness from the doctor checks.
+- MUTHUR Manual content pack: offline help about MUTHUR itself, searchable with `muthur wiki`.
+- MUTHUR OS live ISO (Bare Core preset, terminal-only): `distro/build-iso.sh` builds it from the archiso baseline profile, `distro/test-iso.sh` boots it in QEMU and checks it.
+- Arch packaging split into `muthur-cli-git` (Node only) and `muthur-os-terminal-git` (desktop), so a terminal-only system never installs WebKit/GTK.
+- The installer installs content packs; `scripts/uninstall.sh --prefix` removes custom-prefix installs.
 - GREEN TERMINAL (green on pure black) and GREY OPS (grey chrome with green/orange/red status) themes.
 - Status colours in every theme: CPU, RAM, disk, per-process CPU and network state turn orange when worth a look and red when dangerous; an alarm sounds once when a reading enters the red.
 - Installer boots straight into MUTHUR by default: autostart after a desktop login, or a greetd autologin session (cage) on machines without a graphical login. `--no-boot` opts out.
@@ -31,7 +36,6 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 
 ### Planned
 - Plugin system for custom widgets
-- Configurable themes
 - Session persistence
 - SSH client integration
 - Split pane support
@@ -92,7 +96,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 ### Known Issues
 - Windows/macOS support not yet implemented
 - Browser panel placeholder (not functional)
-- AI auto-execute has no confirmation dialog
+- AI auto-execute has no confirmation dialog (resolved: suggestions are never executed; queued commands are typed without Enter for you to review)
 - No session persistence between restarts
 
 ---

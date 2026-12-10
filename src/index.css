@@ -1084,7 +1084,21 @@ button, [data-tauri-drag-region] {
   border-top: 0.1vh solid rgba(var(--color-r), var(--color-g), var(--color-b), 0.35);
   font-size: 1vh;
   letter-spacing: 0.2em;
-  opacity: 0.9;
+}
+/* Opaque footer: options scroll underneath it. A translucent footer let them
+   show through on short screens (1280x800), which read as overlapping text. */
+.setup-card-footer::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 2.4vh;
+  background: linear-gradient(to bottom, transparent, var(--color-bg));
+  pointer-events: none;
+}
+.setup-card-footer > :first-child {
+  opacity: 0.75;
 }
 .setup-commit {
   padding: 0.7vh 2vh;

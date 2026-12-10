@@ -1,5 +1,6 @@
 import * as os from 'node:os';
 import { formatBytes } from './metrics';
+import { runDoctorChecks, terminalOnlyReady } from './doctor';
 
 export interface MuthurMemoryStatus {
   readonly totalBytes: number;
@@ -58,7 +59,7 @@ export function readMuthurStatus(): MuthurStatus {
       usedPercent: percent(usedBytes, totalBytes),
     },
     loadAverage,
-    terminalOnlyReady: true,
+    terminalOnlyReady: terminalOnlyReady(runDoctorChecks()),
     notes: [
       'GUI is not required for this status check.',
       'AI, cloud, and network access are not required.',

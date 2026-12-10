@@ -101,7 +101,8 @@ On first launch a **SETTINGS** tab opens next to the shell. Pick a colour scheme
 - **Operations deck** - style, layout, offline pack, games and log in one panel (F1-F6)
 - **Command palette** - Ctrl+K or F1 to search every action
 - **Boots as the desktop** - optional fullscreen session with no other desktop needed
-- **Terminal-only CLI** - `muthur status`, `muthur config show` and more, without starting the GUI
+- **Terminal-only CLI** - `muthur doctor`, `status`, `wiki`, `package` and more, without starting the GUI
+- **Live ISO** - build a bootable MUTHUR OS image from [`distro/`](distro/README.md)
 
 ---
 
@@ -132,7 +133,7 @@ You do not need a desktop environment. On a machine without one, the installer s
 3. Installs Rust and Node.js if they are missing
 4. Installs Ollama for the AI panel (optional; the install continues if it fails)
 5. Builds MUTHUR from source (5-10 minutes)
-6. Installs `muthur`, `muthur-cli`, `muthur-ui` and `kys` into `/usr/local/bin`
+6. Installs `muthur`, `muthur-cli`, `muthur-ui`, `muthur-offline-pack` and `kys` into `/usr/local/bin`, and the content packs into `/usr/local/share/muthur/packs`
 7. Adds MUTHUR to your app menu
 8. Sets MUTHUR to start at boot
 
@@ -217,13 +218,22 @@ Open **+ SETTINGS**, then **F4 OFFLINE**, to see the optional offline AI model, 
 
 ### Terminal-only CLI
 
-`muthur` with a command runs without opening the GUI, so it works over SSH or on a text console:
+Every `muthur <command>` works on a plain text console or over SSH, with no GUI, AI or network:
 
 ```bash
-muthur status         # system and install status
-muthur config show    # the configuration in use
-muthur --help         # all commands
+muthur doctor                              # check this machine (exit 1 if not ready)
+muthur status                              # host, memory, uptime, readiness
+muthur config show                         # the configuration in use
+muthur config validate                     # check ~/.config/muthur/config.toml
+muthur wiki search shortcuts               # offline manual and survival archive
+muthur package list                        # installed content packs
+muthur permissions check "rm -rf /tmp/x"   # why a command needs confirmation
+muthur --help                              # everything else
 ```
+
+### Live ISO
+
+A bootable MUTHUR OS image, terminal-only or booting straight into the fullscreen session, can be built from [`distro/`](distro/README.md).
 
 ### Other commands
 
@@ -418,7 +428,7 @@ unset PREFIX NPM_CONFIG_PREFIX npm_config_prefix
 
 ```bash
 muthur-ui disable    # stop MUTHUR starting at boot; restores your old greetd config
-make uninstall       # remove the commands and the app menu entry
+make uninstall       # remove the commands, content packs and app menu entry
 ```
 
 `make uninstall` asks before removing anything and offers to delete crash reports in `~/.config/xKOR_3RR0R`. Your settings in `~/.config/muthur` stay unless you remove them:
@@ -495,6 +505,7 @@ packaging/                System integration
   kiosk/                  Lockdown configs
   arch/PKGBUILD           Arch package
 
+distro/                   Bootable MUTHUR OS live ISO (archiso profile and presets)
 scripts/install.sh        The installer
 tests/                    Unit tests
 ```
@@ -528,8 +539,8 @@ MIT - see [LICENSE](LICENSE).
 ---
 
 <!-- MUTHUR-STATS:START -->
-![Lines of Code](https://img.shields.io/badge/lines%20of%20code-30%2C286-c9d1d9?style=flat-square&labelColor=161b22)
-![Project Files](https://img.shields.io/badge/project%20files-173-c9d1d9?style=flat-square&labelColor=161b22)
+![Lines of Code](https://img.shields.io/badge/lines%20of%20code-32%2C812-c9d1d9?style=flat-square&labelColor=161b22)
+![Project Files](https://img.shields.io/badge/project%20files-198-c9d1d9?style=flat-square&labelColor=161b22)
 <!-- MUTHUR-STATS:END -->
 
 </div>

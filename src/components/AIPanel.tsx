@@ -77,7 +77,7 @@ function commandSuggestionMessages(response: string): Message[] {
 
 export default function AIPanel() {
   const [messages, setMessages] = useState<Message[]>([
-    { role: 'system', content: 'MUTHUR survival AI online.\n\nNormal chat now searches the offline wiki/docs cache before answering.\n\nCommands:\n  # <goal> - suggest a terminal command before you run it\n  wiki <query> - search local offline archive\n  web <query> - remote search when a link exists\n  fetch <url> - get page content\n\nOffline pack:\n  install AI/wiki/maps voluntarily with scripts/muthur-offline-pack.sh' }
+    { role: 'system', content: 'MUTHUR survival AI online.\n\nNormal chat now searches the offline wiki/docs cache before answering.\n\nCommands:\n  # <goal> - suggest a terminal command before you run it\n  wiki <query> - search local offline archive\n  web <query> - remote search when a link exists\n  fetch <url> - get page content\n\nOffline pack:\n  install AI/wiki/maps voluntarily with muthur-offline-pack' }
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);

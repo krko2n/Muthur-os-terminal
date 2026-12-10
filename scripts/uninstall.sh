@@ -9,6 +9,33 @@ RED='\033[0;31m'
 YELLOW='\033[1;33m'
 NC='\033[0m'
 
+PREFIX="${MUTHUR_PREFIX:-/usr/local}"
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --prefix) PREFIX="$2"; shift 2 ;;
+        --prefix=*) PREFIX="${1#--prefix=}"; shift ;;
+        --help|-h)
+            echo "Usage: scripts/uninstall.sh [--prefix <path>]"
+            echo "  --prefix <path>  remove an install made with install.sh --prefix <path> (default: /usr/local)"
+            exit 0 ;;
+        *) echo "Unknown option: $1" >&2; exit 1 ;;
+    esac
+done
+case "$PREFIX" in
+    "~") PREFIX="$HOME" ;;
+    "~/"*) PREFIX="$HOME/${PREFIX#"~/"}" ;;
+esac
+PREFIX="${PREFIX%/}"
+BIN_DIR="$PREFIX/bin"
+
+# Only use sudo for paths outside the user's home.
+prefix_sudo() {
+    case "$PREFIX" in
+        "$HOME"|"$HOME"/*) "$@" ;;
+        *) maybe_sudo "$@" ;;
+    esac
+}
+
 echo "================================"
 echo "MUTHUR OS TERMINAL - UNINSTALL"
 echo "================================"
@@ -55,8 +82,9 @@ fi
 
 # Confirm uninstall
 echo -e "${YELLOW}This will remove:${NC}"
-echo "  - Commands in /usr/local/bin: muthur, muthur-bin, muthur-cli, muthur-ui, kys"
-echo "  - System link: /usr/bin/muthur-os-terminal"
+echo "  - Commands in $BIN_DIR: muthur, muthur-bin, muthur-cli, muthur-ui, muthur-offline-pack, kys"
+echo "  - Content packs: $PREFIX/share/muthur/packs"
+[ "$PREFIX" = "/usr/local" ] && echo "  - System link: /usr/bin/muthur-os-terminal"
 echo "  - Desktop entry: ~/.local/share/applications/muthur.desktop"
 echo "  - Config directory: ~/.config/xKOR_3RR0R/"
 echo ""
@@ -69,14 +97,21 @@ fi
 
 # Remove every command the installer deploys (launcher, app binary, CLI, tools)
 removed_any=false
-for cmd in muthur muthur-bin muthur-cli muthur-ui kys; do
-    if [ -e "/usr/local/bin/$cmd" ] || [ -L "/usr/local/bin/$cmd" ]; then
-        maybe_sudo rm -f "/usr/local/bin/$cmd"
-        echo -e "${GREEN}[OK]${NC} Removed /usr/local/bin/$cmd"
+for cmd in muthur muthur-bin muthur-cli muthur-ui muthur-offline-pack kys; do
+    if [ -e "$BIN_DIR/$cmd" ] || [ -L "$BIN_DIR/$cmd" ]; then
+        prefix_sudo rm -f "$BIN_DIR/$cmd"
+        echo -e "${GREEN}[OK]${NC} Removed $BIN_DIR/$cmd"
         removed_any=true
     fi
 done
-if [ -L "/usr/bin/muthur-os-terminal" ]; then
+if [ -d "$PREFIX/share/muthur/packs" ]; then
+    prefix_sudo rm -rf "${PREFIX:?}/share/muthur/packs"
+    prefix_sudo rmdir "$PREFIX/share/muthur" 2>/dev/null || true
+    echo -e "${GREEN}[OK]${NC} Removed $PREFIX/share/muthur/packs"
+    removed_any=true
+fi
+# The /usr/bin link exists only for the default system install.
+if [ "$PREFIX" = "/usr/local" ] && [ -L "/usr/bin/muthur-os-terminal" ]; then
     maybe_sudo rm -f /usr/bin/muthur-os-terminal
     echo -e "${GREEN}[OK]${NC} Removed /usr/bin/muthur-os-terminal"
     removed_any=true

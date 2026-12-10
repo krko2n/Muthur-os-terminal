@@ -1,0 +1,9 @@
+# Added on top of the archiso baseline profile for the MUTHUR Bare Core preset.
+# Terminal-only: no display server, no GUI toolkit.
+muthur-cli-git
+nodejs
+nano
+less
+htop
+man-db
+which
