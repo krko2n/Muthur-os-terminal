@@ -749,6 +749,10 @@ body.muthur-cinematic .custom-cursor {
   gap: 2px;
 }
 .memory-dot {
+  /* Sized by the panel width, but never taller than 0.65vh: on short screens
+     (1366x768, 1280x800) width-sized dots pushed the process list off. */
+  width: min(100%, 0.65vh);
+  justify-self: center;
   aspect-ratio: 1;
   border-radius: 50%;
   background: rgba(var(--color-r), var(--color-g), var(--color-b), 0.12);
@@ -1115,4 +1119,11 @@ button, [data-tauri-drag-region] {
 @keyframes setupCommitBlink {
   from { opacity: 1; }
   to { opacity: 0.7; }
+}
+
+/* Short screens: drop static hardware details so live readouts keep room. */
+@media (max-height: 820px) {
+  .left-panel-optional {
+    display: none;
+  }
 }
