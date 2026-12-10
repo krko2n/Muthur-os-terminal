@@ -71,8 +71,10 @@ Goal: `muthur` works from a TTY after install, with no display server.
 - [x] Bare Core preset: `distro/build-iso.sh` (archiso baseline + MUTHUR
   overlay) and `distro/test-iso.sh` (QEMU serial boot check). See
   `distro/README.md`.
-- Terminal + Session preset: cage + greetd + the desktop app.
-- Kiosk preset and an installer to disk.
+- [x] Terminal + Session preset: boots into the desktop (greetd + cage).
+- [x] Kiosk preset: session + `packaging/kiosk` lockdown, locked root,
+  checked by `distro/test-iso.sh`.
+- Installer to disk.
 
 ## Phase 7: Release 0.2.0
 

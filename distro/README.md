@@ -8,6 +8,7 @@ nothing else to download. Two presets from
 |---|---|---|---|
 | Bare Core | `bare-core` (default) | root shell with the MUTHUR banner | none |
 | Terminal + Session | `session` | the MUTHUR desktop, fullscreen in cage | WebKit/GTK (bundled) |
+| Kiosk | `kiosk` | the session preset, locked down with `packaging/kiosk` | WebKit/GTK (bundled) |
 
 What Bare Core gives you when it boots:
 
@@ -78,4 +79,7 @@ distro/screenshot-iso.sh distro/out/muthur-os-session-*.iso session.ppm
 
 ## Next steps
 
-Kiosk preset (hardening from `packaging/kiosk`) and installing to disk.
+Installing to disk (the installer flow in `docs/ARCH_DISTRO_PLAN.md`).
+
+The kiosk image has no VT switching, SysRq, power or suspend keys, and no
+serial root login. On live media, recovery is simply rebooting.

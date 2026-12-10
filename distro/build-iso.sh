@@ -6,7 +6,9 @@
 #                       [--out <dir>] [--work <dir>]
 #
 # Presets: bare-core (default) is terminal-only with no GUI toolkit; session
-# boots straight into the MUTHUR desktop in the cage compositor.
+# boots straight into the MUTHUR desktop in the cage compositor; kiosk is the
+# session preset locked down with packaging/kiosk (no VT switching, SysRq or
+# power/suspend keys, no serial root login).
 #
 # The repo keeps only MUTHUR's overlay (distro/profile); it is applied on top
 # of the upstream archiso "baseline" profile so Arch's boot files stay current.
@@ -51,7 +53,11 @@ case "$PRESET" in
         ISO_NAME="muthur-os-session"; ISO_APP="MUTHUR OS live (Terminal + Session)"
         compgen -G "$PACKAGES_DIR/muthur-os-terminal-git-0*.pkg.tar.zst" >/dev/null \
             || die "the session preset needs the muthur-os-terminal-git package in $PACKAGES_DIR" ;;
-    *) die "unknown preset '$PRESET' (bare-core, session)" ;;
+    kiosk)
+        ISO_NAME="muthur-os-kiosk"; ISO_APP="MUTHUR OS live (Kiosk)"
+        compgen -G "$PACKAGES_DIR/muthur-os-terminal-git-0*.pkg.tar.zst" >/dev/null \
+            || die "the kiosk preset needs the muthur-os-terminal-git package in $PACKAGES_DIR" ;;
+    *) die "unknown preset '$PRESET' (bare-core, session, kiosk)" ;;
 esac
 
 PROFILE="$WORK_DIR/profile"
@@ -69,9 +75,22 @@ cp -a "$BASELINE"/. "$PROFILE"/
 cp -a "$PROFILE_SRC/airootfs"/. "$PROFILE/airootfs"/
 grep -v '^\s*#' "$PROFILE_SRC/packages.x86_64.extra" | sed '/^\s*$/d' >> "$PROFILE/packages.x86_64"
 if [ "$PRESET" != "bare-core" ]; then
-    PRESET_DIR="$SCRIPT_DIR/presets/$PRESET"
+    # Kiosk builds on the session preset.
+    PRESET_DIR="$SCRIPT_DIR/presets/session"
     cp -a "$PRESET_DIR/airootfs"/. "$PROFILE/airootfs"/
     grep -v '^\s*#' "$PRESET_DIR/packages.x86_64.extra" | sed '/^\s*$/d' >> "$PROFILE/packages.x86_64"
+fi
+if [ "$PRESET" = "kiosk" ]; then
+    # Single source for the hardening: packaging/kiosk (also used on installed systems).
+    KIOSK_SRC="$SCRIPT_DIR/../packaging/kiosk"
+    install -Dm644 "$KIOSK_SRC/muthur-kiosk.conf" "$PROFILE/airootfs/etc/systemd/logind.conf.d/muthur-kiosk.conf"
+    install -Dm644 "$KIOSK_SRC/99-muthur-kiosk.conf" "$PROFILE/airootfs/etc/sysctl.d/99-muthur-kiosk.conf"
+    # No root shell on the serial console of a kiosk, and no passwordless root
+    # login anywhere (archiso live media ships root with an empty password).
+    # greetd still starts MUTHUR as root; it does not use the password.
+    rm -rf "$PROFILE/airootfs/etc/systemd/system/serial-getty@ttyS0.service.d"
+    sed -i 's/^root::/root:!*:/' "$PROFILE/airootfs/etc/shadow"
+    grep -q '^root:!\*:' "$PROFILE/airootfs/etc/shadow" || die "could not lock the root password"
 fi
 sort -u -o "$PROFILE/packages.x86_64" "$PROFILE/packages.x86_64"
 

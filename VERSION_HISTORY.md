@@ -2,6 +2,9 @@
 
 Auto-generated from git log.
 
+9b59f55 ci: build and boot-test the Bare Core ISO
+3ec1eca feat(distro): kiosk preset with a locked root account
+6124446 docs: auto-update generated docs [skip ci]
 2c00275 fix(gui): process list visible on 1366x768 and 1280x800 screens
 12674a3 docs: auto-update generated docs [skip ci]
 359c4b8 fix(gui): setup card footer no longer shows options through it
@@ -49,6 +52,3 @@ a3837c2 docs: add old Muthur command compatibility report
 b6eaa1c docs: auto-update generated docs [skip ci]
 800c7cd feat: add GUI status panel widget backed by core API
 b224dcb docs: add GUI contract with window behavior specification
-5871186 docs: auto-update generated docs [skip ci]
-3ad2d2c feat: define known package permissions and rejection behavior
-55a755d docs: auto-update generated docs [skip ci]
