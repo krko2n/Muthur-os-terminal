@@ -112,6 +112,9 @@ sed -i "s|^\(\s*APPEND .*\)$|\1 $CONSOLE_ARGS|" "$PROFILE"/syslinux/*.cfg
 sed -i "s|^\(\s*linux .*vmlinuz.*\)$|\1 $CONSOLE_ARGS|" "$PROFILE"/grub/*.cfg
 sed -i "s|^\(options .*\)$|\1 $CONSOLE_ARGS|" "$PROFILE"/efiboot/loader/entries/*.conf
 
+# Executables in the overlay.
+sed -i 's|^file_permissions=(|file_permissions=(\n  ["/usr/local/bin/muthur-install"]="0:0:755"|' "$PROFILE/profiledef.sh"
+
 echo ">> mkarchiso"
 mkarchiso -v -w "$WORK_DIR/build" -o "$OUT_DIR" "$PROFILE"
 
