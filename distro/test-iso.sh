@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Boots a MUTHUR OS ISO in QEMU on a serial console and checks the terminal-only
 # promise: it logs in, shows the MUTHUR banner, 'muthur doctor' passes, the
-# offline manual answers, and no GUI toolkit is installed.
+# offline manual answers, and no GUI toolkit is installed. For a kiosk image it
+# checks the opposite: the serial console must refuse a root login.
 #
 #   distro/test-iso.sh <muthur-os.iso> [transcript.log]
 #
@@ -18,6 +19,40 @@ command -v expect >/dev/null || { echo "test-iso: expect not installed" >&2; exi
 ACCEL="tcg"
 [ -w /dev/kvm ] && ACCEL="kvm"
 echo ">> Booting $ISO (accel=$ACCEL), transcript: $LOG"
+
+case "$(basename "$ISO")" in
+    *kiosk*)
+        # Kiosk: the serial console must not give anyone a root shell.
+        ISO="$ISO" ACCEL="$ACCEL" LOG="$LOG" expect <<'EXPECT'
+set timeout 1200
+log_file -noappend $env(LOG)
+proc fail {msg} { send_user "\nTEST FAILED: $msg\n"; exit 1 }
+spawn qemu-system-x86_64 -machine accel=$env(ACCEL) -m 3072 -smp 2 -nographic \
+    -cdrom $env(ISO) -boot d -no-reboot -nic user,model=virtio-net-pci
+expect {
+    -re {root@muthur[^#]*# } { fail "kiosk gave a root shell without login" }
+    "login:" {}
+    timeout { fail "no serial login prompt" }
+    eof { fail "QEMU exited before the login prompt" }
+}
+send "root\r"
+set timeout 60
+expect {
+    -re {root@muthur[^#]*# } { fail "root logged in without a password" }
+    "Password:" {}
+    "Login incorrect" {}
+    timeout { fail "no response to the root login attempt" }
+}
+send "\r"
+expect {
+    -re {root@muthur[^#]*# } { fail "root logged in with an empty password" }
+    "Login incorrect" {}
+    timeout { fail "no response to the empty password" }
+}
+send_user "\nKIOSK LOCKDOWN TEST PASSED\n"
+EXPECT
+        exit 0 ;;
+esac
 
 ISO="$ISO" ACCEL="$ACCEL" LOG="$LOG" expect <<'EXPECT'
 set timeout 1200

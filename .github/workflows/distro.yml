@@ -1,0 +1,58 @@
+name: Distro ISO
+
+# Builds the Arch packages and the Bare Core live ISO, then boots it in QEMU
+# and checks the terminal-only promise (distro/test-iso.sh).
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'distro/**'
+      - 'packaging/arch/**'
+      - '.github/workflows/distro.yml'
+  schedule:
+    - cron: '17 3 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  bare-core:
+    name: Bare Core ISO
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Enable KVM for the boot test
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+            sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          fi
+
+      - name: Build packages and ISO, then boot-test it (Arch container)
+        run: |
+          docker run --rm --privileged -v "$PWD":/src -w /src \
+            -e COMMIT="$(git rev-parse HEAD)" archlinux:latest bash -euxc '
+            pacman -Syu --noconfirm --needed git sudo base-devel nodejs npm rust \
+              webkit2gtk-4.1 gtk3 archiso grub qemu-system-x86 expect
+            useradd -m builder
+            echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+            chmod 440 /etc/sudoers.d/builder
+            git config --system --add safe.directory "*"
+            install -d -o builder /home/builder/pkg
+            cp packaging/arch/PKGBUILD /home/builder/pkg/
+            # Tests already run in the main CI workflow; skip check() here.
+            sudo -u builder env MUTHUR_PKG_SOURCE="git+file:///src#commit=$COMMIT" \
+              bash -c "cd /home/builder/pkg && makepkg --noconfirm --nocheck"
+            distro/build-iso.sh --packages /home/builder/pkg --out /src/distro/out
+            distro/test-iso.sh /src/distro/out/muthur-os-2*.iso /src/distro/out/boot.log
+          '
+
+      - name: Upload boot transcript
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bare-core-boot-log
+          path: distro/out/*.log
+          if-no-files-found: ignore

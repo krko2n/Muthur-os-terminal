@@ -12,7 +12,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 ### Added
 - Terminal commands: `muthur doctor`, `muthur config validate`, `muthur package list|inspect|validate`, `muthur permissions list|check`, `muthur wiki search|open`, plus the old names `info`, `sysinfo`, `conf`, `settings`, `perms`, `pkg`, `check`. `muthur status` now reports real readiness from the doctor checks.
 - MUTHUR Manual content pack: offline help about MUTHUR itself, searchable with `muthur wiki`.
-- MUTHUR OS live ISO (Bare Core preset, terminal-only): `distro/build-iso.sh` builds it from the archiso baseline profile, `distro/test-iso.sh` boots it in QEMU and checks it.
+- MUTHUR OS live ISOs: Bare Core (terminal-only), Terminal + Session (boots into the desktop) and Kiosk (locked down). `distro/build-iso.sh --preset ...` builds them from the archiso baseline profile; `distro/test-iso.sh` boots them in QEMU and checks the terminal-only promise or the kiosk lockdown.
 - Arch packaging split into `muthur-cli-git` (Node only) and `muthur-os-terminal-git` (desktop), so a terminal-only system never installs WebKit/GTK.
 - The installer installs content packs; `scripts/uninstall.sh --prefix` removes custom-prefix installs.
 - GREEN TERMINAL (green on pure black) and GREY OPS (grey chrome with green/orange/red status) themes.
