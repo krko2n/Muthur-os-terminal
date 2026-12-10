@@ -2,6 +2,13 @@
 
 Auto-generated from git log.
 
+54f6e7c test(distro): read the mount check from its exit code
+836542e docs: refresh README stats
+c681183 fix(distro): unmount the install target cleanly
+7f5d126 fix(distro): copy /boot without owners or ACLs in muthur-install
+b418d1c test(distro): UEFI mode for the install test
+63b5080 feat(distro): muthur-install, an offline installer to disk
+1d9a8ba docs: auto-update generated docs [skip ci]
 9b59f55 ci: build and boot-test the Bare Core ISO
 3ec1eca feat(distro): kiosk preset with a locked root account
 6124446 docs: auto-update generated docs [skip ci]
@@ -45,10 +52,3 @@ fe8d443 docs: auto-update generated docs [skip ci]
 d54da65 feat: add example terminal game package
 5072cb3 docs: auto-update generated docs [skip ci]
 59e4bf3 chore: add public/private remote sync helper scripts
-dcab576 docs: auto-update generated docs [skip ci]
-86a3058 chore: harden .gitignore for private/secret safety
-4a82b97 docs: define installer presets for Arch ISO
-a3837c2 docs: add old Muthur command compatibility report
-b6eaa1c docs: auto-update generated docs [skip ci]
-800c7cd feat: add GUI status panel widget backed by core API
-b224dcb docs: add GUI contract with window behavior specification

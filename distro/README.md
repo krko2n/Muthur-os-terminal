@@ -60,6 +60,31 @@ desktop is up (several minutes without KVM):
 distro/screenshot-iso.sh distro/out/muthur-os-session-*.iso session.ppm
 ```
 
+## Install to disk
+
+From any live image, as root:
+
+```bash
+muthur-install                  # interactive: pick a disk, user and password
+muthur-install --disk /dev/sda --user ripley --password-file pw.txt --yes
+```
+
+It erases the chosen disk (you must type its name unless `--yes`), copies the
+running live system onto it **offline**, removes the live-media settings
+(autologin, archiso boot hooks, the empty root password), creates your user in
+`wheel` with sudo, locks root, and installs systemd-boot (UEFI) or syslinux
+(BIOS). Session and kiosk installs run MUTHUR as your user instead of root.
+
+Test the whole cycle in QEMU (BIOS path):
+
+```bash
+distro/test-install.sh distro/out/muthur-os-*.iso
+```
+
+It installs onto a blank virtual disk, boots that disk without the ISO and
+fails unless there is a real login prompt, the user can log in, `muthur doctor`
+passes, `/` is on the disk, root is locked and the user is in `wheel`.
+
 ## Try it in a VM
 
 - **VirtualBox**: new VM, type Linux / Arch Linux (64-bit), 2 GB RAM, attach
@@ -73,13 +98,16 @@ distro/screenshot-iso.sh distro/out/muthur-os-session-*.iso session.ppm
 | `build-iso.sh` | builds the ISO from the baseline profile + overlay |
 | `test-iso.sh` | boots it in QEMU and checks the terminal-only promise |
 | `screenshot-iso.sh` | boots it with a virtual screen and saves a screenshot |
+| `test-install.sh` | installs to a blank virtual disk and boots the result |
+| `profile/airootfs/usr/local/bin/muthur-install` | the offline installer on every image |
 | `presets/session/` | packages and greetd/cage config for the session preset |
 | `profile/packages.x86_64.extra` | packages added to the baseline list |
 | `profile/airootfs/` | files copied into the live system |
 
 ## Next steps
 
-Installing to disk (the installer flow in `docs/ARCH_DISTRO_PLAN.md`).
+A guided preset choice inside the installer (today the installed system is the
+preset you booted), and UEFI coverage in `test-install.sh`.
 
 The kiosk image has no VT switching, SysRq, power or suspend keys, and no
 serial root login. On live media, recovery is simply rebooting.

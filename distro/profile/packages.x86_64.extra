@@ -7,3 +7,6 @@ less
 htop
 man-db
 which
+# muthur-install: UEFI system partitions and admin rights for the new user
+dosfstools
+sudo
