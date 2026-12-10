@@ -1,0 +1,196 @@
+#!/usr/bin/env bash
+# MUTHUR OS installer: copies the running live system onto a disk, offline.
+#
+#   muthur-install                       interactive: pick a disk, user, password
+#   muthur-install --disk /dev/vda --user ripley --password-file pw.txt --yes
+#
+# Everything on the chosen disk is erased. UEFI machines get GPT + systemd-boot,
+# BIOS machines get MBR + syslinux. No network is needed: the installed system
+# is the live system you are running, minus the live-media settings.
+set -euo pipefail
+
+DISK=""
+NEW_USER=""
+PASSWORD=""
+HOSTNAME_NEW="muthur"
+ASSUME_YES=0
+TARGET="/mnt/muthur-target"
+BOOT_MEDIUM="/run/archiso/bootmnt"
+
+say() { printf '\033[32m>>\033[0m %s\n' "$*"; }
+die() { printf 'muthur-install: %s\n' "$*" >&2; exit 1; }
+
+usage() {
+    sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+    cat <<'EOF'
+
+Options:
+  --disk <device>         whole disk to install to (e.g. /dev/sda, /dev/nvme0n1)
+  --user <name>           user to create (member of wheel, may use sudo)
+  --password-file <file>  read the user's password from a file (first line)
+  --hostname <name>       hostname for the installed system (default: muthur)
+  --yes                   do not ask before erasing the disk
+EOF
+}
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --disk) DISK="$2"; shift 2 ;;
+        --user) NEW_USER="$2"; shift 2 ;;
+        --password-file) PASSWORD="$(head -n1 "$2")"; shift 2 ;;
+        --hostname) HOSTNAME_NEW="$2"; shift 2 ;;
+        --yes) ASSUME_YES=1; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) die "unknown option: $1 (see --help)" ;;
+    esac
+done
+
+[ "$(id -u)" -eq 0 ] || die "run as root"
+[ -d "$BOOT_MEDIUM/arch" ] || die "run this from the MUTHUR OS live system (no $BOOT_MEDIUM)"
+KERNEL="$(ls "$BOOT_MEDIUM"/arch/boot/x86_64/vmlinuz-linux 2>/dev/null || true)"
+[ -n "$KERNEL" ] || die "kernel not found on the boot medium"
+
+# ---- choose the disk -------------------------------------------------------
+if [ -z "$DISK" ]; then
+    echo "Disks:"
+    lsblk -dpno NAME,SIZE,MODEL,TYPE | awk '$NF=="disk"' | sed 's/ disk$//'
+    read -rp "Install MUTHUR OS to which disk? " DISK
+fi
+[ -b "$DISK" ] || die "$DISK is not a block device"
+[ "$(lsblk -dno TYPE "$DISK")" = "disk" ] || die "$DISK is not a whole disk"
+MEDIUM_DEV="$(findmnt -no SOURCE "$BOOT_MEDIUM" 2>/dev/null || true)"
+case "$MEDIUM_DEV" in "$DISK"*) die "$DISK holds the live medium you booted from" ;; esac
+SIZE_BYTES="$(lsblk -bdno SIZE "$DISK")"
+[ "$SIZE_BYTES" -ge $((8 * 1024 * 1024 * 1024)) ] || die "$DISK is smaller than 8 GiB"
+
+if [ "$ASSUME_YES" -ne 1 ]; then
+    echo "Everything on $DISK ($(lsblk -dno SIZE,MODEL "$DISK")) will be erased."
+    read -rp "Type the disk name ($DISK) to continue: " confirm
+    [ "$confirm" = "$DISK" ] || die "cancelled"
+fi
+
+# ---- user ------------------------------------------------------------------
+if [ -z "$NEW_USER" ]; then
+    read -rp "New user name: " NEW_USER
+fi
+[[ "$NEW_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "invalid user name: $NEW_USER"
+if [ -z "$PASSWORD" ]; then
+    read -rsp "Password for $NEW_USER: " PASSWORD; echo
+    read -rsp "Repeat password: " again; echo
+    [ "$PASSWORD" = "$again" ] || die "passwords do not match"
+fi
+[ "${#PASSWORD}" -ge 4 ] || die "password must be at least 4 characters"
+
+# ---- partition and format --------------------------------------------------
+UEFI=0
+[ -d /sys/firmware/efi ] && UEFI=1
+part() { case "$DISK" in *[0-9]) echo "${DISK}p$1" ;; *) echo "${DISK}$1" ;; esac; }
+
+say "Partitioning $DISK ($([ "$UEFI" -eq 1 ] && echo UEFI/GPT || echo BIOS/MBR))"
+wipefs -aq "$DISK"
+if [ "$UEFI" -eq 1 ]; then
+    printf 'label: gpt\nsize=512MiB, type=U\ntype=L\n' | sfdisk -q "$DISK"
+    ESP="$(part 1)"; ROOT="$(part 2)"
+else
+    printf 'label: dos\ntype=83, bootable\n' | sfdisk -q "$DISK"
+    ESP=""; ROOT="$(part 1)"
+fi
+udevadm settle
+if [ "$UEFI" -eq 1 ]; then
+    mkfs.ext4 -qF -L MUTHUR "$ROOT"
+else
+    # syslinux 6.04 cannot read these newer ext4 features (e2fsprogs >= 1.47 defaults).
+    mkfs.ext4 -qF -L MUTHUR -O ^orphan_file,^metadata_csum_seed "$ROOT"
+fi
+[ -n "$ESP" ] && mkfs.fat -F32 -n MUTHUR_ESP "$ESP" >/dev/null
+
+mkdir -p "$TARGET"
+mount "$ROOT" "$TARGET"
+mkdir -p "$TARGET/boot"
+[ -n "$ESP" ] && mount "$ESP" "$TARGET/boot"
+cleanup() {
+    sync
+    umount -R "$TARGET" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+# ---- copy the live system --------------------------------------------------
+say "Copying the system (a few minutes)"
+# tar instead of cp: cp refuses to copy / into a folder below itself.
+# --one-file-system skips /proc, /sys, /dev, /run and the target itself.
+# /boot is left out: on UEFI it is the FAT ESP, which takes no owners or ACLs,
+# so it gets a plain copy below.
+tar -C / --one-file-system --acls --xattrs --exclude=./boot -cpf - . |
+    tar -C "$TARGET" --acls --xattrs -xpf -
+[ -d /boot ] && cp -rT /boot "$TARGET/boot"
+cp "$KERNEL" "$TARGET/boot/vmlinuz-linux"
+
+say "Removing live-media settings"
+rm -f "$TARGET/etc/mkinitcpio.conf.d/archiso.conf" \
+      "$TARGET/etc/ssh/sshd_config.d/10-archiso.conf" \
+      "$TARGET/etc/systemd/resolved.conf.d/archiso.conf" \
+      "$TARGET/usr/local/bin/muthur-install"
+rm -rf "$TARGET/etc/systemd/system/getty@tty1.service.d" \
+       "$TARGET/etc/systemd/system/serial-getty@ttyS0.service.d"
+: > "$TARGET/etc/machine-id"
+echo "$HOSTNAME_NEW" > "$TARGET/etc/hostname"
+
+ROOT_UUID="$(blkid -s UUID -o value "$ROOT")"
+{
+    echo "# /etc/fstab: written by muthur-install"
+    echo "UUID=$ROOT_UUID  /      ext4  defaults  0 1"
+    [ -n "$ESP" ] && echo "UUID=$(blkid -s UUID -o value "$ESP")  /boot  vfat  umask=0077  0 2"
+} > "$TARGET/etc/fstab"
+
+# ---- configure inside the new system ---------------------------------------
+# Same layout as arch-chroot: rslave keeps unmounts from spreading back to the
+# live system, and a fresh /run keeps the boot medium out of the target.
+mount -t proc proc "$TARGET/proc"
+for m in dev sys; do
+    mount --rbind "/$m" "$TARGET/$m"
+    mount --make-rslave "$TARGET/$m"
+done
+mount -t tmpfs tmpfs "$TARGET/run"
+say "Building the initramfs"
+chroot "$TARGET" mkinitcpio -P >/dev/null
+say "Creating user $NEW_USER"
+chroot "$TARGET" useradd -m -G wheel -s /bin/bash "$NEW_USER"
+printf '%s:%s\n' "$NEW_USER" "$PASSWORD" | chroot "$TARGET" chpasswd
+chroot "$TARGET" usermod -p '!*' root
+if [ -d "$TARGET/etc/sudoers.d" ]; then
+    echo '%wheel ALL=(ALL:ALL) ALL' > "$TARGET/etc/sudoers.d/10-wheel"
+    chmod 440 "$TARGET/etc/sudoers.d/10-wheel"
+fi
+# The session/kiosk presets run MUTHUR from greetd; on an installed system it
+# runs as the new user, not root.
+if [ -f "$TARGET/etc/greetd/config.toml" ]; then
+    sed -i "s/^user = \"root\"/user = \"$NEW_USER\"/" "$TARGET/etc/greetd/config.toml"
+    chroot "$TARGET" usermod -aG seat,video,input "$NEW_USER" 2>/dev/null || true
+fi
+
+# ---- bootloader --------------------------------------------------------------
+CMDLINE="root=UUID=$ROOT_UUID rw console=tty0 console=ttyS0,115200"
+say "Installing the bootloader"
+if [ "$UEFI" -eq 1 ]; then
+    bootctl --esp-path="$TARGET/boot" install >/dev/null
+    mkdir -p "$TARGET/boot/loader/entries"
+    printf 'default muthur.conf\ntimeout 3\n' > "$TARGET/boot/loader/loader.conf"
+    printf 'title   MUTHUR OS\nlinux   /vmlinuz-linux\ninitrd  /initramfs-linux.img\noptions %s\n' \
+        "$CMDLINE" > "$TARGET/boot/loader/entries/muthur.conf"
+else
+    mkdir -p "$TARGET/boot/syslinux"
+    extlinux --install "$TARGET/boot/syslinux"
+    cat > "$TARGET/boot/syslinux/syslinux.cfg" <<EOF
+SERIAL 0 115200
+DEFAULT muthur
+TIMEOUT 30
+LABEL muthur
+    LINUX ../vmlinuz-linux
+    INITRD ../initramfs-linux.img
+    APPEND $CMDLINE
+EOF
+    dd if=/usr/lib/syslinux/bios/mbr.bin of="$DISK" bs=440 count=1 conv=notrunc status=none
+fi
+
+sync
+say "MUTHUR OS installed on $DISK. Remove the live medium and reboot."

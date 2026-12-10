@@ -74,7 +74,9 @@ Goal: `muthur` works from a TTY after install, with no display server.
 - [x] Terminal + Session preset: boots into the desktop (greetd + cage).
 - [x] Kiosk preset: session + `packaging/kiosk` lockdown, locked root,
   checked by `distro/test-iso.sh`.
-- Installer to disk.
+- [x] Offline installer to disk: `muthur-install` on every image (BIOS and
+  UEFI), checked end to end by `distro/test-install.sh` (BIOS path).
+- Preset choice inside the installer; UEFI coverage in the install test.
 
 ## Phase 7: Release 0.2.0
 

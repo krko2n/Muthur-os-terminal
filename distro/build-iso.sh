@@ -2,7 +2,7 @@
 # Builds a MUTHUR OS live ISO.
 #
 # Runs on Arch Linux as root with archiso and grub installed.
-#   distro/build-iso.sh --packages <dir-with-muthur-*.pkg.tar.zst> [--preset bare-core|session]
+#   distro/build-iso.sh --packages <dir-with-muthur-*.pkg.tar.zst> [--preset bare-core|session|kiosk]
 #                       [--out <dir>] [--work <dir>]
 #
 # Presets: bare-core (default) is terminal-only with no GUI toolkit; session
@@ -111,6 +111,9 @@ CONSOLE_ARGS="console=tty0 console=ttyS0,115200"
 sed -i "s|^\(\s*APPEND .*\)$|\1 $CONSOLE_ARGS|" "$PROFILE"/syslinux/*.cfg
 sed -i "s|^\(\s*linux .*vmlinuz.*\)$|\1 $CONSOLE_ARGS|" "$PROFILE"/grub/*.cfg
 sed -i "s|^\(options .*\)$|\1 $CONSOLE_ARGS|" "$PROFILE"/efiboot/loader/entries/*.conf
+
+# Executables in the overlay.
+sed -i 's|^file_permissions=(|file_permissions=(\n  ["/usr/local/bin/muthur-install"]="0:0:755"|' "$PROFILE/profiledef.sh"
 
 echo ">> mkarchiso"
 mkarchiso -v -w "$WORK_DIR/build" -o "$OUT_DIR" "$PROFILE"
