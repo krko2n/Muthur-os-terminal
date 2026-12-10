@@ -1,6 +1,5 @@
-// The GUI asks for confirmation before running commands this classifier flags
-// (AI suggestions, palette actions). A miss here means a destructive command
-// can run without a prompt.
+// The AI panel and `muthur permissions check` warn about commands this
+// classifier flags. A miss here means a destructive command gets no warning.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadTs } = require('../helpers/load-ts.cjs');
@@ -41,3 +40,16 @@ for (const command of safe) {
     assert.equal(isDangerousCommand(command), false, detectCommandRisks(command).join('; '));
   });
 }
+
+// Queued commands are typed into the shell and wait for the user's Enter.
+// A line break or control character would press keys for them.
+test('toQueuedCommand types a single line and refuses anything that would run it', () => {
+  const { toQueuedCommand } = loadTs('src/commandSafety.ts');
+  assert.equal(toQueuedCommand('  muthur-offline-pack --status  '), 'muthur-offline-pack --status');
+  assert.equal(toQueuedCommand("echo 'a\tb'"), "echo 'a\tb'");
+  for (const bad of ['ls\nrm -rf ~', 'ls\rrm -rf ~', 'ls\u0003', 'ls\u001b[201~', 'ls\u009b0m', '', '   ']) {
+    assert.equal(toQueuedCommand(bad), null, JSON.stringify(bad));
+  }
+  // A trailing newline is trimmed, never sent as Enter.
+  assert.equal(toQueuedCommand('muthur doctor\n'), 'muthur doctor');
+});

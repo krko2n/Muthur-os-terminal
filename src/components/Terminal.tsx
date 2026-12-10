@@ -9,6 +9,7 @@ import NativeBrowserView from './NativeBrowserView';
 import OperationsDeck from './OperationsDeck';
 import SetupCard from './SetupCard';
 import { playSound } from '../audio';
+import { toQueuedCommand } from '../commandSafety';
 import { Bookmark, DEFAULT_BOOKMARKS, InterfaceSettings, LayoutPresetId } from '../theme';
 import { GameId, GAME_REGISTRY, SignalLock, SectorTactics, VoidCards } from './games';
 
@@ -551,8 +552,9 @@ export default function Terminal({
   useEffect(() => {
     const handleTerminalCommand = (event: Event) => {
       const detail = (event as CustomEvent).detail;
-      const command = typeof detail === 'string' ? detail : detail?.command;
-      if (typeof command !== 'string' || !command.trim()) return;
+      const raw = typeof detail === 'string' ? detail : detail?.command;
+      const command = typeof raw === 'string' ? toQueuedCommand(raw) : null;
+      if (!command) return;
 
       const activeShell = sessions.find(session => session.id === activeSessionId && session.type === 'shell');
       const targetShell = activeShell ?? sessions.find(session => session.type === 'shell');

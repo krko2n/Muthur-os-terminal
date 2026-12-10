@@ -51,11 +51,14 @@ Goal: `muthur` works from a TTY after install, with no display server.
 
 ## Phase 4: GUI hardening
 
-- Confirmation step before AI auto-executes a command.
+- [x] AI never runs commands: suggestions are shown with a risk warning, and
+  GUI-queued commands are typed without Enter (`toQueuedCommand` refuses line
+  breaks and control characters).
 - Route GUI status panel and Rust stats through the same core contract (no
   duplicated logic).
 - Split `src-tauri/src/main.rs` (1,257 lines) into modules.
-- Lazy-load the globe/Three.js chunk (2.2 MB) so startup is lighter.
+- [x] Lazy-load the globe/Three.js chunk so startup is lighter (startup JS
+  went from ~2.9 MB to ~1.3 MB).
 - Rust unit tests for PTY batching, browser HTML parsing, ASCII rendering.
 - Session persistence, split panes, configurable themes.
 

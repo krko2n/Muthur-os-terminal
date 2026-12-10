@@ -68,7 +68,7 @@ function commandSuggestionMessages(response: string): Message[] {
         ...risks.map(risk => `- ${risk}`),
         '',
         'Terminal commands run with your user privileges. Read every path and flag, prefer dry-run modes, and back up anything important before execution.',
-        'Dangerous queued commands require explicit confirmation before MUTHUR sends them to the terminal.',
+        'MUTHUR never runs AI suggestions for you: type or paste the command yourself once you have checked it.',
       ].join('\n'),
     },
     suggestion,
