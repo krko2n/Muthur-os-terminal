@@ -118,7 +118,11 @@ trap cleanup EXIT
 say "Copying the system (a few minutes)"
 # tar instead of cp: cp refuses to copy / into a folder below itself.
 # --one-file-system skips /proc, /sys, /dev, /run and the target itself.
-tar -C / --one-file-system --acls --xattrs -cpf - . | tar -C "$TARGET" --acls --xattrs -xpf -
+# /boot is left out: on UEFI it is the FAT ESP, which takes no owners or ACLs,
+# so it gets a plain copy below.
+tar -C / --one-file-system --acls --xattrs --exclude=./boot -cpf - . |
+    tar -C "$TARGET" --acls --xattrs -xpf -
+[ -d /boot ] && cp -rT /boot "$TARGET/boot"
 cp "$KERNEL" "$TARGET/boot/vmlinuz-linux"
 
 say "Removing live-media settings"
