@@ -107,7 +107,9 @@ export default function LeftPanel({ systemStats }: LeftPanelProps) {
       </div>
 
       {/* Hardware Inspector */}
-      <HardwareInspector />
+      <div className="left-panel-optional">
+        <HardwareInspector />
+      </div>
 
       {/* CPU Chart */}
       <div className="shrink-0">
@@ -164,7 +166,7 @@ export default function LeftPanel({ systemStats }: LeftPanelProps) {
       </div>
 
       {/* Top Processes */}
-      <div className="flex-1 min-h-0 flex flex-col">
+      <div className="flex-1 min-h-[9vh] flex flex-col">
         <div className="text-[10px] tracking-wider opacity-50 mb-1 shrink-0 panel-header-bracket border-t border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.15)] pt-1">PROCESSES</div>
         <div className="flex text-[9px] opacity-40 mb-0.5 shrink-0">
           <span className="w-8">PID</span>
