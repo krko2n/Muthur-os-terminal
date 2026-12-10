@@ -109,8 +109,8 @@ mount "$ROOT" "$TARGET"
 mkdir -p "$TARGET/boot"
 [ -n "$ESP" ] && mount "$ESP" "$TARGET/boot"
 cleanup() {
-    for m in run sys proc dev boot; do umount -R "$TARGET/$m" 2>/dev/null || true; done
-    umount "$TARGET" 2>/dev/null || true
+    sync
+    umount -R "$TARGET" 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -143,7 +143,14 @@ ROOT_UUID="$(blkid -s UUID -o value "$ROOT")"
 } > "$TARGET/etc/fstab"
 
 # ---- configure inside the new system ---------------------------------------
-for m in dev proc sys run; do mount --rbind "/$m" "$TARGET/$m"; done
+# Same layout as arch-chroot: rslave keeps unmounts from spreading back to the
+# live system, and a fresh /run keeps the boot medium out of the target.
+mount -t proc proc "$TARGET/proc"
+for m in dev sys; do
+    mount --rbind "/$m" "$TARGET/$m"
+    mount --make-rslave "$TARGET/$m"
+done
+mount -t tmpfs tmpfs "$TARGET/run"
 say "Building the initramfs"
 chroot "$TARGET" mkinitcpio -P >/dev/null
 say "Creating user $NEW_USER"
