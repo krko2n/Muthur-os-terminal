@@ -1,10 +1,15 @@
 # MUTHUR OS live ISO
 
-A bootable Arch Linux based image that starts straight into MUTHUR's
-terminal-only core: no display server, no GUI toolkit, nothing to download.
-This is the **Bare Core** preset from [docs/ARCH_DISTRO_PLAN.md](../docs/ARCH_DISTRO_PLAN.md).
+Bootable Arch Linux based images that start straight into MUTHUR, with
+nothing else to download. Two presets from
+[docs/ARCH_DISTRO_PLAN.md](../docs/ARCH_DISTRO_PLAN.md):
 
-What you get when it boots:
+| Preset | `--preset` | Boots into | GUI toolkit on the image |
+|---|---|---|---|
+| Bare Core | `bare-core` (default) | root shell with the MUTHUR banner | none |
+| Terminal + Session | `session` | the MUTHUR desktop, fullscreen in cage | WebKit/GTK (bundled) |
+
+What Bare Core gives you when it boots:
 
 - automatic root login on the screen (tty1) and on the serial console
 - the MUTHUR banner with readiness, uptime and memory
@@ -22,6 +27,7 @@ cd packaging/arch && makepkg -s
 
 # 2. Build the ISO (as root)
 sudo distro/build-iso.sh --packages packaging/arch --out distro/out
+sudo distro/build-iso.sh --packages packaging/arch --out distro/out --preset session
 ```
 
 `build-iso.sh` copies the upstream archiso `baseline` profile, applies the
@@ -46,6 +52,13 @@ appears, `muthur doctor` passes, the offline manual answers, the desktop app
 and WebKit are absent, and unknown commands exit 1. The full console
 transcript is saved next to the ISO.
 
+To see the session preset, take a screenshot of the virtual screen once the
+desktop is up (several minutes without KVM):
+
+```bash
+distro/screenshot-iso.sh distro/out/muthur-os-session-*.iso session.ppm
+```
+
 ## Try it in a VM
 
 - **VirtualBox**: new VM, type Linux / Arch Linux (64-bit), 2 GB RAM, attach
@@ -58,10 +71,11 @@ transcript is saved next to the ISO.
 |---|---|
 | `build-iso.sh` | builds the ISO from the baseline profile + overlay |
 | `test-iso.sh` | boots it in QEMU and checks the terminal-only promise |
+| `screenshot-iso.sh` | boots it with a virtual screen and saves a screenshot |
+| `presets/session/` | packages and greetd/cage config for the session preset |
 | `profile/packages.x86_64.extra` | packages added to the baseline list |
 | `profile/airootfs/` | files copied into the live system |
 
-## Next presets
+## Next steps
 
-The Terminal + Session preset (cage + greetd + the desktop app) reuses this
-script with `muthur-os-terminal-git` added; see the roadmap.
+Kiosk preset (hardening from `packaging/kiosk`) and installing to disk.
