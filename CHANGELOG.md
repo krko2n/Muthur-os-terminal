@@ -28,6 +28,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 - README rewritten: screenshots, a three-command quick start, start-at-boot and theme status-colour tables, the terminal-only CLI, current tab and globe names, and troubleshooting for blank windows and the boot session. Outdated labels and the manual uninstall list were replaced with `make uninstall`.
 
 ### Fixed
+- Commands the GUI types into the terminal can no longer carry a line break or control character, so they always wait for your Enter. The AI risk warning no longer promises a confirmation step that does not exist: MUTHUR never runs AI suggestions.
 - WebKit aborted on the first sound (blank window) because the installer and PKGBUILD did not pull in gst-plugins-base/good (autoaudiosink).
 - BIOS BLUE status red was unreadable on its blue background (2.4:1 contrast).
 - `./install.sh --no-deps` failed with "cargo: command not found" in non-interactive shells because ~/.cargo/env was only loaded by the skipped Rust step.

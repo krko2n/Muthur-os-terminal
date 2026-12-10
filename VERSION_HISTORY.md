@@ -2,6 +2,8 @@
 
 Auto-generated from git log.
 
+a361a09 fix(gui): queued terminal commands always wait for Enter
+2ead422 docs: auto-update generated docs [skip ci]
 54f6e7c test(distro): read the mount check from its exit code
 836542e docs: refresh README stats
 c681183 fix(distro): unmount the install target cleanly
@@ -50,5 +52,3 @@ b89d041 docs: auto-update generated docs [skip ci]
 b3460e2 feat: add survival pack placeholders
 fe8d443 docs: auto-update generated docs [skip ci]
 d54da65 feat: add example terminal game package
-5072cb3 docs: auto-update generated docs [skip ci]
-59e4bf3 chore: add public/private remote sync helper scripts
