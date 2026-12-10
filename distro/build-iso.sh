@@ -2,7 +2,7 @@
 # Builds a MUTHUR OS live ISO.
 #
 # Runs on Arch Linux as root with archiso and grub installed.
-#   distro/build-iso.sh --packages <dir-with-muthur-*.pkg.tar.zst> [--preset bare-core|session]
+#   distro/build-iso.sh --packages <dir-with-muthur-*.pkg.tar.zst> [--preset bare-core|session|kiosk]
 #                       [--out <dir>] [--work <dir>]
 #
 # Presets: bare-core (default) is terminal-only with no GUI toolkit; session

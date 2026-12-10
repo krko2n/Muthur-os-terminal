@@ -54,10 +54,10 @@ expect {
     timeout { fail "installer did not finish" }
 }
 # The installer must leave nothing mounted under its target.
-send "findmnt -R /mnt/muthur-target >/dev/null && echo TARGET_STILL_MOUNTED || echo TARGET_UNMOUNTED\r"
+send "findmnt -R /mnt/muthur-target >/dev/null; echo MOUNTCHECK=\$?\r"
 expect {
-    -re {\r\nTARGET_UNMOUNTED} {}
-    -re {\r\nTARGET_STILL_MOUNTED} { fail "muthur-install left mounts under /mnt/muthur-target" }
+    -re {MOUNTCHECK=1} {}
+    -re {MOUNTCHECK=0} { fail "muthur-install left mounts under /mnt/muthur-target" }
     timeout { fail "mount check did not answer" }
 }
 send "poweroff\r"
