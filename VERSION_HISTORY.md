@@ -2,6 +2,8 @@
 
 Auto-generated from git log.
 
+2c00275 fix(gui): process list visible on 1366x768 and 1280x800 screens
+12674a3 docs: auto-update generated docs [skip ci]
 359c4b8 fix(gui): setup card footer no longer shows options through it
 df9d6cd feat: install muthur-offline-pack as a command
 c842b30 fix(deps): serde_json 1.0.157 and unyanked pin-project-lite
@@ -50,5 +52,3 @@ b224dcb docs: add GUI contract with window behavior specification
 5871186 docs: auto-update generated docs [skip ci]
 3ad2d2c feat: define known package permissions and rejection behavior
 55a755d docs: auto-update generated docs [skip ci]
-09cf7d1 feat: add package manifest schema and validation
-5f732ca chore: remove CLAUDE.md from git tracking
