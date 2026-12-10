@@ -28,6 +28,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 
 ### Fixed
 - Commands the GUI types into the terminal can no longer carry a line break or control character, so they always wait for your Enter. The AI risk warning no longer promises a confirmation step that does not exist: MUTHUR never runs AI suggestions.
+- `scripts/uninstall.sh` without `--prefix` now uses the prefix `install.sh` recorded in `~/.config/muthur/install-prefix`, and a default `/usr/local` uninstall also removes `/usr/bin/muthur-session` and the Wayland session entry.
 - WebKit aborted on the first sound (blank window) because the installer and PKGBUILD did not pull in gst-plugins-base/good (autoaudiosink).
 - BIOS BLUE status red was unreadable on its blue background (2.4:1 contrast).
 - `./install.sh --no-deps` failed with "cargo: command not found" in non-interactive shells because ~/.cargo/env was only loaded by the skipped Rust step.
