@@ -11,7 +11,7 @@
  PLATFORM: Linux (Arch | Ubuntu | Debian | Fedora)    BINARY: ~18 MB
  BACKEND:  Rust + Tauri v2                            CPU:    <10% idle
  FRONTEND: React 19 + TypeScript + Vite               RAM:    ~150 MB
- AI:       Ollama (llama3.2 default)                  STATUS: ACTIVE
+ AI:       Ollama (llama3.2 default, optional)        STATUS: ACTIVE
  ────────────────────────────────────────────────────────────────────────
 ```
 
@@ -22,29 +22,34 @@
   <img src="https://img.shields.io/badge/Rust-Backend-e44d26?style=flat-square&logo=rust&logoColor=white&labelColor=0d1117" alt="Rust">
   <img src="https://img.shields.io/badge/React-19-61dafb?style=flat-square&logo=react&logoColor=white&labelColor=0d1117" alt="React">
   <img src="https://img.shields.io/badge/Ollama-AI-a855f7?style=flat-square&labelColor=0d1117" alt="Ollama">
+  <img src="https://img.shields.io/github/actions/workflow/status/krko2n/Muthur-os-terminal/ci.yml?branch=main&style=flat-square&labelColor=0d1117&label=CI" alt="CI">
   <img src="https://img.shields.io/github/stars/krko2n/Muthur-os-terminal?style=flat-square&labelColor=0d1117&color=f5a623" alt="Stars">
 </p>
 
-<br>
-
-**Fullscreen cinematic terminal interface for Linux.**<br>
+**A fullscreen sci-fi terminal for Linux that can replace your desktop.**<br>
 *Inspired by eDEX-UI and MU/TH/UR 6000 from Alien (1979).*
 
 <br>
 
-[`> INSTALL`](#installation) · [`> REQUIREMENTS`](#requirements) · [`> FEATURES`](#features) · [`> USAGE`](#usage) · [`> LIVE`](https://krko2n.github.io/Muthur-os-terminal)
+[`> QUICK START`](#quick-start) · [`> FEATURES`](#features) · [`> USAGE`](#usage) · [`> THEMES`](#themes) · [`> TROUBLESHOOTING`](#troubleshooting) · [`> LIVE`](https://krko2n.github.io/Muthur-os-terminal)
 
 </div>
 
 ---
 
----
+<p align="center">
+  <img src="docs/screenshots/dashboard-grey-ops.png" alt="MUTHUR dashboard in the GREY OPS theme: clock, hardware, CPU, memory grid, storage and processes on the left, terminal in the centre, globe, network and AI on the right, file manager and on-screen keyboard at the bottom" width="100%">
+  <br>
+  <sub>GREY OPS theme. Only status colours stand out: the red process is using 109% CPU.</sub>
+</p>
 
 ## What is MUTHUR?
 
-MUTHUR is a desktop terminal application that wraps a fully functional Linux shell inside a science-fiction cockpit interface. It is not a theme or a skin -- it is a standalone native application built from the ground up with Tauri v2 and Rust.
+MUTHUR is a real Linux terminal wrapped in a science-fiction cockpit: live system panels, a rotating globe, a local AI assistant, a file manager and an on-screen keyboard around a full shell. It is a native app built with Tauri v2 and Rust, not a theme for another terminal.
 
-Think of it as a spiritual successor to [eDEX-UI](https://github.com/GitSquared/edex-ui), rebuilt for 2026 with a modern stack:
+It can run in a window, fullscreen on your desktop, or as the whole desktop: the installer can make the computer boot straight into MUTHUR.
+
+It is a spiritual successor to [eDEX-UI](https://github.com/GitSquared/edex-ui), rebuilt with a lighter stack:
 
 | | eDEX-UI | MUTHUR |
 |---|---|---|
@@ -52,288 +57,255 @@ Think of it as a spiritual successor to [eDEX-UI](https://github.com/GitSquared/
 | Binary size | ~200 MB | ~18 MB |
 | Idle CPU | 20-40% | <10% |
 | RAM | 400+ MB | ~150 MB |
-| AI | None | Ollama (local LLM) |
+| AI | None | Local Ollama, optional |
 | Terminal tabs | No | Yes |
+| Boots as the desktop | No | Yes (greetd + cage) |
 | Status | Archived | Active |
+
+---
+
+## Quick start
+
+On a Linux machine with `git`:
+
+```bash
+git clone https://github.com/krko2n/Muthur-os-terminal.git
+cd Muthur-os-terminal
+./install.sh
+```
+
+Then run `muthur`, or find **MUTHUR OS Terminal** in your app menu. Next time you start the computer, MUTHUR opens by itself (see [Starting at boot](#starting-at-boot)).
+
+On first launch a **SETTINGS** tab opens next to the shell. Pick a colour scheme, typeface, layout, boot style and sound pack; every choice applies live. Press **Ctrl+S** or **SAVE AND ENTER** to save and switch to the shell.
+
+<p align="center">
+  <img src="docs/screenshots/setup-tab.png" alt="First-boot setup tab with sections for colour scheme, typeface, panel layout, boot sequence and sound" width="100%">
+  <br>
+  <sub>First-boot setup, shown as a tab inside the main window.</sub>
+</p>
 
 ---
 
 ## Features
 
-- **Terminal** -- Full Linux shell with tabs, 256 colors, GPU-accelerated rendering
-- **AI Assistant** -- Local Ollama chat with offline archive grounding and explicit web/fetch tools
-- **System Monitor** -- Live CPU, storage, hardware, and process tracking
-- **3D Globe** -- Rotating Earth with optional remote data visualization
-- **File Explorer** -- Browse user/app/offline-pack files with safer default boundaries
-- **Text Browser** -- Built-in http/https browser with ASCII image rendering
-- **Kiosk Mode** -- Run MUTHUR as your entire desktop (replaces your DE)
-- **CRT Aesthetic** -- Scanlines, green phosphor glow, dot-grid background
+- **Terminal** - full Linux shell with tabs, 256 colours and WebGL rendering
+- **First-boot setup tab** - configure the look and sound in a tab, with live preview
+- **Themes with status colours** - 19 colour schemes plus a custom editor; in every one, green means OK, orange means worth a look, red means danger
+- **System monitor** - CPU graph, memory grid, storage, processes and network, each coloured by load
+- **Sound** - keyboard clicks, panel sounds during start-up, a quiet tick on terminal output, and a single alarm when something goes red; nine sound packs
+- **On-screen keyboard** - eDEX-style keys that light up as you type
+- **AI assistant** - local Ollama chat that checks your offline archive first; network use only through explicit `web` and `fetch` commands
+- **Globe** - rotating Earth with events, orbital and cyber views
+- **File manager** - browse your files and open them in an editor tab
+- **Text browser** - built-in http/https browser with images drawn as ASCII art
+- **Operations deck** - style, layout, offline pack, games and log in one panel (F1-F6)
+- **Command palette** - Ctrl+K or F1 to search every action
+- **Boots as the desktop** - optional fullscreen session with no other desktop needed
+- **Terminal-only CLI** - `muthur doctor`, `status`, `wiki`, `package` and more, without starting the GUI
+- **Live ISO** - build a bootable MUTHUR OS image from [`distro/`](distro/README.md)
 
 ---
 
 ## Requirements
 
-You need a Linux computer. Windows and Mac are not supported.
+Linux only. Windows and macOS are not supported.
 
-**Minimum specs:**
+| | Minimum | Recommended |
+|---|---|---|
+| Distribution | Arch, Ubuntu 22.04+, Debian 12+, Fedora 38+ | Arch or Ubuntu 24.04 |
+| CPU | 64-bit Intel or AMD (x86_64) | |
+| RAM | 2 GB | |
+| Disk | 500 MB free | |
+| Graphics | OpenGL 3.0 (most GPUs from 2010 on); virtual machines use software rendering | |
+| Screen | 1280x720 | 1920x1080 fullscreen |
+| Optional | | [Ollama](https://ollama.com/) for the AI panel |
 
-| What | You need |
-|---|---|
-| Operating System | Linux -- Arch, Ubuntu 22.04+, Debian 12+, or Fedora 38+ |
-| Processor | Any 64-bit Intel or AMD (x86_64) |
-| RAM | 2 GB |
-| Disk space | 500 MB free |
-| Graphics | Any GPU that supports OpenGL 3.0 (most from 2010+) |
-| Screen | 1280x720 or larger |
-
-**For the best experience:**
-
-| What | Recommended |
-|---|---|
-| Operating System | Arch Linux or Ubuntu 24.04 |
-| Screen | 1920x1080 fullscreen |
-| Optional | [Ollama](https://ollama.com/) installed for the AI features |
+You do not need a desktop environment. On a machine without one, the installer sets up everything MUTHUR needs to run on its own.
 
 ---
 
 ## Installation
 
-### Step 1: Open a terminal
+`./install.sh` does the whole job:
 
-On your Linux machine, open any terminal application (Konsole, GNOME Terminal, Alacritty, etc).
+1. Detects your distribution (Arch, Ubuntu, Debian or Fedora)
+2. Installs the system libraries, including WebKitGTK, GStreamer audio and fonts
+3. Installs Rust and Node.js if they are missing
+4. Installs Ollama for the AI panel (optional; the install continues if it fails)
+5. Builds MUTHUR from source (5-10 minutes)
+6. Installs `muthur`, `muthur-cli`, `muthur-ui`, `muthur-offline-pack` and `kys` into `/usr/local/bin`, and the content packs into `/usr/local/share/muthur/packs`
+7. Adds MUTHUR to your app menu
+8. Sets MUTHUR to start at boot
 
-### Step 2: Download the project
+It asks for your sudo password only when it needs to install system files, and it lists those changes before making them.
 
-```bash
-git clone https://github.com/krko2n/Muthur-os-terminal.git
-```
+### Installer options
 
-This downloads the entire project to your computer.
+| Option | What it does |
+|---|---|
+| `--dry-run` | Shows what it would do, then exits without changing anything |
+| `--no-deps` | Skips installing distribution packages, Rust and Node.js |
+| `--no-ollama` | Leaves out the optional offline AI setup |
+| `--no-boot` | Leaves start-up unchanged |
+| `--prefix "$HOME/.local"` | Installs commands under that prefix and skips system session files |
+| `--quiet` | Prints less, for scripted runs |
 
-### Step 3: Enter the folder
+**Running as root:** blocked on normal systems to avoid files owned by root in your home folder. It is allowed automatically on the Arch ISO, in containers, in virtual machines and on CI runners. Set `MUTHUR_ALLOW_ROOT=1` to force it elsewhere.
 
-```bash
-cd Muthur-os-terminal
-```
+### Starting at boot
 
-### Step 4: Run the installer
+Unless you pass `--no-boot`, the installer makes MUTHUR the first thing you see:
 
-```bash
-./install.sh
-```
+| Your machine has | What the installer does |
+|---|---|
+| A desktop login screen (LightDM, GDM, SDDM) | Adds an autostart entry, so MUTHUR opens fullscreen right after you log in |
+| No graphical login | Installs greetd, cage, WebKit, audio and fonts, and logs you straight into a fullscreen MUTHUR session |
 
-That's it. This one command does everything:
-
-1. Detects your Linux distro (Arch, Ubuntu, Debian, or Fedora)
-2. Installs system libraries your machine needs
-3. Installs Rust and Node.js (if you don't have them)
-4. Installs Ollama for AI features (optional, non-fatal if it fails)
-5. Builds MUTHUR from source (takes 5-10 minutes)
-6. Places the app in `/usr/local/bin/` so you can run it from anywhere
-7. Creates a desktop shortcut so it shows up in your app menu
-8. Installs extra tools: `muthur-ui`, `kys`
-
-The script will ask for your sudo password when it needs to install system-wide files.
-
-Safer install modes:
-
-```bash
-./install.sh --dry-run
-./install.sh --no-deps
-./install.sh --no-ollama
-./install.sh --prefix "$HOME/.local"
-./install.sh --no-boot
-./install.sh --quiet
-```
-
-`--dry-run` prints the detected plan and exits before changes. `--no-deps` skips distro, Rust, and Node dependency installation. `--no-ollama` keeps optional offline-AI setup out of the install/update flow. A custom `--prefix` installs user binaries under that prefix and skips system session files. By default the installer makes MUTHUR start at boot: on a machine with a desktop login manager (LightDM, GDM, SDDM) it adds a fullscreen autostart entry for your user; on a machine with no graphical login it installs everything MUTHUR needs (WebKit, cage, greetd, GStreamer audio, fonts) and configures greetd to log you straight into the MUTHUR session. `--no-boot` leaves startup unchanged, and `muthur-ui disable` undoes it later. `--quiet` reduces installer chatter for scripted runs.
-
-**Root execution:** The installer blocks running as root on normal installed systems to prevent file-ownership issues. It is automatically allowed in disposable environments (Arch ISO, Docker/Podman containers, VMs detected via `systemd-detect-virt`, and CI runners). To force root execution elsewhere, set `MUTHUR_ALLOW_ROOT=1`.
-
-### Step 5: Launch
-
-```bash
-muthur
-```
-
-Or find **MUTHUR OS Terminal** in your application menu.
-
----
-
-## Upgrading
-
-Already have MUTHUR installed and want the latest version? Run:
-
-```bash
-cd Muthur-os-terminal
-make update
-```
-
-That's it. The update system works like a professional app update:
-- Auto-stashes any local changes
-- Pulls the latest version from upstream
-- Rebuilds frontend and backend
-- Installs the new binary
-- Restores your local changes afterward
-
-Your settings, game saves, scores, and config are never touched.
-
-If you prefer a full reinstall (re-checks dependencies, offers offline pack):
-
-```bash
-./install.sh
-```
-
----
-
-## After Installation -- What You Can Do
-
-### Run MUTHUR normally
-
-```bash
-muthur
-```
-
-Launches the terminal in fullscreen. Use it like any terminal -- type commands, install packages, write code.
-
-### Use MUTHUR without a desktop
-
-Every `muthur <command>` works on a plain text console, with no GUI, AI or network:
-
-```bash
-muthur doctor                  # check this machine (exit 1 if not ready)
-muthur status                  # host, memory, uptime, readiness
-muthur config validate         # check ~/.config/muthur/config.toml
-muthur wiki search shortcuts   # offline manual and survival archive
-muthur package list            # installed content packs
-muthur permissions check "rm -rf /tmp/x"   # why a command needs confirmation
-```
-
-`muthur --help` lists everything. A bootable terminal-only MUTHUR OS image can
-be built from [`distro/`](distro/README.md).
-
-### Make MUTHUR start automatically on login
-
-```bash
-muthur-ui enable
-```
-
-Next time you log in, MUTHUR launches fullscreen automatically.
-
-To turn this off:
-
-```bash
-muthur-ui disable
-```
-
-### Check what's configured
-
-```bash
-muthur-ui status
-```
-
-Shows whether autostart is active and what login system you're using.
-
-### Shut down your computer
-
-```bash
-kys
-```
-
-Shows a warning, counts down 10 seconds (press Ctrl+C to cancel), then powers off.
+Any existing `/etc/greetd/config.toml` is backed up first. To undo the boot setup, run `muthur-ui disable`; to turn it back on, `muthur-ui enable`.
 
 ---
 
 ## Usage
 
-### Keyboard Shortcuts
+### Keyboard shortcuts
 
-| Press this | What happens |
+| Keys | Action |
 |---|---|
-| `Ctrl+Shift+T` | Open a new terminal tab |
+| `Ctrl+Shift+T` | New terminal tab |
 | `Ctrl+Shift+W` | Close the current tab |
-| `Ctrl+Tab` | Switch to next tab |
-| `Ctrl+Shift+Tab` | Switch to previous tab |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
+| `Ctrl+K` or `F1` | Command palette |
+| `Esc` | Close the command palette |
+| `Ctrl+S` | Save and close the first-boot setup |
 
 ### Tabs
 
-The top of the terminal shows your open tabs. You can have multiple shells open at once, plus a built-in web browser.
+The buttons above the terminal open new tabs:
 
-- Click **+ shell** to open a new terminal
-- Click **+ net** to open the built-in browser
-- Click a tab to switch to it
-- Click **x** on a tab to close it
+- **+ SHELL** - another terminal
+- **+ WEB** - the built-in text browser
+- **+ SETTINGS** - the settings deck
 
-### Built-in Browser
+Click a tab to switch to it, or its **x** to close it.
 
-Click **+ net** to open a browser tab. Type a URL or search term and press Enter. The browser renders http/https pages as styled text with clickable links. Images are converted to ASCII art automatically. Unsafe schemes such as `file://`, `javascript:`, `data:`, and `ftp://` are rejected by the backend.
+### Panels
 
-### File Explorer
+| Panel | What it shows |
+|---|---|
+| Top bar | CPU, RAM, uptime and power |
+| Left | Clock, hardware, CPU graph, memory grid, storage and top processes |
+| Right | Globe (EVENTS, ORBITALS, CYBER), network and the AI assistant |
+| Bottom | File manager and on-screen keyboard |
 
-The bottom-left panel shows your files. Click folders to navigate. Click files to open them in a text editor (the editor opens in a new terminal tab).
+### Built-in browser
 
-### AI Assistant
+Open a **+ WEB** tab, type a URL or search term and press Enter. Pages are shown as styled text with clickable links, and images as ASCII art. Unsafe schemes (`file://`, `javascript:`, `data:`, `ftp://`) are refused.
 
-The right panel has an AI chat. Type questions or requests:
+### AI assistant
+
+Type a question in the right-hand panel:
 
 ```
 What does the chmod command do?
 How do I find large files on my system?
 ```
 
-Normal AI chat runs through your configured Ollama endpoint, which defaults to your local machine. The panel searches the offline archive first when local wiki/docs are available, and long local AI replies can be stopped from the chat panel. Command suggestions are shown for review only, with extra warnings for risky destructive patterns. Commands such as `web <query>` and `fetch <url>` intentionally use the network.
+The assistant uses your Ollama server (local by default) and searches the offline archive first when one is installed. Long replies can be stopped. Suggested commands are shown for you to review, never run automatically, with extra warnings for destructive ones. Only `web <query>` and `fetch <url>` reach the internet.
 
-### Offline Pack Manager
+### Offline pack
 
-Open **+ SETTINGS**, then **F4 OFFLINE**, to inspect the optional offline AI/wiki/maps/docs pack. The panel shows installed modules, pack version, size, map metadata, and readiness for the modules you selected. Install/update commands are queued into a shell for review; downloads still require you to run the command and accept the script prompts.
+Open **+ SETTINGS**, then **F4 OFFLINE**, to see the optional offline AI model, Wikipedia (ZIM), maps and docs: what is installed, its size and whether it is ready. Install and update commands are placed in a shell for you to review and run; nothing large downloads without your confirmation.
 
-### 3D Globe
+### Terminal-only CLI
 
-The top-right shows a rotating globe with real-time conflict/event data. Click the mode buttons (CONFLICTS, CYBER, FLIGHTS) to switch views. Click REFRESH to reload data.
+Every `muthur <command>` works on a plain text console or over SSH, with no GUI, AI or network:
+
+```bash
+muthur doctor                              # check this machine (exit 1 if not ready)
+muthur status                              # host, memory, uptime, readiness
+muthur config show                         # the configuration in use
+muthur config validate                     # check ~/.config/muthur/config.toml
+muthur wiki search shortcuts               # offline manual and survival archive
+muthur package list                        # installed content packs
+muthur permissions check "rm -rf /tmp/x"   # why a command needs confirmation
+muthur --help                              # everything else
+```
+
+### Live ISO
+
+A bootable MUTHUR OS image can be built from [`distro/`](distro/README.md) in three presets: terminal-only, booting straight into the fullscreen session, or a locked-down kiosk of that session. Every image includes `muthur-install`, which copies the running live system onto a disk with no network needed; it erases the chosen disk.
+
+### Other commands
+
+| Command | What it does |
+|---|---|
+| `muthur-ui enable` / `disable` | Turn start-at-boot on or off |
+| `muthur-ui status` | Show whether start-at-boot is on and which login system you use |
+| `kys` | Shut down after a 10-second countdown (Ctrl+C cancels) |
 
 ---
 
-## Kiosk Mode (Advanced)
+## Themes
 
-Want MUTHUR to BE your desktop? No taskbar, no other apps -- just MUTHUR as the entire user interface.
+Pick a theme in the first-boot setup or under **+ SETTINGS > F1 STYLE**. Every theme has status colours, so alerts read the same in all of them:
 
-**Requirements:**
-- `cage` compositor: `sudo pacman -S cage` (Arch) or your distro equivalent
-- `greetd` login manager (optional but recommended)
+| Colour | Meaning | Example |
+|---|---|---|
+| Green | OK | Network online, CPU at 20% |
+| Orange | Worth a look | Disk 80% full, a process using 50% CPU |
+| Red | Danger | Disk 95% full, CPU above 90%; an alarm sounds once |
 
-**Quick setup:**
+Highlights:
+
+| Theme | Look |
+|---|---|
+| **MOTHER** | The default green cockpit |
+| **GREEN TERMINAL** | Green on pure black, like a classic CRT terminal |
+| **GREY OPS** | Neutral grey, so only green, orange and red stand out |
+| **AMBER**, **PHOSPHOR**, **CRT REC** | Retro monitor tones |
+| **BIOS BLUE**, **CRYO**, **DEEP SEA** | Cool blues |
+
+There are 19 in all, plus a custom theme editor.
+
+---
+
+## Upgrading
 
 ```bash
-muthur-ui enable
+cd Muthur-os-terminal
+make update
 ```
 
-**Full lockdown** (prevents keyboard escape routes):
+This saves any local changes, pulls the latest version, rebuilds, installs the new binary and restores your changes. Your settings, game saves and config are not touched.
+
+For a full reinstall that re-checks dependencies, run `./install.sh` again.
+
+---
+
+## Kiosk mode
+
+`muthur-ui enable` on a greetd system already runs MUTHUR as the whole desktop. To also block keyboard shortcuts that could leave the session:
 
 ```bash
 # Read the guide first:
 cat ~/.config/muthur/kiosk/README-KIOSK.md
 
-# Then apply hardening:
+# Then apply the lockdown:
 sudo cp ~/.config/muthur/kiosk/muthur-kiosk.conf /etc/systemd/logind.conf.d/
 sudo cp ~/.config/muthur/kiosk/99-muthur-kiosk.conf /etc/sysctl.d/
 sudo sysctl --system
 sudo systemctl restart systemd-logind
 ```
 
-**To get out of kiosk mode:**
-- Boot into GRUB recovery mode, or
-- SSH in from another computer, or
-- Boot from a USB drive
-
-Full instructions are in `~/.config/muthur/kiosk/README-KIOSK.md` after installation.
+To get out of a locked-down kiosk, boot into recovery mode from GRUB, SSH in from another computer, or boot from a USB drive.
 
 ---
 
 ## Configuration
 
-### AI Model
+### AI model
 
-Default AI model is `llama3.2`. To change it, create `~/.config/muthur/config.toml`:
+The default model is `llama3.2`. To change it, create `~/.config/muthur/config.toml`:
 
 ```toml
 [ai]
@@ -341,18 +313,17 @@ model = "llama3.1"
 base_url = "http://localhost:11434"
 ```
 
-Or set an environment variable:
+Or set it for one run:
 
 ```bash
-export MUTHUR_AI_MODEL=mixtral
-muthur
+MUTHUR_AI_MODEL=mixtral muthur
 ```
 
-See [`examples/config.toml.example`](examples/config.toml.example) for all options.
+All options are in [`examples/config.toml.example`](examples/config.toml.example).
 
-### Security Overrides
+### Security overrides
 
-MUTHUR blocks unsafe web schemes, private network fetch targets, broad filesystem browsing, and hidden file browsing by default.
+By default MUTHUR refuses unsafe web schemes, fetching from private network addresses, browsing outside your files, and showing hidden files. To loosen one on purpose:
 
 ```bash
 MUTHUR_ALLOW_PRIVATE_FETCH=1 muthur
@@ -360,49 +331,67 @@ MUTHUR_ALLOW_FULL_FS=1 muthur
 MUTHUR_SHOW_HIDDEN_FILES=1 muthur
 ```
 
-Use these only when you intentionally want broader local access.
-
 ---
 
 ## Troubleshooting
 
-### "Session closed" appears immediately
+### The window is blank or silent
 
-Your shell is not configured. Fix:
+GStreamer audio is missing. Re-run `./install.sh`, or install it yourself:
 
 ```bash
-# Check your shell
-echo $SHELL
+sudo pacman -S gst-plugins-base gst-plugins-good                        # Arch
+sudo apt install gstreamer1.0-plugins-base gstreamer1.0-plugins-good    # Ubuntu/Debian
+sudo dnf install gstreamer1-plugins-base gstreamer1-plugins-good        # Fedora
+```
 
-# If empty, install bash:
-sudo apt install bash        # Ubuntu/Debian
+### The boot session ends at a text login prompt
+
+Check the session log:
+
+```bash
+cat ~/.local/state/muthur/session.log
+```
+
+In virtual machines and on machines without a GPU render node, the session switches to software rendering by itself. If your GPU works but is detected wrongly, set `MUTHUR_HARDWARE_RENDER=1`.
+
+### "Failed to initialize GTK" on launch
+
+MUTHUR needs a display (X11 or Wayland). On a text-only system, re-run `./install.sh` without `--no-boot`: it installs greetd and cage and boots straight into MUTHUR. To start the fullscreen session once by hand from a text console:
+
+```bash
+muthur-session
+```
+
+### "Session closed" appears immediately
+
+Your login shell is missing:
+
+```bash
+echo $SHELL                  # should print a shell path
 sudo pacman -S bash          # Arch
+sudo apt install bash        # Ubuntu/Debian
 sudo dnf install bash        # Fedora
 ```
 
 ### AI panel shows "ERROR"
 
-Ollama needs to be running:
+Ollama is not running:
 
 ```bash
 ollama serve
-```
-
-Then verify it responds:
-
-```bash
-curl http://localhost:11434
+curl http://localhost:11434    # should answer "Ollama is running"
 ```
 
 ### Black screen or graphics glitches
 
-Check your OpenGL version:
+Check that your GPU supports OpenGL 3.0:
 
 ```bash
 glxinfo | grep "OpenGL version"
 ```
 
-You need OpenGL 3.0 or higher. If your GPU is old, try software rendering:
+On older GPUs, try software rendering:
 
 ```bash
 LIBGL_ALWAYS_SOFTWARE=1 muthur
@@ -410,73 +399,47 @@ LIBGL_ALWAYS_SOFTWARE=1 muthur
 
 ### Build fails
 
-Make sure all system libraries are installed:
+Install the build libraries, then re-run `./install.sh`:
 
 ```bash
-# Ubuntu/Debian:
+# Ubuntu/Debian
 sudo apt install build-essential libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev libssl-dev
 
-# Arch:
+# Arch
 sudo pacman -S base-devel gtk3 webkit2gtk-4.1 libappindicator-gtk3 librsvg openssl
 
-# Fedora:
+# Fedora
 sudo dnf install gcc gcc-c++ make gtk3-devel webkit2gtk4.1-devel librsvg2-devel openssl-devel
 ```
 
-Then re-run `./install.sh`.
+If the build says `cargo: command not found` right after Rust was installed, open a new terminal or run `source ~/.cargo/env`.
 
-### "Failed to initialize GTK" crash on launch
+### nvm fails with a "PREFIX environment variable" error
 
-MUTHUR needs a display server (X11 or Wayland). If you're on a headless system, TTY, or minimal VM without a desktop:
-
-```bash
-# Option 1: Minimal (boots directly into MUTHUR)
-sudo pacman -S cage greetd    # Arch
-muthur-ui enable
-reboot
-
-# Option 2: Standard Xorg
-sudo pacman -S xorg-server xorg-xinit    # Arch
-startx muthur
-```
-
-The installer offers these options automatically on first install.
-
-### nvm fails with "PREFIX environment variable" error
-
-nvm refuses to load when `PREFIX` or `NPM_CONFIG_PREFIX` are set in your environment. The installer clears these automatically, but if you hit this running nvm manually:
+The installer clears these for you. If you run nvm yourself:
 
 ```bash
 unset PREFIX NPM_CONFIG_PREFIX npm_config_prefix
 ```
-
-Then re-run the installer or source nvm again.
 
 ---
 
 ## Uninstalling
 
 ```bash
-# Remove the binary and tools
-sudo rm /usr/local/bin/muthur
-sudo rm /usr/local/bin/muthur-ui
-sudo rm /usr/local/bin/kys
-sudo rm /usr/bin/muthur-session
-sudo rm /usr/bin/muthur-os-terminal
+muthur-ui disable    # stop MUTHUR starting at boot; restores your old greetd config
+make uninstall       # remove the commands, content packs and app menu entry
+```
 
-# Remove desktop entries
-rm ~/.local/share/applications/muthur.desktop
+`make uninstall` asks before removing anything and offers to delete crash reports in `~/.config/xKOR_3RR0R`. Your settings in `~/.config/muthur` stay unless you remove them:
 
-# Remove your config (optional -- only if you want to erase settings)
+```bash
 rm -rf ~/.config/muthur
-rm -rf ~/.config/xKOR_3RR0R
 ```
 
 ---
 
 ## Development
-
-If you want to contribute or hack on MUTHUR:
 
 ```bash
 git clone https://github.com/krko2n/Muthur-os-terminal.git
@@ -485,63 +448,85 @@ npm install
 npm run tauri dev
 ```
 
-This starts a hot-reload development server. Changes to frontend code appear instantly.
+This opens MUTHUR with hot reload: frontend changes appear instantly.
 
-### Project Structure
+### Checks
+
+Run these before opening a pull request; CI runs the same:
+
+```bash
+npm test                      # unit and smoke tests
+npm run lint                  # TypeScript type check
+npm run format:check          # formatting
+npm run installer:check       # installer options and syntax
+npm run check:readme-stats    # README code stats are current (update: npm run update:readme-stats)
+npm run build                 # the Rust tests need the built frontend
+cd src-tauri
+cargo test
+cargo clippy --all-targets --all-features -- -D warnings
+cargo fmt -- --check
+```
+
+### Project structure
 
 ```
-src-tauri/src/          Rust backend
-  main.rs               Commands and app setup
-  pty.rs                Terminal session management
-  browser.rs            HTML parser for built-in browser
-  ascii_image.rs        Image-to-braille converter
-  system.rs             System stats collection
-  ai.rs                 Ollama AI client
-  crash.rs              Crash reporting
+src-tauri/src/            Rust backend
+  main.rs                 Commands and app setup
+  pty.rs                  Terminal sessions
+  system.rs               System stats
+  ai.rs                   Ollama client
+  browser.rs              HTML parser for the text browser
+  ascii_image.rs          Image-to-braille converter
+  crash.rs                Crash reports
 
-src/core/               UI-agnostic logic shared by CLI and GUI
-src/cli/                Terminal-only CLI (npm run build:cli)
+src/                      React frontend
+  App.tsx                 Layout, stats polling, alarms
+  theme.ts                Themes, fonts, layouts, status colours
+  audio.ts                Sound packs
+  core/                   Logic shared by the GUI and the CLI
+  cli/                    Terminal-only CLI (npm run build:cli)
+  components/
+    Terminal.tsx          Tabs: shells, browser, settings
+    SetupCard.tsx         First-boot setup tab
+    OperationsDeck.tsx    Settings deck (F1-F6)
+    CommandPalette.tsx    Ctrl+K / F1 search
+    LoadingScreen.tsx     Boot log
+    NativeHeader.tsx      Top status bar
+    LeftPanel.tsx         Clock, hardware, CPU, memory, storage, processes
+    RightPanel.tsx        Globe, network, AI
+    BottomPanel.tsx       File manager and keyboard
+    Keyboard.tsx          On-screen keyboard
+    PanelBoundary.tsx     Keeps one crashed panel from blanking the screen
 
-src/components/         React frontend
-  Terminal.tsx          Multi-tab terminal with browser
-  NativeBrowserView.tsx Structured web page renderer
-  NativeHeader.tsx      Top status bar (CPU, RAM, uptime, power)
-  LeftPanel.tsx         Clock, hardware, CPU, memory grid, storage, processes
-  RightPanel.tsx        Globe, network, AI panel
-  Globe.tsx             3D Earth visualization
-  NetworkStatus.tsx     Link state and throughput chart
-  FileExplorer.tsx      File browser grid
-  AIPanel.tsx           AI chat panel
-  BottomPanel.tsx       File explorer + keyboard
-  Keyboard.tsx          On-screen keyboard
-  PanelBoundary.tsx     Keeps one crashed panel from blanking the UI
-  CustomCursor.tsx      Animated cursor
+packaging/                System integration
+  muthur-session          Fullscreen boot session (cage)
+  bin/muthur-ui           Start-at-boot manager
+  bin/kys                 Shutdown command
+  kiosk/                  Lockdown configs
+  arch/PKGBUILD           Arch package
 
-packaging/              System integration
-  bin/muthur-ui         Autostart manager
-  bin/kys               Shutdown command
-  muthur-session        Kiosk compositor wrapper
-  kiosk/                Lockdown configs
-  compositors/          Hyprland/Sway profiles
+distro/                   Bootable MUTHUR OS live ISO (archiso profile and presets)
+scripts/install.sh        The installer
+tests/                    Unit tests
 ```
 
 ---
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+See [CONTRIBUTING.md](CONTRIBUTING.md). In short:
 
-Rules:
 - Conventional commits (`feat:`, `fix:`, `docs:`)
 - No emojis anywhere
-- Rust: `rustfmt` + `clippy -D warnings`
-- TypeScript: Prettier + ESLint
+- Rust: `rustfmt` and `clippy -D warnings`
+- TypeScript: Prettier and ESLint
+- Colours only through the theme's CSS variables
 
 ---
 
 ## License
 
-MIT -- see [LICENSE](LICENSE).
+MIT - see [LICENSE](LICENSE).
 
 ---
 
@@ -549,12 +534,12 @@ MIT -- see [LICENSE](LICENSE).
 
 **INTERFACE 2037 READY**
 
-[Report Bug](https://github.com/krko2n/Muthur-os-terminal/issues) | [Request Feature](https://github.com/krko2n/Muthur-os-terminal/issues) | [Discussions](https://github.com/krko2n/Muthur-os-terminal/discussions)
+[Report a bug](https://github.com/krko2n/Muthur-os-terminal/issues) | [Request a feature](https://github.com/krko2n/Muthur-os-terminal/issues) | [Discussions](https://github.com/krko2n/Muthur-os-terminal/discussions)
 
 ---
 
 <!-- MUTHUR-STATS:START -->
-![Lines of Code](https://img.shields.io/badge/lines%20of%20code-32%2C029-c9d1d9?style=flat-square&labelColor=161b22)
+![Lines of Code](https://img.shields.io/badge/lines%20of%20code-32%2C040-c9d1d9?style=flat-square&labelColor=161b22)
 ![Project Files](https://img.shields.io/badge/project%20files-196-c9d1d9?style=flat-square&labelColor=161b22)
 <!-- MUTHUR-STATS:END -->
 

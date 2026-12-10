@@ -77,13 +77,37 @@ const EXCLUDED_DIRS = new Set([
   'tmp',
 ]);
 
+// Symlinks are not counted: whether they resolve depends on the host (the
+// distro/ links point at files that exist only on an installed system), and
+// Windows checks them out as plain files, so counting them made the badge
+// differ between machines and CI.
+function gitSymlinks() {
+  try {
+    return new Set(
+      execFileSync('git', ['ls-files', '-z', '--stage'], { cwd: ROOT })
+        .toString('utf8')
+        .split('\0')
+        .filter((entry) => entry.startsWith('120000 '))
+        .map((entry) => entry.slice(entry.indexOf('\t') + 1).replaceAll('\\', '/')),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
 function trackedFiles() {
   try {
-    const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: ROOT })
-      .toString('utf8')
-      .split('\0')
-      .filter(Boolean)
-      .map((file) => file.replaceAll('\\', '/'));
+    const links = gitSymlinks();
+    // A Set: during a merge, --cached lists a conflicted file once per side.
+    const files = [
+      ...new Set(
+        execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { cwd: ROOT })
+          .toString('utf8')
+          .split('\0')
+          .filter(Boolean)
+          .map((file) => file.replaceAll('\\', '/')),
+      ),
+    ].filter((file) => !links.has(file));
 
     return files.length > 0 ? files : scannedFiles();
   } catch {
@@ -113,7 +137,8 @@ function scannedFiles(dir = ROOT, results = []) {
 
 function isCounted(file) {
   if (EXCLUDED.some((pattern) => pattern.test(file))) return false;
-  if (!fs.existsSync(path.join(ROOT, file))) return false;
+  const stat = fs.lstatSync(path.join(ROOT, file), { throwIfNoEntry: false });
+  if (!stat || !stat.isFile()) return false;
   const base = path.posix.basename(file);
   const ext = path.posix.extname(file).toLowerCase();
   return TEXT_FILENAMES.has(base) || TEXT_EXTENSIONS.has(ext);
