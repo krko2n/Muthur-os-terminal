@@ -196,6 +196,22 @@ muthur
 
 Launches the terminal in fullscreen. Use it like any terminal -- type commands, install packages, write code.
 
+### Use MUTHUR without a desktop
+
+Every `muthur <command>` works on a plain text console, with no GUI, AI or network:
+
+```bash
+muthur doctor                  # check this machine (exit 1 if not ready)
+muthur status                  # host, memory, uptime, readiness
+muthur config validate         # check ~/.config/muthur/config.toml
+muthur wiki search shortcuts   # offline manual and survival archive
+muthur package list            # installed content packs
+muthur permissions check "rm -rf /tmp/x"   # why a command needs confirmation
+```
+
+`muthur --help` lists everything. A bootable terminal-only MUTHUR OS image can
+be built from [`distro/`](distro/README.md).
+
 ### Make MUTHUR start automatically on login
 
 ```bash
@@ -444,7 +460,7 @@ Then re-run the installer or source nvm again.
 ./scripts/uninstall.sh
 ```
 
-The uninstaller removes the commands (`muthur`, `muthur-bin`, `muthur-cli`, `muthur-ui`, `kys`) from the prefix the installer recorded in `~/.config/muthur/install-prefix`, falling back to `MUTHUR_PREFIX` and then `/usr/local`. For the default `/usr/local` install it also removes `/usr/bin/muthur-os-terminal`, `/usr/bin/muthur-session` and the Wayland session entry. It asks for confirmation first and only uses sudo for paths outside your home directory.
+The uninstaller removes the commands (`muthur`, `muthur-bin`, `muthur-cli`, `muthur-ui`, `muthur-offline-pack`, `kys`) and the content packs in `share/muthur/packs` from the prefix the installer recorded in `~/.config/muthur/install-prefix`, falling back to `MUTHUR_PREFIX` and then `/usr/local`. For the default `/usr/local` install it also removes `/usr/bin/muthur-os-terminal`, `/usr/bin/muthur-session` and the Wayland session entry. It asks for confirmation first and only uses sudo for paths outside your home directory.
 
 If you installed with a custom prefix and the record is missing, pass the same prefix:
 
@@ -541,8 +557,8 @@ MIT -- see [LICENSE](LICENSE).
 ---
 
 <!-- MUTHUR-STATS:START -->
-![Lines of Code](https://img.shields.io/badge/lines%20of%20code-30%2C450-c9d1d9?style=flat-square&labelColor=161b22)
-![Project Files](https://img.shields.io/badge/project%20files-173-c9d1d9?style=flat-square&labelColor=161b22)
+![Lines of Code](https://img.shields.io/badge/lines%20of%20code-31%2C874-c9d1d9?style=flat-square&labelColor=161b22)
+![Project Files](https://img.shields.io/badge/project%20files-194-c9d1d9?style=flat-square&labelColor=161b22)
 <!-- MUTHUR-STATS:END -->
 
 </div>

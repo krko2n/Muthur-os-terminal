@@ -1,7 +1,11 @@
-import Globe from './Globe';
+import { lazy, Suspense } from 'react';
 import AIPanel from './AIPanel';
 import NetworkStatus from './NetworkStatus';
 import { GlobeIcon } from './SystemIcons';
+
+// The globe pulls in three.js (the largest chunk). Load it after the shell,
+// panels and keyboard are on screen instead of blocking startup.
+const Globe = lazy(() => import('./Globe'));
 
 interface RightPanelProps {
   systemStats: any;
@@ -17,7 +21,9 @@ export default function RightPanel({ systemStats }: RightPanelProps) {
           ORBITAL DISPLAY
         </div>
         <div className="flex-1 min-h-0">
-          <Globe />
+          <Suspense fallback={<div className="h-full flex items-center justify-center text-[1.1vh] tracking-widest opacity-40">ACQUIRING ORBIT...</div>}>
+            <Globe />
+          </Suspense>
         </div>
       </div>
 

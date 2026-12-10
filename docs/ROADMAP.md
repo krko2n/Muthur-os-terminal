@@ -18,21 +18,22 @@ Goal: CI green on `main`, and a CLI that can actually be built and run.
 - [x] Runtime CLI test: build and execute the CLI inside `npm test`.
 - [ ] Re-run or close the stale Dependabot PRs once `main` is green.
 
-## Phase 2: CLI command coverage
+## Phase 2: CLI command coverage (done)
 
 Goal: every planned command group has a working first command. Logic lives in
 `src/core` (or `src/security`, `src/packages`) and the CLI handler stays thin.
 
-- `muthur doctor`: local environment checks (shell, editor, config, optional
-  Ollama reachability reported as optional, never as failure).
-- `muthur config validate`: validate the config file against typed defaults.
-- `muthur package inspect <dir>` / `package validate <dir>`: reuse
-  `src/packages/manifest.ts`.
-- `muthur permissions list` / `permissions check <cmd>`: reuse
-  `src/security/permissions.ts` and the command safety classifier.
-- `muthur wiki search <term>`: offline search over `src/wiki` and pack wiki data.
-- Phase 2 aliases from `OLD_MUTHUR_COMPATIBILITY_REPORT.md` (`info`, `sysinfo`,
-  `conf`, `perms`, `pkg`).
+- [x] `muthur doctor`: node, shell, config (required) plus editor, disk, packs,
+  GUI and Ollama (advisory, never failures). `muthur status` reports the same
+  readiness.
+- [x] `muthur config validate`: syntax errors with line numbers, bad URLs,
+  unknown keys.
+- [x] `muthur package list` / `inspect <dir>` / `validate <dir>`.
+- [x] `muthur permissions list` / `permissions check "<cmd>"` (exit 2 when a
+  command needs confirmation).
+- [x] `muthur wiki search <words>` / `wiki open <title>` over installed packs.
+- [x] Aliases: `info`, `sysinfo`, `conf`, `settings`, `perms`, `pkg`, `check`.
+- [x] MUTHUR Manual pack: offline help about MUTHUR itself.
 
 ## Phase 3: Installable terminal-only mode
 
@@ -41,8 +42,9 @@ Goal: `muthur` works from a TTY after install, with no display server.
 - [x] Installer builds the CLI, installs it as `muthur-cli`, and `muthur <command>` runs it without starting the GUI.
 - [x] PKGBUILD builds from source (no release binaries exist) and runs the tests in `check()`.
 - [x] CLI and GUI read the same `~/.config/muthur/config.toml`.
-- Split PKGBUILD into `muthur-os-terminal-cli` (Node runtime only) and
-  `muthur-os-terminal` (GUI).
+- [x] PKGBUILD split into `muthur-cli-git` (Node only: CLI, packs, tools) and
+  `muthur-os-terminal-git` (desktop, depends on the CLI).
+- [x] Installer installs content packs; uninstaller honours `--prefix`.
 - Decide long-term CLI runtime: keep Node, or move core services into a Rust
   crate shared by the Tauri backend and a native CLI binary. Record the
   decision before starting the move.
@@ -64,10 +66,13 @@ Goal: `muthur` works from a TTY after install, with no display server.
 - Make the example terminal game runnable via `muthur package run` (gated by
   package permissions).
 
-## Phase 6: Arch ISO
+## Phase 6: Arch ISO (in progress)
 
-- `archiso` profile implementing the presets in `ARCH_DISTRO_PLAN.md`.
-- Automated VM smoke run following `VM_TESTING_GUIDE.md`.
+- [x] Bare Core preset: `distro/build-iso.sh` (archiso baseline + MUTHUR
+  overlay) and `distro/test-iso.sh` (QEMU serial boot check). See
+  `distro/README.md`.
+- Terminal + Session preset: cage + greetd + the desktop app.
+- Kiosk preset and an installer to disk.
 
 ## Phase 7: Release 0.2.0
 

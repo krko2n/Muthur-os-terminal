@@ -35,6 +35,8 @@ if (build.status !== 0 || !fs.existsSync(CLI)) {
 const configHome = fs.mkdtempSync(path.join(os.tmpdir(), 'muthur-cli-test-'));
 const env = { ...process.env, XDG_CONFIG_HOME: configHome };
 delete env.MUTHUR_CONFIG;
+env.MUTHUR_PACKS_DIR = path.join(ROOT, 'packs');
+env.XDG_DATA_HOME = configHome;
 delete env.MUTHUR_AI_MODEL;
 delete env.MUTHUR_AI_BASE_URL;
 
@@ -50,6 +52,16 @@ const cases = [
   [['config', 'show'], 0, 'stdout', 'missing, using defaults'],
   [['config', 'bogus'], 1, 'stderr', 'Unknown config command: bogus'],
   [['bogus'], 1, 'stderr', 'Unknown command: bogus'],
+  [['doctor'], 0, 'stdout', 'Terminal-only ready: yes'],
+  [['config', 'validate'], 0, 'stdout', 'Config OK'],
+  [['package', 'list'], 0, 'stdout', 'survival-pack'],
+  [['package', 'validate', 'packs/survival-pack'], 0, 'stdout', 'Package OK: survival-pack'],
+  [['package', 'validate', 'src'], 1, 'stderr', 'Missing manifest.json'],
+  [['permissions', 'check', 'rm -rf /tmp/x'], 2, 'stdout', 'Needs confirmation'],
+  [['permissions', 'check', 'ls -la'], 0, 'stdout', 'No risks found'],
+  [['wiki', 'search', 'water'], 0, 'stdout', 'Water safety overview'],
+  [['wiki', 'no-such-thing-at-all'], 1, 'stdout', 'No results'],
+  [['info'], 0, 'stdout', 'Mode: terminal-only'],
 ];
 
 for (const [args, status, stream, text] of cases) {

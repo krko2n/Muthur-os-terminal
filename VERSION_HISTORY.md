@@ -2,6 +2,21 @@
 
 Auto-generated from git log.
 
+359c4b8 fix(gui): setup card footer no longer shows options through it
+df9d6cd feat: install muthur-offline-pack as a command
+c842b30 fix(deps): serde_json 1.0.157 and unyanked pin-project-lite
+8a83bb3 fix(checks): format check skips symlinks
+867199e fix(deps): clear new cross-spawn critical advisory (lockfile only)
+905ad1b feat(distro): Terminal + Session preset (boots into the MUTHUR desktop)
+e409291 fix(session): launch the packaged binary in the fullscreen session
+9147ae4 docs: terminal-only commands in README; distro plan status
+c0b3005 fix(distro): require grub for the UEFI boot mode
+767b60c fix(ai): desktop wiki reads installed packs; no truncate panic
+a9d422f feat(distro): MUTHUR OS live ISO, Bare Core preset
+9758b00 perf(gui): load three.js only with the globe
+4a415ec feat(packaging): install content packs; split CLI and desktop packages
+1b5ed33 feat(cli): doctor, config validate, package, permissions and wiki commands
+af4da4b docs: auto-update generated docs [skip ci]
 22baae7 chore: refresh README code stats
 23b4906 docs: auto-update generated docs [skip ci]
 9ecf7d6 feat: eDEX-style setup tab, keyboard, sounds, status themes and boot-to-MUTHUR
@@ -37,18 +52,3 @@ b224dcb docs: add GUI contract with window behavior specification
 55a755d docs: auto-update generated docs [skip ci]
 09cf7d1 feat: add package manifest schema and validation
 5f732ca chore: remove CLAUDE.md from git tracking
-0fee8b2 docs: add claude code project memory
-0ad38c8 docs: auto-update generated docs [skip ci]
-3db377d fix: narrow config environment values
-684920f docs: auto-update generated docs [skip ci]
-b295dd7 test: include cli config smoke check
-772c1c1 docs: auto-update generated docs [skip ci]
-b112a95 test: validate cli config skeleton
-2847811 docs: auto-update generated docs [skip ci]
-61e73b5 test: accept namespace os import
-b8529a3 fix: use namespace import for node os
-2172ad0 docs: list cli config command in help
-dd45a56 feat: route cli config command
-e3b6af7 feat: add cli config command
-487057e feat: add local config service
-e2eb993 docs: auto-update generated docs [skip ci]

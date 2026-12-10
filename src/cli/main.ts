@@ -1,13 +1,27 @@
 import { runConfigCommand } from './commands/config';
+import { runDoctorCommand } from './commands/doctor';
+import { runPackageCommand } from './commands/package';
+import { runPermissionsCommand } from './commands/permissions';
 import { runStatusCommand } from './commands/status';
+import { runWikiCommand } from './commands/wiki';
+import { resolveAlias } from './aliases';
 import { renderHelp, renderVersion } from './help';
 import { version } from '../../package.json';
 
 // Single source of truth for the version: package.json (bundled at build time).
 const CLI_VERSION = version;
 
-export function runCli(args: readonly string[] = []): number {
-  const [command, ...rest] = args;
+const COMMANDS: Record<string, (args: readonly string[]) => number> = {
+  status: () => runStatusCommand(),
+  doctor: () => runDoctorCommand(),
+  config: runConfigCommand,
+  package: runPackageCommand,
+  permissions: runPermissionsCommand,
+  wiki: runWikiCommand,
+};
+
+export function runCli(rawArgs: readonly string[] = []): number {
+  const [command, ...rest] = resolveAlias(rawArgs);
 
   if (!command || command === '--help' || command === '-h' || command === 'help') {
     console.log(renderHelp(CLI_VERSION));
@@ -19,16 +33,11 @@ export function runCli(args: readonly string[] = []): number {
     return 0;
   }
 
-  if (command === 'status') {
-    return runStatusCommand();
-  }
-
-  if (command === 'config') {
-    return runConfigCommand(rest);
-  }
+  const handler = COMMANDS[command];
+  if (handler) return handler(rest);
 
   console.error(`Unknown command: ${command}`);
-  console.error('Run `muthur --help` for available command groups.');
+  console.error('Run `muthur --help` for available commands.');
   return 1;
 }
 

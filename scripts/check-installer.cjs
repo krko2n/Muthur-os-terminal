@@ -106,7 +106,8 @@ assertPattern(
 );
 assertIncludes('scripts/uninstall.sh', 'install-prefix', 'uninstaller reads the recorded install prefix');
 assertIncludes('scripts/uninstall.sh', 'DEFAULT_PREFIX="/usr/local"', 'uninstaller falls back to /usr/local');
-assertIncludes('scripts/uninstall.sh', 'COMMANDS="muthur muthur-bin muthur-cli muthur-ui kys"', 'uninstaller removes every installed command');
+assertIncludes('scripts/uninstall.sh', 'COMMANDS="muthur muthur-bin muthur-cli muthur-ui muthur-offline-pack kys"', 'uninstaller removes every installed command');
+assertIncludes('scripts/uninstall.sh', 'PACKS_DIR="$PREFIX/share/muthur/packs"', 'uninstaller removes content packs under the prefix');
 assertPattern(
   'scripts/uninstall.sh',
   /if \[ "\$SYSTEM_ASSETS" = "true" \]; then[\s\S]*?muthur-os-terminal/,

@@ -26,7 +26,7 @@ DATA_DIR="$HOME/.config/xKOR_3RR0R"
 DESKTOP_FILE="$HOME/.local/share/applications/muthur.desktop"
 
 # Commands install.sh places under <prefix>/bin.
-COMMANDS="muthur muthur-bin muthur-cli muthur-ui kys"
+COMMANDS="muthur muthur-bin muthur-cli muthur-ui muthur-offline-pack kys"
 
 usage() {
     cat <<USAGE
@@ -93,6 +93,7 @@ case "$PREFIX" in
 esac
 
 INSTALL_DIR="$PREFIX/bin"
+PACKS_DIR="$PREFIX/share/muthur/packs"
 SYSTEM_ASSETS="false"
 # Same rule as install.sh: only the exact default prefix gets system assets.
 [ "$PREFIX" = "$DEFAULT_PREFIX" ] && SYSTEM_ASSETS="true"
@@ -138,11 +139,17 @@ needs_sudo_for_install_dir() {
     esac
 }
 
+# Usage: remove_install_file [-r] <path>
 remove_install_file() {
+    local flags="-f"
+    if [ "$1" = "-r" ]; then
+        flags="-rf"
+        shift
+    fi
     if needs_sudo_for_install_dir; then
-        maybe_sudo rm -f "$1"
+        maybe_sudo rm "$flags" "$1"
     else
-        rm -f "$1"
+        rm "$flags" "$1"
     fi
 }
 
@@ -160,6 +167,7 @@ fi
 # Confirm uninstall
 echo -e "${YELLOW}This will remove:${NC}"
 echo "  - Commands in $INSTALL_DIR: $COMMANDS"
+echo "  - Content packs: $PACKS_DIR"
 echo "    (prefix source: $PREFIX_SOURCE)"
 if [ "$SYSTEM_ASSETS" = "true" ]; then
     echo "  - System link: $SYSTEM_BIN/muthur-os-terminal"
@@ -185,8 +193,21 @@ for cmd in $COMMANDS; do
         removed_any="true"
     fi
 done
+
+# Remove content packs installed under the prefix (offline wiki, games)
+if [ -d "$PACKS_DIR" ]; then
+    remove_install_file -r "${PACKS_DIR:?}"
+    if needs_sudo_for_install_dir; then
+        maybe_sudo rmdir "$PREFIX/share/muthur" 2>/dev/null || true
+    else
+        rmdir "$PREFIX/share/muthur" 2>/dev/null || true
+    fi
+    echo -e "${GREEN}[OK]${NC} Removed $PACKS_DIR"
+    removed_any="true"
+fi
+
 if [ "$removed_any" = "false" ]; then
-    echo -e "${YELLOW}[SKIP]${NC} No MUTHUR commands found in $INSTALL_DIR"
+    echo -e "${YELLOW}[SKIP]${NC} No MUTHUR commands or packs found under $PREFIX"
 fi
 
 # System link and session files exist only for the default system install
