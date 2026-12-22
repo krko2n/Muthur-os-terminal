@@ -100,6 +100,23 @@ describe('interface', { concurrency: 4 }, () => {
     await page.close();
   });
 
+  test('the setup tab shows which theme is selected, and its name stays readable', async () => {
+    const page = await open({ settings: { firstRunComplete: false } });
+    const look = (name) => page.getByRole('button', { name, exact: true }).evaluate((tile) => {
+      const { borderColor, color } = getComputedStyle(tile);
+      return { borderColor, color, background: getComputedStyle(document.body).backgroundColor };
+    });
+    await page.getByRole('button', { name: 'GREY OPS', exact: true }).waitFor();
+    assert.notEqual((await look('MOTHER')).borderColor, (await look('GREY OPS')).borderColor, 'the default theme is not marked');
+    // The pointer stays on the tile, as it does after a real click.
+    await page.getByRole('button', { name: 'GREY OPS', exact: true }).click();
+    const selected = await look('GREY OPS');
+    assert.notEqual(selected.borderColor, (await look('MOTHER')).borderColor, 'the chosen theme is not marked');
+    const brightness = (colour) => Math.max(...colour.match(/[\d.]+/g).slice(0, 3).map(Number));
+    assert.ok(brightness(selected.color) > 120, `the name is ${selected.color} on ${selected.background}`);
+    await page.close();
+  });
+
   test('leaving the last shell starts a new one', async () => {
     const page = await open();
     await page.waitForTimeout(1600);

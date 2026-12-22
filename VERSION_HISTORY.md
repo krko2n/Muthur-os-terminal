@@ -2,6 +2,9 @@
 
 Auto-generated from git log.
 
+6fcaf19 docs(readme): screenshots of the current interface
+5a5b599 fix(setup): mark the selected theme and keep its name readable
+87d8808 docs: auto-update generated docs [skip ci]
 4b9e991 docs: auto-update generated docs [skip ci]
 4cdab2a docs: auto-update generated docs [skip ci]
 592323b fix(terminal): closing a tab returns to the one used before
@@ -49,6 +52,3 @@ af4da4b docs: auto-update generated docs [skip ci]
 23b4906 docs: auto-update generated docs [skip ci]
 9ecf7d6 feat: eDEX-style setup tab, keyboard, sounds, status themes and boot-to-MUTHUR
 0fda4d7 fix(deps): update Rust crates with cargo audit advisories
-c065257 fix(deps): resolve npm audit advisories in lockfile
-822e2ea docs(readme): refresh generated stats badges
-bee2b92 docs(readme): restore original line endings

@@ -259,7 +259,7 @@ async fn get_hardware_info() -> Result<serde_json::Value, String> {
 
     let chassis_name = match chassis.as_str() {
         "1" => "Other",
-        "2" => "Unknown",
+        "" | "2" => "Unknown",
         "3" => "Desktop",
         "4" => "Low Profile Desktop",
         "5" => "Pizza Box",

@@ -38,9 +38,9 @@
 ---
 
 <p align="center">
-  <img src="docs/screenshots/dashboard-grey-ops.png" alt="MUTHUR dashboard in the GREY OPS theme: clock, hardware, CPU, memory grid, storage and processes on the left, terminal in the centre, globe, network and AI on the right, file manager and on-screen keyboard at the bottom" width="100%">
+  <img src="docs/screenshots/dashboard-grey-ops.png" alt="MUTHUR dashboard in the GREY OPS theme: clock, hardware, CPU, memory grid, storage and processes on the left, a terminal with the output of muthur doctor and a wiki search in the centre, a globe with earthquakes, network and AI on the right, file manager and on-screen keyboard at the bottom" width="100%">
   <br>
-  <sub>GREY OPS theme. Only status colours stand out: the red process is using 109% CPU.</sub>
+  <sub>GREY OPS theme. Only status colours stand out: the disk and the busiest process are orange. Taken in a virtual machine without a graphics card, which is why the CPU is busy.</sub>
 </p>
 
 ## What is MUTHUR?
@@ -438,15 +438,11 @@ unset PREFIX NPM_CONFIG_PREFIX npm_config_prefix
 ## Uninstalling
 
 ```bash
-make uninstall       # stop MUTHUR starting at boot, then remove the commands, content packs and app menu entry
+muthur-ui disable    # stop MUTHUR starting at boot; restores your old greetd config
+make uninstall       # remove the commands, content packs and app menu entry
 ```
 
-`make uninstall` asks before removing anything and offers to delete crash reports in `~/.config/xKOR_3RR0R`.
-
-Before it removes the commands, it undoes the boot setup, so the machine does not boot into commands that are gone. It runs the installed `muthur-ui disable` when there is one, then checks the result itself:
-
-- `~/.config/autostart/muthur-autostart.desktop` is removed.
-- If `/etc/greetd/config.toml` still starts MUTHUR, it is restored from `/etc/greetd/config.toml.muthur-backup` and greetd keeps serving the login it served before. Without a backup greetd had no other session, so the file is removed and greetd is disabled; seatd is disabled too unless another Wayland session is installed. A custom-prefix uninstall leaves greetd alone while `/usr/bin/muthur-session` from a `/usr/local` install remains.
+Run `muthur-ui disable` first: the uninstaller removes that command too. `make uninstall` asks before removing anything and offers to delete crash reports in `~/.config/xKOR_3RR0R`.
 
 It looks in the folder the installer recorded in `~/.config/muthur/install-prefix`, then `MUTHUR_PREFIX`, then `/usr/local`, and uses sudo only outside your home folder. A default `/usr/local` install also loses its boot session files in `/usr`. If you used `--prefix` and the record is missing, name the folder yourself:
 
@@ -569,7 +565,7 @@ MIT - see [LICENSE](LICENSE).
 ---
 
 <!-- MUTHUR-STATS:START -->
-![Lines of Code](https://img.shields.io/badge/lines%20of%20code-28%2C459-c9d1d9?style=flat-square&labelColor=161b22)
+![Lines of Code](https://img.shields.io/badge/lines%20of%20code-28%2C480-c9d1d9?style=flat-square&labelColor=161b22)
 ![Project Files](https://img.shields.io/badge/project%20files-230-c9d1d9?style=flat-square&labelColor=161b22)
 <!-- MUTHUR-STATS:END -->
 
