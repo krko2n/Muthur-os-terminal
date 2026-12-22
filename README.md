@@ -442,7 +442,15 @@ muthur-ui disable    # stop MUTHUR starting at boot; restores your old greetd co
 make uninstall       # remove the commands, content packs and app menu entry
 ```
 
-`make uninstall` asks before removing anything and offers to delete crash reports in `~/.config/xKOR_3RR0R`. Your settings in `~/.config/muthur` stay unless you remove them:
+Run `muthur-ui disable` first: the uninstaller removes that command too. `make uninstall` asks before removing anything and offers to delete crash reports in `~/.config/xKOR_3RR0R`.
+
+It looks in the folder the installer recorded in `~/.config/muthur/install-prefix`, then `MUTHUR_PREFIX`, then `/usr/local`, and uses sudo only outside your home folder. A default `/usr/local` install also loses its boot session files in `/usr`. If you used `--prefix` and the record is missing, name the folder yourself:
+
+```bash
+./scripts/uninstall.sh --prefix ~/.local
+```
+
+Your settings in `~/.config/muthur` stay unless you remove them:
 
 ```bash
 rm -rf ~/.config/muthur
@@ -557,7 +565,7 @@ MIT - see [LICENSE](LICENSE).
 ---
 
 <!-- MUTHUR-STATS:START -->
-![Lines of Code](https://img.shields.io/badge/lines%20of%20code-28%2C148-c9d1d9?style=flat-square&labelColor=161b22)
+![Lines of Code](https://img.shields.io/badge/lines%20of%20code-28%2C295-c9d1d9?style=flat-square&labelColor=161b22)
 ![Project Files](https://img.shields.io/badge/project%20files-230-c9d1d9?style=flat-square&labelColor=161b22)
 <!-- MUTHUR-STATS:END -->
 

@@ -836,6 +836,11 @@ WRAPPER
     $run mv "$packs_dir.new" "$packs_dir"
     info "Content packs: $packs_dir ($(find "$packs_dir" -mindepth 1 -maxdepth 1 -type d | wc -l) installed)"
 
+    # Record the prefix so uninstall.sh removes commands from the same place.
+    mkdir -p "$CONFIG_DIR"
+    printf '%s\n' "$PREFIX" > "$CONFIG_DIR/install-prefix"
+    dimtext "  Install prefix recorded: $CONFIG_DIR/install-prefix"
+
     # ── CLI Utilities ──
     if [ -f "$SCRIPT_DIR/packaging/bin/kys" ]; then
         install_binary_file "$SCRIPT_DIR/packaging/bin/kys" "$INSTALL_DIR/kys"

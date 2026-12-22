@@ -1,6 +1,14 @@
 #!/bin/bash
-
+#
 # MUTHUR OS Terminal - Uninstall Script
+#
+# Usage:
+#   ./uninstall.sh                    Remove a default /usr/local install
+#   ./uninstall.sh --prefix ~/.local  Remove commands installed under a custom prefix
+#
+# When --prefix is not given, the prefix recorded by install.sh in
+# ~/.config/muthur/install-prefix is used, then MUTHUR_PREFIX, then /usr/local.
+#
 
 set -e
 
@@ -9,32 +17,86 @@ RED='\033[0;31m'
 YELLOW='\033[1;33m'
 NC='\033[0m'
 
-PREFIX="${MUTHUR_PREFIX:-/usr/local}"
+DEFAULT_PREFIX="/usr/local"
+SYSTEM_BIN="/usr/bin"
+SESSION_DIR="/usr/share/wayland-sessions"
+CONFIG_DIR="$HOME/.config/muthur"
+PREFIX_RECORD="$CONFIG_DIR/install-prefix"
+DATA_DIR="$HOME/.config/xKOR_3RR0R"
+DESKTOP_FILE="$HOME/.local/share/applications/muthur.desktop"
+
+# Commands install.sh places under <prefix>/bin.
+COMMANDS="muthur muthur-bin muthur-cli muthur-ui muthur-offline-pack kys"
+
+usage() {
+    cat <<USAGE
+Usage: ./uninstall.sh [options]
+
+Options:
+  --prefix <path>      Remove commands installed under <path>/bin
+                       (default: prefix recorded by install.sh, else /usr/local)
+  --help, -h           Show this help
+
+Environment:
+  MUTHUR_PREFIX        Prefix to use when --prefix is not given and install.sh
+                       recorded no prefix (same variable install.sh reads).
+USAGE
+}
+
+PREFIX=""
+PREFIX_SOURCE=""
+
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --prefix) PREFIX="$2"; shift 2 ;;
-        --prefix=*) PREFIX="${1#--prefix=}"; shift ;;
+        --prefix)
+            [ "${2:-}" ] || { echo "Missing value for --prefix" >&2; exit 2; }
+            PREFIX="$2"
+            PREFIX_SOURCE="--prefix"
+            shift
+            ;;
+        --prefix=*)
+            PREFIX="${1#--prefix=}"
+            [ -n "$PREFIX" ] || { echo "Missing value for --prefix" >&2; exit 2; }
+            PREFIX_SOURCE="--prefix"
+            ;;
         --help|-h)
-            echo "Usage: scripts/uninstall.sh [--prefix <path>]"
-            echo "  --prefix <path>  remove an install made with install.sh --prefix <path> (default: /usr/local)"
-            exit 0 ;;
-        *) echo "Unknown option: $1" >&2; exit 1 ;;
+            usage
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            usage >&2
+            exit 2
+            ;;
     esac
+    shift
 done
+
+if [ -z "$PREFIX" ] && [ -f "$PREFIX_RECORD" ]; then
+    PREFIX="$(head -n 1 "$PREFIX_RECORD")"
+    PREFIX_SOURCE="$PREFIX_RECORD"
+fi
+
+if [ -z "$PREFIX" ] && [ -n "${MUTHUR_PREFIX:-}" ]; then
+    PREFIX="$MUTHUR_PREFIX"
+    PREFIX_SOURCE="MUTHUR_PREFIX"
+fi
+
+if [ -z "$PREFIX" ]; then
+    PREFIX="$DEFAULT_PREFIX"
+    PREFIX_SOURCE="default"
+fi
+
 case "$PREFIX" in
     "~") PREFIX="$HOME" ;;
     "~/"*) PREFIX="$HOME/${PREFIX#"~/"}" ;;
 esac
-PREFIX="${PREFIX%/}"
-BIN_DIR="$PREFIX/bin"
 
-# Only use sudo for paths outside the user's home.
-prefix_sudo() {
-    case "$PREFIX" in
-        "$HOME"|"$HOME"/*) "$@" ;;
-        *) maybe_sudo "$@" ;;
-    esac
-}
+INSTALL_DIR="$PREFIX/bin"
+PACKS_DIR="$PREFIX/share/muthur/packs"
+SYSTEM_ASSETS="false"
+# Same rule as install.sh: only the exact default prefix gets system assets.
+[ "$PREFIX" = "$DEFAULT_PREFIX" ] && SYSTEM_ASSETS="true"
 
 echo "================================"
 echo "MUTHUR OS TERMINAL - UNINSTALL"
@@ -69,6 +131,28 @@ maybe_sudo() {
     fi
 }
 
+# Mirrors install.sh: paths under $HOME never need sudo.
+needs_sudo_for_install_dir() {
+    case "$INSTALL_DIR" in
+        "$HOME"/*) return 1 ;;
+        *) return 0 ;;
+    esac
+}
+
+# Usage: remove_install_file [-r] <path>
+remove_install_file() {
+    local flags="-f"
+    if [ "$1" = "-r" ]; then
+        flags="-rf"
+        shift
+    fi
+    if needs_sudo_for_install_dir; then
+        maybe_sudo rm "$flags" "$1"
+    else
+        rm "$flags" "$1"
+    fi
+}
+
 if [ "$EUID" -eq 0 ]; then
     if is_disposable_env; then
         echo -e "${YELLOW}[!!]${NC} Running as root in a disposable environment."
@@ -82,11 +166,15 @@ fi
 
 # Confirm uninstall
 echo -e "${YELLOW}This will remove:${NC}"
-echo "  - Commands in $BIN_DIR: muthur, muthur-bin, muthur-cli, muthur-ui, muthur-offline-pack, kys"
-echo "  - Content packs: $PREFIX/share/muthur/packs"
-[ "$PREFIX" = "/usr/local" ] && echo "  - System link: /usr/bin/muthur-os-terminal"
+echo "  - Commands in $INSTALL_DIR: $COMMANDS"
+echo "  - Content packs: $PACKS_DIR"
+echo "    (prefix source: $PREFIX_SOURCE)"
+if [ "$SYSTEM_ASSETS" = "true" ]; then
+    echo "  - System link: $SYSTEM_BIN/muthur-os-terminal"
+    echo "  - Session files: $SYSTEM_BIN/muthur-session, $SESSION_DIR/muthur.desktop"
+fi
 echo "  - Desktop entry: ~/.local/share/applications/muthur.desktop"
-echo "  - Config directory: ~/.config/xKOR_3RR0R/"
+echo "  - Config directory (asked separately): ~/.config/xKOR_3RR0R/"
 echo ""
 read -p "Are you sure you want to uninstall? (y/N) " -n 1 -r
 echo
@@ -95,49 +183,70 @@ if [[ ! $REPLY =~ ^[Yy]$ ]]; then
     exit 0
 fi
 
-# Remove every command the installer deploys (launcher, app binary, CLI, tools)
-removed_any=false
-for cmd in muthur muthur-bin muthur-cli muthur-ui muthur-offline-pack kys; do
-    if [ -e "$BIN_DIR/$cmd" ] || [ -L "$BIN_DIR/$cmd" ]; then
-        prefix_sudo rm -f "$BIN_DIR/$cmd"
-        echo -e "${GREEN}[OK]${NC} Removed $BIN_DIR/$cmd"
-        removed_any=true
+# Remove commands under the install prefix
+removed_any="false"
+for cmd in $COMMANDS; do
+    target="$INSTALL_DIR/$cmd"
+    if [ -e "$target" ] || [ -L "$target" ]; then
+        remove_install_file "$target"
+        echo -e "${GREEN}[OK]${NC} Removed $target"
+        removed_any="true"
     fi
 done
-if [ -d "$PREFIX/share/muthur/packs" ]; then
-    prefix_sudo rm -rf "${PREFIX:?}/share/muthur/packs"
-    prefix_sudo rmdir "$PREFIX/share/muthur" 2>/dev/null || true
-    echo -e "${GREEN}[OK]${NC} Removed $PREFIX/share/muthur/packs"
-    removed_any=true
+
+# Remove content packs installed under the prefix (offline wiki, games)
+if [ -d "$PACKS_DIR" ]; then
+    remove_install_file -r "${PACKS_DIR:?}"
+    if needs_sudo_for_install_dir; then
+        maybe_sudo rmdir "$PREFIX/share/muthur" 2>/dev/null || true
+    else
+        rmdir "$PREFIX/share/muthur" 2>/dev/null || true
+    fi
+    echo -e "${GREEN}[OK]${NC} Removed $PACKS_DIR"
+    removed_any="true"
 fi
-# The /usr/bin link exists only for the default system install.
-if [ "$PREFIX" = "/usr/local" ] && [ -L "/usr/bin/muthur-os-terminal" ]; then
-    maybe_sudo rm -f /usr/bin/muthur-os-terminal
-    echo -e "${GREEN}[OK]${NC} Removed /usr/bin/muthur-os-terminal"
-    removed_any=true
+
+if [ "$removed_any" = "false" ]; then
+    echo -e "${YELLOW}[SKIP]${NC} No MUTHUR commands or packs found under $PREFIX"
 fi
-if [ "$removed_any" = false ]; then
-    echo -e "${YELLOW}[SKIP]${NC} No installed commands found"
+
+# System link and session files exist only for the default system install
+if [ "$SYSTEM_ASSETS" = "true" ]; then
+    if [ -L "$SYSTEM_BIN/muthur-os-terminal" ]; then
+        maybe_sudo rm -f "$SYSTEM_BIN/muthur-os-terminal"
+        echo -e "${GREEN}[OK]${NC} Removed $SYSTEM_BIN/muthur-os-terminal"
+    else
+        echo -e "${YELLOW}[SKIP]${NC} System link not found"
+    fi
+    for target in "$SYSTEM_BIN/muthur-session" "$SESSION_DIR/muthur.desktop"; do
+        if [ -f "$target" ]; then
+            maybe_sudo rm -f "$target"
+            echo -e "${GREEN}[OK]${NC} Removed $target"
+        fi
+    done
 fi
 
 # Remove desktop entry
-if [ -f "$HOME/.local/share/applications/muthur.desktop" ]; then
+if [ -f "$DESKTOP_FILE" ]; then
     echo -e "${YELLOW}Removing desktop entry...${NC}"
-    rm -f "$HOME/.local/share/applications/muthur.desktop"
+    rm -f "$DESKTOP_FILE"
     echo -e "${GREEN}[OK]${NC} Desktop entry removed"
 else
     echo -e "${YELLOW}[SKIP]${NC} Desktop entry not found"
 fi
 
+# The recorded prefix is no longer valid once its commands are gone
+rm -f "$PREFIX_RECORD"
+
 # Ask about config directory
-if [ -d "$HOME/.config/xKOR_3RR0R" ]; then
+if [ -d "$DATA_DIR" ]; then
     echo ""
     echo -e "${YELLOW}Config directory found:${NC} ~/.config/xKOR_3RR0R/"
     echo "This contains crash reports and logs."
     read -p "Remove config directory? (y/N) " -n 1 -r
     echo
     if [[ $REPLY =~ ^[Yy]$ ]]; then
-        rm -rf "$HOME/.config/xKOR_3RR0R"
+        rm -rf "$DATA_DIR"
         echo -e "${GREEN}[OK]${NC} Config directory removed"
     else
         echo -e "${YELLOW}[KEEP]${NC} Config directory preserved"
