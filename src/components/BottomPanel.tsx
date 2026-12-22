@@ -1,13 +1,18 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import FileExplorer from './FileExplorer';
 import Keyboard from './Keyboard';
+import type { InterfaceSettings } from '../theme';
 
 interface BottomPanelProps {
+  settings: InterfaceSettings;
+  onSettingsChange: (patch: Partial<InterfaceSettings>) => void;
   deckSplit: number;
   onDeckSplitChange: (value: number) => void;
 }
 
 export default function BottomPanel({
+  settings,
+  onSettingsChange,
   deckSplit,
   onDeckSplitChange,
 }: BottomPanelProps) {
@@ -62,7 +67,11 @@ export default function BottomPanel({
 
       {/* Keyboard */}
       <div className="flex-1 min-w-0 overflow-hidden">
-        <Keyboard />
+        <Keyboard
+          layout={settings.keyboardLayout}
+          preset={settings.keyboardPreset}
+          onLayoutChange={(keyboardLayout) => onSettingsChange({ keyboardLayout })}
+        />
       </div>
     </div>
   );

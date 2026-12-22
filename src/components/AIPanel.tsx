@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { AIIcon } from './SystemIcons';
 import { detectCommandRisks } from '../commandSafety';
+import { resolveAddress } from '../core/webText';
 
 interface Message {
   role: 'user' | 'assistant' | 'system' | 'warning';
@@ -24,15 +25,15 @@ interface AIStatus {
 
 function formatOfflineHits(query: string, hits: OfflineWikiHit[]) {
   if (!hits.length) {
-    return `OFFLINE ARCHIVE: no local hits for "${query}".\n\nInstall or update the voluntary wiki pack, or add text/JSONL files under the offline wiki folder.`;
+    return `Nothing about "${query}" in the offline archive. Try one word, or install more in Settings, Offline.`;
   }
 
   return [
-    `OFFLINE ARCHIVE HITS FOR: ${query}`,
+    `From the offline archive, for "${query}":`,
     '',
-    ...hits.map((hit, index) => [
+    ...hits.slice(0, 3).map((hit, index) => [
       `[${index + 1}] ${hit.title}`,
-      `SOURCE: ${hit.source}`,
+      `Source: ${hit.source}`,
       hit.snippet,
     ].join('\n')),
   ].join('\n\n');
@@ -77,7 +78,7 @@ function commandSuggestionMessages(response: string): Message[] {
 
 export default function AIPanel() {
   const [messages, setMessages] = useState<Message[]>([
-    { role: 'system', content: 'MUTHUR survival AI online.\n\nNormal chat now searches the offline wiki/docs cache before answering.\n\nCommands:\n  # <goal> - suggest a terminal command before you run it\n  wiki <query> - search local offline archive\n  web <query> - remote search when a link exists\n  fetch <url> - get page content\n\nOffline pack:\n  install AI/wiki/maps voluntarily with muthur-offline-pack' }
+    { role: 'system', content: '# goal      suggest a command\nwiki topic  offline archive\nweb words   search the web\nfetch url   read a page here' },
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -87,7 +88,8 @@ export default function AIPanel() {
   const activeRequestRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (containerRef.current) {
+    // The first message is the instructions: show them from the top.
+    if (containerRef.current && messages.length > 1) {
       containerRef.current.scrollTop = containerRef.current.scrollHeight;
     }
   }, [messages]);
@@ -126,25 +128,13 @@ export default function AIPanel() {
         const response = await invoke('ai_suggest_command', { context }) as string;
         setMessages(prev => [...prev, ...commandSuggestionMessages(response)]);
       } else if (userMessage.startsWith('web ') || userMessage.startsWith('search ')) {
-        // Internet search via backend
+        // Results need clickable links, which the web tab has and this panel does not.
         const query = userMessage.replace(/^(web|search)\s+/, '');
-        const searchUrl = `https://duckduckgo.com/html/?q=${encodeURIComponent(query)}`;
-        try {
-          const result = await invoke('fetch_url', { url: searchUrl }) as string;
-          const truncated = result.slice(0, 2000);
-          setMessages(prev => [...prev, {
-            role: 'assistant',
-            content: `SEARCH RESULTS FOR: ${query}\n\n${truncated}`
-          }]);
-        } catch (e) {
-          setMessages(prev => [...prev, {
-            role: 'assistant',
-            content: `REMOTE LINK ERROR: Could not reach the requested web source.\n${e}`
-          }]);
-        }
+        window.dispatchEvent(new CustomEvent('open-web', { detail: query }));
+        setMessages(prev => [...prev, { role: 'system', content: `Results for "${query}" are in the new web tab.` }]);
       } else if (userMessage.startsWith('fetch ') || userMessage.startsWith('get ')) {
         // Direct URL fetch
-        const url = userMessage.replace(/^(fetch|get)\s+/, '');
+        const url = resolveAddress(userMessage.replace(/^(fetch|get)\s+/, ''), '');
         try {
           const result = await invoke('fetch_url', { url }) as string;
           const truncated = result.slice(0, 3000);
@@ -182,7 +172,7 @@ export default function AIPanel() {
           role: 'system',
           content: wasStopped
             ? 'AI REQUEST STOPPED BY OPERATOR.'
-            : `INTERFACE ERROR: ${errMsg}${errMsg.includes('onnect') ? '\n\nRun: ollama serve' : ''}`
+            : `${errMsg}${errMsg.includes('onnect') ? '\n\nThe local AI is not running. Start it with: ollama serve\nWithout AI, "wiki topic" still works.' : ''}`
         }]);
       }
     }
@@ -219,14 +209,12 @@ export default function AIPanel() {
 
   return (
     <div className="flex flex-col min-h-0 flex-1">
-      <div className="text-[1.3vh] tracking-widest opacity-60 mb-[0.5vh] flex items-center gap-[0.5vh]">
+      <div className="text-[max(10.5px,1.3vh)] tracking-widest opacity-60 mb-[0.5vh] flex items-center gap-[0.5vh]">
         <AIIcon size={14} />
         MUTHUR SURVIVAL AI
       </div>
-      <div className="text-[0.95vh] text-muthur-secondary opacity-45 mb-[0.6vh] flex flex-wrap gap-x-[0.9vh] gap-y-[0.2vh]">
-        <span>MODEL {status?.model || 'UNKNOWN'}</span>
-        <span>{status?.online ? 'OLLAMA ONLINE' : 'OLLAMA OFFLINE'}</span>
-        <span>{status?.offlineArchive ? 'ARCHIVE READY' : 'ARCHIVE BASIC'}</span>
+      <div className="text-[max(10.5px,1.05vh)] text-muthur-secondary opacity-75 mb-[0.6vh] flex flex-wrap gap-x-[0.9vh] gap-y-[0.2vh]">
+        <span className={status?.online ? 'status-ok' : ''}>{status?.online ? `LOCAL AI READY: ${status.model}` : 'LOCAL AI OFF, ARCHIVE SEARCH WORKS'}</span>
       </div>
 
       <div
@@ -236,13 +224,13 @@ export default function AIPanel() {
         {messages.map((msg, i) => (
           <div
             key={i}
-            className={`text-[1.3vh] leading-relaxed ${
+            className={`text-[max(11.5px,1.3vh)] leading-relaxed ${
               msg.role === 'user'
                 ? 'text-muthur-primary'
                 : msg.role === 'warning'
                 ? 'text-muthur-warning border border-[rgba(255,170,0,0.32)] bg-[rgba(255,170,0,0.055)] px-[0.65vh] py-[0.45vh]'
                 : msg.role === 'system'
-                ? 'text-muthur-secondary opacity-60'
+                ? 'text-muthur-secondary opacity-80'
                 : 'text-muthur-secondary'
             }`}
           >
@@ -253,14 +241,14 @@ export default function AIPanel() {
         ))}
         {loading && (
           <div className="flex items-center justify-between gap-[1vh]">
-            <div className="text-[1.3vh] text-muthur-primary opacity-40 animate-pulse">
+            <div className="text-[max(10.5px,1.3vh)] text-muthur-primary opacity-40 animate-pulse">
               PROCESSING QUERY...
             </div>
             {activeRequestId && (
               <button
                 type="button"
                 onClick={stopAIRequest}
-                className="shrink-0 px-[0.8vh] py-[0.25vh] text-[1vh] border border-muthur-warning text-muthur-warning hover:bg-[rgba(255,170,0,0.12)] transition-colors"
+                className="shrink-0 px-[0.8vh] py-[0.25vh] text-[max(10.5px,1vh)] border border-muthur-warning text-muthur-warning hover:bg-[rgba(255,170,0,0.12)] transition-colors"
               >
                 STOP
               </button>
@@ -270,9 +258,6 @@ export default function AIPanel() {
       </div>
 
       <div className="mt-[0.5vh] shrink-0">
-        <div className="text-[0.9vh] opacity-30 mb-[0.3vh]">
-          # = cmd | wiki = offline archive | web/fetch = link
-        </div>
         <div className="flex gap-[0.5vh]">
           <input
             type="text"
@@ -280,13 +265,13 @@ export default function AIPanel() {
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Ask anything..."
-            className="flex-1 bg-transparent border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.2)] px-[0.5vh] py-[0.3vh] text-[1.3vh] text-muthur-primary focus:outline-none focus:border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.5)]"
+            className="flex-1 bg-transparent border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.2)] px-[0.5vh] py-[0.3vh] text-[max(10.5px,1.3vh)] text-muthur-primary focus:outline-none focus:border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.5)]"
             disabled={loading}
           />
           <button
             onClick={sendMessage}
             disabled={loading || !input.trim()}
-            className="px-[1vh] text-[1.3vh] border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.3)] text-muthur-primary hover:bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.1)] disabled:opacity-20 transition-colors"
+            className="px-[1vh] text-[max(10.5px,1.3vh)] border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.3)] text-muthur-primary hover:bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.1)] disabled:opacity-20 transition-colors"
           >
             &gt;
           </button>

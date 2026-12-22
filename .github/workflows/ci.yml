@@ -200,6 +200,34 @@ jobs:
       working-directory: src-tauri
       run: cargo fmt -- --check
 
+  gui:
+    name: Interface Tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+    - uses: actions/checkout@v5
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v5
+      with:
+        node-version: '24'
+
+    - name: Install NPM dependencies
+      run: npm ci --legacy-peer-deps
+
+    - name: Build frontend
+      run: npm run build
+
+    # Only this job needs a browser, so Playwright stays out of package.json.
+    - name: Install browser
+      run: |
+        npm install --no-save --legacy-peer-deps playwright@1.63.0
+        npx playwright install --with-deps chromium
+
+    - name: Run interface tests
+      run: npm run test:gui
+
   security-audit:
     name: Security Audit
     runs-on: ubuntu-22.04
@@ -260,13 +288,13 @@ jobs:
   summary:
     name: CI Summary
     runs-on: ubuntu-22.04
-    needs: [check, test, security-audit]
+    needs: [check, test, gui, security-audit]
     if: always()
 
     steps:
     - name: Check CI status
       run: |
-        if [ "${{ needs.check.result }}" != "success" ] || [ "${{ needs.test.result }}" != "success" ] || [ "${{ needs.security-audit.result }}" != "success" ]; then
+        if [ "${{ needs.check.result }}" != "success" ] || [ "${{ needs.test.result }}" != "success" ] || [ "${{ needs.gui.result }}" != "success" ] || [ "${{ needs.security-audit.result }}" != "success" ]; then
           echo "CI failed - check logs above"
           exit 1
         fi

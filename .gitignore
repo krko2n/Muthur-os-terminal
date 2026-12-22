@@ -142,3 +142,6 @@ src-tauri/icons/generate-all-icons.ps1
 src-tauri/icons/generate-icons.sh
 docs/PHASE2_IMPLEMENTATION.md
 docs/PRODUCTION_ARCHITECTURE.md
+
+# Written by every Tauri build
+src-tauri/gen/schemas/

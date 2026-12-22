@@ -28,6 +28,8 @@ export default function SetupCard({ settings, onSettingsChange, onComplete }: Se
   useEffect(() => {
     // GTK reserves F10 for menus on Linux, so Ctrl+S is the shortcut that always works.
     const onKey = (event: KeyboardEvent) => {
+      // The card stays mounted behind other tabs; Ctrl+S in a shell is not for us.
+      if (document.activeElement?.closest('.terminal-container')) return;
       if (event.key === 'F10' || (event.ctrlKey && event.key.toLowerCase() === 's')) {
         event.preventDefault();
         finish();

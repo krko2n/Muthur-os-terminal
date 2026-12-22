@@ -47,11 +47,15 @@
         "transparent": false,
         "resizable": true,
         "alwaysOnTop": false,
-        "backgroundColor": "#05080d"
+        "backgroundColor": "#05080d",
+        "create": false
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset:; font-src 'self' data:; connect-src 'self' http://localhost:11434 https://cdn.jsdelivr.net https://ucdpapi.pcr.uu.se",
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: asset:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost",
+      "dangerousDisableAssetCspModification": [
+        "style-src"
+      ],
       "assetProtocol": {
         "enable": true,
         "scope": [
@@ -64,11 +68,6 @@
           "$HOME/.config/xKOR_3RR0R/**"
         ]
       }
-    }
-  },
-  "plugins": {
-    "shell": {
-      "open": true
     }
   }
 }

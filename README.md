@@ -95,11 +95,11 @@ On first launch a **SETTINGS** tab opens next to the shell. Pick a colour scheme
 - **Sound** - keyboard clicks, panel sounds during start-up, a quiet tick on terminal output, and a single alarm when something goes red; nine sound packs
 - **On-screen keyboard** - eDEX-style keys that light up as you type
 - **AI assistant** - local Ollama chat that checks your offline archive first; network use only through explicit `web` and `fetch` commands
-- **Globe** - rotating Earth with events, orbital and cyber views
+- **Globe** - live earthquakes (USGS) and the International Space Station; a plain map when offline
 - **File manager** - browse your files and open them in an editor tab
-- **Text browser** - built-in http/https browser with images drawn as ASCII art
-- **Operations deck** - style, layout, offline pack, games and log in one panel (F1-F6)
-- **Command palette** - Ctrl+K or F1 to search every action
+- **Text browser** - built-in http/https browser with per-tab history and images drawn as ASCII art
+- **Settings tab** - style, layout, system, offline packs, games, and notes with the key list
+- **Command palette** - F1 to find any action, theme or game
 - **Boots as the desktop** - optional fullscreen session with no other desktop needed
 - **Terminal-only CLI** - `muthur doctor`, `status`, `wiki`, `package` and more, without starting the GUI
 - **Live ISO** - build a bootable MUTHUR OS image from [`distro/`](distro/README.md)
@@ -174,8 +174,11 @@ Any existing `/etc/greetd/config.toml` is backed up first. To undo the boot setu
 | `Ctrl+Shift+T` | New terminal tab |
 | `Ctrl+Shift+W` | Close the current tab |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
-| `Ctrl+K` or `F1` | Command palette |
+| `F1` | Command palette: find any action, theme or game |
 | `Esc` | Close the command palette |
+| `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copy / paste in the terminal |
+| `Ctrl+Shift+L` | File manager as list or grid |
+| `Ctrl+Shift+P` | Hide your typing on the keyboard panel |
 | `Ctrl+S` | Save and close the first-boot setup |
 
 ### Tabs
@@ -194,12 +197,12 @@ Click a tab to switch to it, or its **x** to close it.
 |---|---|
 | Top bar | CPU, RAM, uptime and power |
 | Left | Clock, hardware, CPU graph, memory grid, storage and top processes |
-| Right | Globe (EVENTS, ORBITALS, CYBER), network and the AI assistant |
+| Right | Globe (QUAKES, STATION), network and the AI assistant |
 | Bottom | File manager and on-screen keyboard |
 
 ### Built-in browser
 
-Open a **+ WEB** tab, type a URL or search term and press Enter. Pages are shown as styled text with clickable links, and images as ASCII art. Unsafe schemes (`file://`, `javascript:`, `data:`, `ftp://`) are refused.
+Open a **+ WEB** tab, type a URL or search term and press Enter. Pages are shown as styled text with clickable links, and images as ASCII art. Every tab keeps its own history. Unsafe schemes (`file://`, `javascript:`, `data:`, `ftp://`) are refused.
 
 ### AI assistant
 
@@ -212,9 +215,15 @@ How do I find large files on my system?
 
 The assistant uses your Ollama server (local by default) and searches the offline archive first when one is installed. Long replies can be stopped. Suggested commands are shown for you to review, never run automatically, with extra warnings for destructive ones. Only `web <query>` and `fetch <url>` reach the internet.
 
-### Offline pack
+### Offline knowledge
 
-Open **+ SETTINGS**, then **F4 OFFLINE**, to see the optional offline AI model, Wikipedia (ZIM), maps and docs: what is installed, its size and whether it is ready. Install and update commands are placed in a shell for you to review and run; nothing large downloads without your confirmation.
+Survival field notes and the MUTHUR manual are built in: type `wiki water` in the AI panel, or `muthur wiki search water` in a shell.
+
+For more, open **+ SETTINGS**, then **OFFLINE**, and choose a local AI model, a Wikipedia archive (ZIM) or a map (MBTiles), then press INSTALL. That types the command into your shell; nothing downloads until you press Enter and answer its questions. The map next to it works without any download.
+
+### Globe
+
+The globe shows earthquakes of magnitude 4.5 and up from the last 24 hours (data: USGS). **STATION** follows the International Space Station (data: wheretheiss.at, contacted only while that view is open). Without a network it stays a plain map.
 
 ### Terminal-only CLI
 
@@ -247,7 +256,7 @@ A bootable MUTHUR OS image can be built from [`distro/`](distro/README.md) in th
 
 ## Themes
 
-Pick a theme in the first-boot setup or under **+ SETTINGS > F1 STYLE**. Every theme has status colours, so alerts read the same in all of them:
+Pick a theme in the first-boot setup or under **+ SETTINGS > STYLE**. Every theme has status colours, so alerts read the same in all of them:
 
 | Colour | Meaning | Example |
 |---|---|---|
@@ -391,11 +400,13 @@ Check that your GPU supports OpenGL 3.0:
 glxinfo | grep "OpenGL version"
 ```
 
-On older GPUs, try software rendering:
+On older GPUs, use the safe renderer:
 
 ```bash
-LIBGL_ALWAYS_SOFTWARE=1 muthur
+MUTHUR_SAFE_RENDER=1 muthur
 ```
+
+In a virtual machine MUTHUR does this by itself and turns off glow and motion, which keeps typing fast.
 
 ### Build fails
 
@@ -471,12 +482,17 @@ cargo fmt -- --check
 
 ```
 src-tauri/src/            Rust backend
-  main.rs                 Commands and app setup
+  main.rs                 App setup and command registration
   pty.rs                  Terminal sessions
   system.rs               System stats
   ai.rs                   Ollama client
+  fetch.rs                Outbound HTTP for the browser, AI and globe
   browser.rs              HTML parser for the text browser
   ascii_image.rs          Image-to-braille converter
+  files.rs                File manager backend
+  offline_pack.rs         Offline pack status
+  power.rs                Shut down, restart or leave MUTHUR
+  render_profile.rs       Safe renderer for VMs and old GPUs
   crash.rs                Crash reports
 
 src/                      React frontend
@@ -487,9 +503,11 @@ src/                      React frontend
   cli/                    Terminal-only CLI (npm run build:cli)
   components/
     Terminal.tsx          Tabs: shells, browser, settings
+    terminal/             Shell, browser and game tabs
     SetupCard.tsx         First-boot setup tab
-    OperationsDeck.tsx    Settings deck (F1-F6)
-    CommandPalette.tsx    Ctrl+K / F1 search
+    OperationsDeck.tsx    Settings tab (style, layout, system, offline, games, notes)
+    deck/                 One file per settings section
+    CommandPalette.tsx    F1 search
     LoadingScreen.tsx     Boot log
     NativeHeader.tsx      Top status bar
     LeftPanel.tsx         Clock, hardware, CPU, memory, storage, processes
@@ -539,8 +557,8 @@ MIT - see [LICENSE](LICENSE).
 ---
 
 <!-- MUTHUR-STATS:START -->
-![Lines of Code](https://img.shields.io/badge/lines%20of%20code-32%2C040-c9d1d9?style=flat-square&labelColor=161b22)
-![Project Files](https://img.shields.io/badge/project%20files-196-c9d1d9?style=flat-square&labelColor=161b22)
+![Lines of Code](https://img.shields.io/badge/lines%20of%20code-28%2C148-c9d1d9?style=flat-square&labelColor=161b22)
+![Project Files](https://img.shields.io/badge/project%20files-230-c9d1d9?style=flat-square&labelColor=161b22)
 <!-- MUTHUR-STATS:END -->
 
 </div>
