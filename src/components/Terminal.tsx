@@ -66,8 +66,11 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
   // Current values for listeners that outlive a render.
   const sessionsRef = useRef<Session[]>([]);
   const activeIdRef = useRef<string | null>(null);
+  // Tabs in the order they were last looked at, to go back to on close.
+  const visitedRef = useRef<string[]>([]);
 
   const updateSessions = useCallback((next: Session[], active: string | null) => {
+    visitedRef.current = [...visitedRef.current.filter((id) => id !== active), ...(active ? [active] : [])];
     sessionsRef.current = next;
     activeIdRef.current = active;
     setSessions(next);
@@ -91,15 +94,13 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
 
   const closeSession = useCallback((id: string) => {
     const current = sessionsRef.current;
-    const position = current.findIndex((session) => session.id === id);
-    if (position < 0) return;
-    const closing = current[position];
+    const closing = current.find((session) => session.id === id);
+    if (!closing) return;
     if (closing.type === 'shell') closing.shell.dispose();
 
     const remaining = current.filter((session) => session.id !== id);
-    const active = activeIdRef.current === id
-      ? remaining[Math.max(0, position - 1)]?.id ?? null
-      : activeIdRef.current;
+    visitedRef.current = visitedRef.current.filter((visited) => visited !== id);
+    const active = activeIdRef.current === id ? visitedRef.current.at(-1) ?? null : activeIdRef.current;
     updateSessions(remaining, active);
     if (!remaining.length) void startShell();
   }, [updateSessions]);

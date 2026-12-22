@@ -112,6 +112,9 @@ describe('interface', { concurrency: 4 }, () => {
 
   test('files open in their own folder, and the tab closes with the editor', async () => {
     const page = await open({ override: "detect_editor: () => 'nano'" });
+    // A tab in between: closing the editor must lead back to the shell.
+    await page.getByRole('button', { name: '+ SETTINGS' }).click();
+    await page.getByRole('button', { name: 'TERM-1', exact: true }).click();
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('open-file', { detail: "/home/tester/it's/a b.md" })));
     await page.getByRole('tab', { name: 'EDIT:a b.md' }).waitFor();
     await page.waitForFunction(() => window.__calls.some(([name]) => name === 'write_to_terminal'));
@@ -119,7 +122,7 @@ describe('interface', { concurrency: 4 }, () => {
     assert.equal((await calls(page, 'create_terminal_session')).at(-1).cwd, "/home/tester/it's");
     const { sessionId } = (await calls(page, 'attach_terminal_session')).at(-1);
     await page.evaluate((id) => window.__emit(`terminal-closed-${id}`, 0), sessionId);
-    await page.waitForFunction(() => document.querySelectorAll('[aria-label="Sessions"] [role=tab]').length === 1);
+    await page.waitForFunction(() => document.querySelectorAll('[aria-label="Sessions"] [role=tab]').length === 2);
     assert.match(await activeTab(page), /TERM-1/);
     await page.close();
   });
