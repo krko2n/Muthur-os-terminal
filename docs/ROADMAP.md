@@ -1,6 +1,6 @@
 # Muthur Roadmap
 
-Status as of 2026-11-25. Current version: 0.1.1.
+Status as of 2026-12-22. Current version: 0.1.1.
 
 The desktop GUI (Tauri + React) is feature-complete for its first scope. The
 terminal-only CLI, offline packages, and Arch distro work are early. Each phase
@@ -56,16 +56,22 @@ Goal: `muthur` works from a TTY after install, with no display server.
   breaks and control characters).
 - Route GUI status panel and Rust stats through the same core contract (no
   duplicated logic).
-- Split `src-tauri/src/main.rs` (1,257 lines) into modules.
+- [x] Split `src-tauri/src/main.rs` into modules (1,305 to about 330 lines),
+  and the settings deck into one file per tab.
+- [x] Real app checked end to end: colours, Unicode, copy and paste, focus,
+  exit, background tabs, output floods, software rendering.
 - [x] Lazy-load the globe/Three.js chunk so startup is lighter (startup JS
   went from ~2.9 MB to ~1.3 MB).
-- Rust unit tests for PTY batching, browser HTML parsing, ASCII rendering.
-- Session persistence, split panes, configurable themes.
+- [x] Rust unit tests for the PTY (with real shells), page parsing, system
+  stats, offline pack and power actions. ASCII rendering is still untested.
+- [x] Configurable themes.
+- Session persistence, split panes.
 
 ## Phase 5: Offline content packs
 
 - Package loader shared by CLI and GUI.
-- Replace survival pack placeholders with real, licensed offline content.
+- [x] Survival pack with real, sourced content (37 notes).
+- [x] Offline map viewer (bundled outlines, MBTiles).
 - Make the example terminal game runnable via `muthur package run` (gated by
   package permissions).
 
@@ -78,8 +84,8 @@ Goal: `muthur` works from a TTY after install, with no display server.
 - [x] Kiosk preset: session + `packaging/kiosk` lockdown, locked root,
   checked by `distro/test-iso.sh`.
 - [x] Offline installer to disk: `muthur-install` on every image (BIOS and
-  UEFI), checked end to end by `distro/test-install.sh` (BIOS path).
-- Preset choice inside the installer; UEFI coverage in the install test.
+  UEFI), checked end to end by `distro/test-install.sh` in both modes.
+- Preset choice inside the installer.
 
 ## Phase 7: Release 0.2.0
 

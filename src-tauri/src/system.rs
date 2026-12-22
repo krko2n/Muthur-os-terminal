@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, RwLock};
-use std::time::Duration;
-use sysinfo::{Disks, Networks, System};
+use std::time::{Duration, Instant};
+use sysinfo::{
+    CpuRefreshKind, Disks, MemoryRefreshKind, Networks, ProcessRefreshKind, RefreshKind, System,
+};
 
 #[cfg(target_os = "linux")]
 use std::fs;
@@ -56,96 +58,151 @@ pub struct SystemMonitor {
     stats: Arc<RwLock<SystemStats>>,
 }
 
+/// How often the panels get new numbers.
+const REFRESH_INTERVAL: Duration = Duration::from_secs(3);
+
+/// Bytes counted over `elapsed`, as bytes per second.
+fn per_second(bytes: u64, elapsed: Duration) -> u64 {
+    let seconds = elapsed.as_secs_f64();
+    if seconds <= 0.0 {
+        return 0;
+    }
+    (bytes as f64 / seconds).round() as u64
+}
+
+/// Interfaces that carry real traffic. Bridges, containers and VPNs repeat the
+/// bytes of the card underneath, so they only count when there is no card.
+fn counted_interfaces<'a>(names: &[&'a str], is_hardware: impl Fn(&str) -> bool) -> Vec<&'a str> {
+    let external: Vec<&str> = names.iter().copied().filter(|name| *name != "lo").collect();
+    let hardware: Vec<&str> = external
+        .iter()
+        .copied()
+        .filter(|name| is_hardware(name))
+        .collect();
+    if hardware.is_empty() {
+        external
+    } else {
+        hardware
+    }
+}
+
+/// One entry per volume: btrfs subvolumes and bind mounts list the same device
+/// many times, and pseudo filesystems have no size at all.
+fn unique_volumes(mut disks: Vec<DiskInfo>) -> Vec<DiskInfo> {
+    disks.retain(|disk| disk.total > 0);
+    disks.sort_by(|a, b| {
+        (a.mount_point.len(), &a.mount_point).cmp(&(b.mount_point.len(), &b.mount_point))
+    });
+    let mut seen = std::collections::HashSet::new();
+    disks.retain(|disk| seen.insert((disk.name.clone(), disk.total)));
+    disks
+}
+
+fn percent(part: u64, total: u64) -> f32 {
+    if total == 0 {
+        return 0.0;
+    }
+    (part as f64 / total as f64 * 100.0) as f32
+}
+
 impl SystemMonitor {
     pub fn new() -> Self {
         let stats = Arc::new(RwLock::new(SystemStats::default()));
-        let stats_clone = stats.clone();
+        let shared = stats.clone();
+        std::thread::spawn(move || Self::watch(&shared));
+        SystemMonitor { stats }
+    }
 
-        std::thread::spawn(move || {
-            let mut sys = System::new_all();
-            sys.refresh_all();
-            std::thread::sleep(Duration::from_millis(200));
-            sys.refresh_all();
-            let mut networks = Networks::new_with_refreshed_list();
-            let mut total_received: u64 = 0;
-            let mut total_transmitted: u64 = 0;
+    fn watch(shared: &RwLock<SystemStats>) {
+        let process_kind = ProcessRefreshKind::nothing()
+            .with_cpu()
+            .with_memory()
+            .without_tasks();
+        let kind = RefreshKind::nothing()
+            .with_cpu(CpuRefreshKind::nothing().with_cpu_usage())
+            .with_memory(MemoryRefreshKind::everything())
+            .with_processes(process_kind);
+        let mut sys = System::new_with_specifics(kind);
+        let mut networks = Networks::new_with_refreshed_list();
+        let mut last_network_read = Instant::now();
+        // CPU load is a difference between two readings.
+        std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
 
-            loop {
-                sys.refresh_all();
-                networks.refresh(false);
+        loop {
+            sys.refresh_specifics(kind);
+            networks.refresh(false);
+            let elapsed = last_network_read.elapsed();
+            last_network_read = Instant::now();
 
-                let cpu_usage = sys.global_cpu_usage();
-                let memory_used = sys.used_memory();
-                let memory_total = sys.total_memory();
-                let memory_percent = (memory_used as f32 / memory_total as f32) * 100.0;
+            // Per-process load comes as a share of one core; the panel shows a
+            // share of the whole machine, like the CPU number above it.
+            let cores = sys.cpus().len().max(1) as f32;
+            let mut processes: Vec<ProcessInfo> = sys
+                .processes()
+                .iter()
+                .filter(|(_, process)| process.thread_kind().is_none())
+                .map(|(pid, process)| ProcessInfo {
+                    pid: pid.as_u32(),
+                    name: process.name().to_string_lossy().to_string(),
+                    cpu_usage: process.cpu_usage() / cores,
+                    memory: process.memory(),
+                })
+                .collect();
+            processes.sort_by(|a, b| {
+                b.cpu_usage
+                    .total_cmp(&a.cpu_usage)
+                    .then(b.memory.cmp(&a.memory))
+            });
+            processes.truncate(12);
 
-                let mut processes: Vec<ProcessInfo> = sys
-                    .processes()
-                    .iter()
-                    .map(|(pid, process)| ProcessInfo {
-                        pid: pid.as_u32(),
-                        name: process.name().to_string_lossy().to_string(),
-                        cpu_usage: process.cpu_usage(),
-                        memory: process.memory(),
-                    })
-                    .collect();
-
-                processes.sort_by(|a, b| b.cpu_usage.partial_cmp(&a.cpu_usage).unwrap());
-                processes.truncate(10);
-
-                let mut rx_delta = 0;
-                let mut tx_delta = 0;
-                for (_interface_name, data) in &networks {
-                    rx_delta += data.received();
-                    tx_delta += data.transmitted();
+            let names: Vec<&str> = networks.keys().map(String::as_str).collect();
+            let counted = counted_interfaces(&names, |name| {
+                std::path::Path::new(&format!("/sys/class/net/{name}/device")).exists()
+            });
+            let mut network = NetworkStats::default();
+            for name in counted {
+                if let Some(data) = networks.get(name) {
+                    network.received += data.total_received();
+                    network.transmitted += data.total_transmitted();
+                    network.rx_speed += per_second(data.received(), elapsed);
+                    network.tx_speed += per_second(data.transmitted(), elapsed);
                 }
-                total_received += rx_delta;
-                total_transmitted += tx_delta;
+            }
 
-                let disks_list = Disks::new_with_refreshed_list();
-                let disk: Vec<DiskInfo> = disks_list
+            let disk = unique_volumes(
+                Disks::new_with_refreshed_list()
                     .iter()
-                    .map(|d| {
-                        let total = d.total_space();
-                        let available = d.available_space();
-                        let used = total - available;
-                        let used_percent = (used as f32 / total as f32) * 100.0;
+                    .map(|disk| {
+                        let total = disk.total_space();
+                        let available = disk.available_space();
                         DiskInfo {
-                            name: d.name().to_string_lossy().to_string(),
-                            mount_point: d.mount_point().to_string_lossy().to_string(),
+                            name: disk.name().to_string_lossy().to_string(),
+                            mount_point: disk.mount_point().to_string_lossy().to_string(),
                             total,
                             available,
-                            used_percent,
+                            used_percent: percent(total.saturating_sub(available), total),
                         }
                     })
-                    .collect();
+                    .collect(),
+            );
 
-                let new_stats = SystemStats {
-                    cpu_usage,
-                    memory_used,
-                    memory_total,
-                    memory_percent,
-                    processes,
-                    network: NetworkStats {
-                        received: total_received,
-                        transmitted: total_transmitted,
-                        rx_speed: rx_delta,
-                        tx_speed: tx_delta,
-                    },
-                    disk,
-                    uptime: System::uptime(),
-                    battery: Self::get_battery_info(),
-                };
-
-                if let Ok(mut stats) = stats_clone.write() {
-                    *stats = new_stats;
-                }
-
-                std::thread::sleep(Duration::from_secs(3));
+            let next = SystemStats {
+                cpu_usage: sys.global_cpu_usage(),
+                memory_used: sys.used_memory(),
+                memory_total: sys.total_memory(),
+                memory_percent: percent(sys.used_memory(), sys.total_memory()),
+                processes,
+                network,
+                disk,
+                uptime: System::uptime(),
+                battery: Self::get_battery_info(),
+            };
+            if let Ok(mut stats) = shared.write() {
+                *stats = next;
             }
-        });
 
-        SystemMonitor { stats }
+            std::thread::sleep(REFRESH_INTERVAL);
+        }
     }
 
     pub fn get_stats(&self) -> SystemStats {
@@ -218,5 +275,59 @@ impl SystemMonitor {
     #[cfg(not(any(target_os = "linux", target_os = "windows")))]
     fn get_battery_info() -> Option<BatteryInfo> {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn disk(name: &str, mount_point: &str, total: u64) -> DiskInfo {
+        DiskInfo {
+            name: name.into(),
+            mount_point: mount_point.into(),
+            total,
+            available: total / 2,
+            used_percent: 50.0,
+        }
+    }
+
+    // The panel refreshes every three seconds; the bytes of all three used to
+    // be shown as bytes per second.
+    #[test]
+    fn transfer_rates_are_per_second() {
+        assert_eq!(per_second(3_000_000, Duration::from_secs(3)), 1_000_000);
+        assert_eq!(per_second(500, Duration::from_millis(500)), 1000);
+        assert_eq!(per_second(500, Duration::ZERO), 0);
+    }
+
+    #[test]
+    fn virtual_interfaces_do_not_double_the_traffic() {
+        let names = ["lo", "wlan0", "docker0", "veth12", "tun0"];
+        assert_eq!(counted_interfaces(&names, |n| n == "wlan0"), ["wlan0"]);
+        assert_eq!(counted_interfaces(&["lo", "eth0"], |_| false), ["eth0"]);
+    }
+
+    #[test]
+    fn each_volume_is_listed_once_at_its_shortest_path() {
+        let mounts: Vec<String> = unique_volumes(vec![
+            disk("/dev/nvme0n1p2", "/home", 100),
+            disk("/dev/nvme0n1p2", "/", 100),
+            disk("/dev/nvme0n1p2", "/var/log", 100),
+            disk("/dev/nvme0n1p1", "/boot", 10),
+            disk("overlay", "/empty", 0),
+        ])
+        .into_iter()
+        .map(|disk| disk.mount_point)
+        .collect();
+        assert_eq!(mounts, ["/", "/boot"]);
+    }
+
+    // A volume without a size used to reach the interface as null and crash
+    // the whole system panel.
+    #[test]
+    fn percentages_are_always_numbers() {
+        assert_eq!(percent(1, 0), 0.0);
+        assert_eq!(percent(1, 4), 25.0);
     }
 }

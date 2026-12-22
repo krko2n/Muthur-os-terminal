@@ -1,12 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { playSound } from '../audio';
-
-interface LinkRef {
-  id: number;
-  url: string;
-  text: string;
-}
+import { SHORTCUTS } from '../core/shortcuts';
+import { splitLinks, type WebLink } from '../core/webText';
 
 interface TextBlock {
   type: string;
@@ -25,7 +21,7 @@ interface BrowserDocument {
   title: string;
   url: string;
   blocks: TextBlock[];
-  links: LinkRef[];
+  links: WebLink[];
 }
 
 interface NativeBrowserViewProps {
@@ -42,14 +38,15 @@ const LOCAL_MANUAL: BrowserDocument = {
   links: [],
   blocks: [
     { type: 'Heading', level: 1, text: 'MUTHUR OFFLINE MANUAL' },
-    { type: 'Paragraph', text: 'This local page works without a network connection. Use it as the built-in help node for setup, updates, offline packs, terminal commands, and themes.' },
+    { type: 'Paragraph', text: 'This page works without a network connection. For the full manual, type "wiki <topic>" in the AI panel or "muthur wiki search <topic>" in a shell.' },
+    { type: 'Heading', level: 2, text: 'Keyboard' },
+    { type: 'Table', headers: ['Keys', 'Action'], rows: SHORTCUTS.map(({ keys, label }) => [keys, label]) },
     { type: 'Heading', level: 2, text: 'Useful Commands' },
-    { type: 'BulletList', items: ['make update - professional update flow', 'scripts/muthur-health-check.sh - installer health check', 'muthur-offline-pack - voluntary AI/wiki/maps pack', 'kys - safe shutdown command'] },
-    { type: 'Heading', level: 2, text: 'AI Helper' },
-    { type: 'Paragraph', text: 'In the AI panel, start a message with # to ask MUTHUR to suggest a terminal command before you run it. Normal chat searches the offline wiki/docs cache first when local archive material is available.' },
-    { type: 'BulletList', items: ['wiki water purification - search local archive directly', 'survival radio - search the survival field manual', 'archive maps - search local docs and wiki notes'] },
-    { type: 'Heading', level: 2, text: 'Offline Pack' },
-    { type: 'Paragraph', text: 'Offline AI, wiki, docs, and map packs are optional. Install and update ask before downloading large add-ons. The pack also includes a local starter field manual so the archive is useful before a full wiki download.' },
+    { type: 'BulletList', items: ['muthur doctor - check this machine', 'muthur wiki search <topic> - search the offline archive', 'muthur-offline-pack - install the optional AI, wiki and map packs', 'muthur-ui enable / disable - start MUTHUR at login', 'kys - shut down after a ten second countdown'] },
+    { type: 'Heading', level: 2, text: 'AI Panel' },
+    { type: 'BulletList', items: ['# <goal> - suggest a terminal command; you run it yourself', 'wiki <topic> - search the offline archive, no AI needed', 'web <words> - search the web', 'fetch <address> - read one page as text', 'anything else - ask the local AI model (needs Ollama)'] },
+    { type: 'Heading', level: 2, text: 'This Browser' },
+    { type: 'Paragraph', text: 'Type an address or search words above and press Enter. Pages are shown as text, links are clickable, and pictures are drawn with characters. Pages that need JavaScript will not work here.' },
   ],
 };
 
@@ -86,8 +83,6 @@ export default function NativeBrowserView({ url, onNavigate }: NativeBrowserView
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
-  const [history, setHistory] = useState<string[]>([]);
-  const [historyIdx, setHistoryIdx] = useState(-1);
   const contentRef = useRef<HTMLDivElement>(null);
   const requestIdRef = useRef(0);
 
@@ -143,20 +138,7 @@ export default function NativeBrowserView({ url, onNavigate }: NativeBrowserView
     }
   };
 
-  const handleLinkClick = (linkUrl: string) => {
-    setHistory(prev => [...prev.slice(0, historyIdx + 1), url]);
-    setHistoryIdx(prev => prev + 1);
-    playSound('folder', 0.08);
-    onNavigate(linkUrl);
-  };
-
-  const goBack = () => {
-    if (historyIdx < 0) return;
-    const prevUrl = history[historyIdx];
-    setHistoryIdx(prev => prev - 1);
-    playSound('folder', 0.08);
-    onNavigate(prevUrl);
-  };
+  const links = useMemo(() => new Map((doc?.links ?? []).map((link) => [link.id, link])), [doc]);
 
   if (loading) {
     return (
@@ -257,17 +239,9 @@ export default function NativeBrowserView({ url, onNavigate }: NativeBrowserView
             </div>
           </div>
           <div className="flex gap-1 shrink-0">
-            {historyIdx >= 0 && (
-              <button
-                onClick={goBack}
-                className="text-[10px] text-muthur-secondary opacity-55 hover:opacity-100 border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.2)] px-2 py-0.5"
-              >
-                BACK
-              </button>
-            )}
             <button
               onClick={() => fetchPage(doc.url || url)}
-              className="text-[10px] text-muthur-secondary opacity-55 hover:opacity-100 border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.2)] px-2 py-0.5"
+              className="text-[11px] text-muthur-secondary opacity-55 hover:opacity-100 border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.2)] px-2 py-0.5"
             >
               RELOAD
             </button>
@@ -277,25 +251,42 @@ export default function NativeBrowserView({ url, onNavigate }: NativeBrowserView
 
       <div className="space-y-2">
         {doc.blocks.map((block, i) => (
-          <BlockRenderer key={i} block={block} onLinkClick={handleLinkClick} />
+          <BlockRenderer key={i} block={block} links={links} onLinkClick={onNavigate} />
         ))}
       </div>
-
-      {doc.links.length > 0 && (
-        <div className="mt-6 pt-3 border-t border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.1)]">
-          <div className="text-[10px] tracking-wider opacity-40 mb-2">REFERENCES</div>
-          {doc.links.map(link => (
-            <div key={link.id} className="text-xs text-muthur-secondary opacity-50 truncate">
-              [{link.id}] {link.url}
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }
 
-function BlockRenderer({ block, onLinkClick }: { block: TextBlock; onLinkClick: (url: string) => void }) {
+interface LinkProps {
+  links: ReadonlyMap<number, WebLink>;
+  onLinkClick: (url: string) => void;
+}
+
+/** Page text with its links as buttons. */
+function LinkedText({ text, links, onLinkClick }: LinkProps & { text: string }) {
+  return (
+    <>
+      {splitLinks(text, links).map(({ text: part, link }, i) => (link ? (
+        <button
+          type="button"
+          key={i}
+          title={link.url}
+          onClick={() => onLinkClick(link.url)}
+          className="inline text-left text-muthur-primary underline decoration-dotted underline-offset-2 hover:decoration-solid"
+        >
+          {part}
+        </button>
+      ) : (
+        <span key={i}>{part}</span>
+      )))}
+    </>
+  );
+}
+
+function BlockRenderer({ block, links, onLinkClick }: LinkProps & { block: TextBlock }) {
+  const linked = (text = '') => <LinkedText text={text} links={links} onLinkClick={onLinkClick} />;
+
   switch (block.type) {
     case 'Heading': {
       const sizes: Record<number, string> = {
@@ -315,18 +306,17 @@ function BlockRenderer({ block, onLinkClick }: { block: TextBlock; onLinkClick: 
 
     case 'Paragraph':
       return (
-        <p className="text-muthur-secondary leading-relaxed whitespace-pre-wrap">
-          {block.text}
-        </p>
+        <p className="text-muthur-secondary leading-relaxed whitespace-pre-wrap">{linked(block.text)}</p>
       );
 
     case 'Link':
       return (
         <button
           onClick={() => block.url && onLinkClick(block.url)}
-          className="text-muthur-primary hover:underline cursor-pointer text-left"
+          title={block.url}
+          className="block text-muthur-primary underline decoration-dotted underline-offset-2 hover:decoration-solid text-left"
         >
-          [{block.id}] {block.text}
+          {block.text}
         </button>
       );
 
@@ -336,7 +326,7 @@ function BlockRenderer({ block, onLinkClick }: { block: TextBlock; onLinkClick: 
           {block.items?.map((item, i) => (
             <div key={i} className="flex gap-2">
               <span className="text-muthur-primary opacity-50">-</span>
-              <span>{item}</span>
+              <span className="whitespace-pre-wrap">{linked(item)}</span>
             </div>
           ))}
         </div>
@@ -347,8 +337,8 @@ function BlockRenderer({ block, onLinkClick }: { block: TextBlock; onLinkClick: 
         <div className="pl-3 text-muthur-secondary">
           {block.items?.map((item, i) => (
             <div key={i} className="flex gap-2">
-              <span className="text-muthur-primary opacity-50 tabular-nums w-4 text-right">{i + 1}.</span>
-              <span>{item}</span>
+              <span className="text-muthur-primary opacity-50 tabular-nums min-w-4 text-right">{i + 1}.</span>
+              <span className="whitespace-pre-wrap">{linked(item)}</span>
             </div>
           ))}
         </div>
@@ -370,7 +360,7 @@ function BlockRenderer({ block, onLinkClick }: { block: TextBlock; onLinkClick: 
                 <tr>
                   {block.headers.map((h, i) => (
                     <th key={i} className="text-left px-2 py-1 border-b border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.15)] text-muthur-primary">
-                      {h}
+                      {linked(h)}
                     </th>
                   ))}
                 </tr>
@@ -381,7 +371,7 @@ function BlockRenderer({ block, onLinkClick }: { block: TextBlock; onLinkClick: 
                 <tr key={ri}>
                   {row.map((cell, ci) => (
                     <td key={ci} className="px-2 py-0.5 text-muthur-secondary border-b border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.05)]">
-                      {cell}
+                      {linked(cell)}
                     </td>
                   ))}
                 </tr>
@@ -396,8 +386,8 @@ function BlockRenderer({ block, onLinkClick }: { block: TextBlock; onLinkClick: 
 
     case 'BlockQuote':
       return (
-        <div className="pl-3 border-l-2 border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.3)] text-muthur-secondary opacity-80 italic">
-          {block.text}
+        <div className="pl-3 border-l-2 border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.3)] text-muthur-secondary opacity-80 italic whitespace-pre-wrap">
+          {linked(block.text)}
         </div>
       );
 
@@ -425,16 +415,22 @@ function AsciiImage({ alt, url }: { alt: string; url: string }) {
   const [colorData, setColorData] = useState<ColorAsciiResult | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [nearView, setNearView] = useState(false);
+  const placeholderRef = useRef<HTMLDivElement>(null);
+
+  // Convert pictures as they scroll into view; a long article has dozens.
+  useEffect(() => {
+    const element = placeholderRef.current;
+    if (!element) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setNearView(true);
+    }, { rootMargin: '300px' });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
-    if (!url) {
-      setLoading(false);
-      setFailed(true);
-      return;
-    }
-
-    setLoading(true);
-    setFailed(false);
+    if (!nearView) return;
 
     invoke('render_image_color_ascii', { url })
       .then((result) => {
@@ -445,11 +441,11 @@ function AsciiImage({ alt, url }: { alt: string; url: string }) {
         setFailed(true);
         setLoading(false);
       });
-  }, [url]);
+  }, [url, nearView]);
 
   if (loading) {
     return (
-      <div className="text-muthur-secondary opacity-40 text-xs py-1">
+      <div ref={placeholderRef} className="text-muthur-secondary opacity-40 text-xs py-1">
         [IMG: {alt}] rendering...
       </div>
     );

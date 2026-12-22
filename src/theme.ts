@@ -1,10 +1,12 @@
+import { cursorImage, nativeCursor } from './core/cursors';
+
 export type ThemeId = 'mother' | 'terminal' | 'greyops' | 'amber' | 'cryo' | 'surgical' | 'noir' | 'bios' | 'crt' | 'phosphor' | 'oxide' | 'void' | 'field' | 'hazmat' | 'medbay' | 'deepsea' | 'signal' | 'phantom' | 'neon';
 export type FontId = 'sharetech' | 'orbitron' | 'rajdhani' | 'audiowide' | 'bios';
 export type LayoutPresetId = 'command' | 'focus' | 'wide' | 'simulation' | 'cinema' | 'custom';
 export type SoundPackId = 'ship' | 'quiet' | 'retro' | 'horror' | 'combat' | 'field' | 'recorder' | 'alarm' | 'analog';
 export type BootPresetId = 'core' | 'bios' | 'crt' | 'silent';
 export type TerminalProfileId = 'ops' | 'bios' | 'cmos' | 'matrix' | 'plain' | 'daily';
-export type KeyboardPresetId = 'terminal' | 'bios' | 'gaming';
+export type KeyboardPresetId = 'terminal' | 'gaming';
 
 export interface ThemePreset {
   id: ThemeId;
@@ -61,8 +63,9 @@ export interface OfflinePackSettings {
   maps: boolean;
   docs: boolean;
   aiModel: string;
-  mapRegion: string;
-  wikiPack: string;
+  /** Download addresses; empty until the user picks an archive or map. */
+  wikiUrl: string;
+  mapUrl: string;
 }
 
 export interface Bookmark {
@@ -75,13 +78,6 @@ export interface MissionItem {
   id: string;
   text: string;
   done: boolean;
-}
-
-export interface PluginSlot {
-  id: string;
-  label: string;
-  enabled: boolean;
-  description: string;
 }
 
 export interface InterfaceSettings {
@@ -103,7 +99,6 @@ export interface InterfaceSettings {
   offlinePack: OfflinePackSettings;
   bookmarks: Bookmark[];
   missionLog: MissionItem[];
-  pluginSlots: PluginSlot[];
 }
 
 export interface SystemLoadout {
@@ -425,8 +420,7 @@ export const TERMINAL_PROFILES = [
 
 export const KEYBOARD_PRESETS = [
   { id: 'terminal' as KeyboardPresetId, label: 'TERMINAL', description: 'normal shell typing' },
-  { id: 'bios' as KeyboardPresetId, label: 'BIOS NAV', description: 'setup-screen style controls' },
-  { id: 'gaming' as KeyboardPresetId, label: 'WASD NAV', description: 'virtual WASD taps send arrow keys' },
+  { id: 'gaming' as KeyboardPresetId, label: 'WASD ARROWS', description: 'tapping W A S D sends arrow keys' },
 ];
 
 export const SYSTEM_LOADOUTS: SystemLoadout[] = [
@@ -457,7 +451,7 @@ export const SYSTEM_LOADOUTS: SystemLoadout[] = [
       soundPack: 'retro',
       bootPreset: 'bios',
       terminalProfile: 'cmos',
-      keyboardPreset: 'bios',
+      keyboardPreset: 'terminal',
       cinematicMode: false,
       performanceMode: false,
     },
@@ -499,8 +493,8 @@ export const SYSTEM_LOADOUTS: SystemLoadout[] = [
         maps: true,
         docs: true,
         aiModel: 'llama3.2',
-        mapRegion: 'world-low',
-        wikiPack: 'wikipedia_en_simple_all',
+        wikiUrl: '',
+        mapUrl: '',
       },
     },
   },
@@ -515,7 +509,7 @@ export const SYSTEM_LOADOUTS: SystemLoadout[] = [
       soundPack: 'alarm',
       bootPreset: 'crt',
       terminalProfile: 'ops',
-      keyboardPreset: 'bios',
+      keyboardPreset: 'terminal',
       cinematicMode: true,
       performanceMode: false,
     },
@@ -547,7 +541,7 @@ export const SYSTEM_LOADOUTS: SystemLoadout[] = [
       soundPack: 'analog',
       bootPreset: 'bios',
       terminalProfile: 'bios',
-      keyboardPreset: 'bios',
+      keyboardPreset: 'terminal',
       cinematicMode: false,
       performanceMode: false,
     },
@@ -582,12 +576,6 @@ export const DEFAULT_MISSION_LOG: MissionItem[] = [
   { id: 'profiles', text: 'Save terminal profile for shell work', done: false },
 ];
 
-export const DEFAULT_PLUGIN_SLOTS: PluginSlot[] = [
-  { id: 'weather', label: 'WEATHER CELL', enabled: false, description: 'reserved panel slot for local weather feed' },
-  { id: 'maps', label: 'MAP TABLE', enabled: true, description: 'reserved panel slot for offline map packs' },
-  { id: 'wiki', label: 'WIKI NODE', enabled: true, description: 'reserved panel slot for offline knowledge packs' },
-];
-
 export const DEFAULT_SETTINGS: InterfaceSettings = {
   themeId: 'mother',
   fontId: 'sharetech',
@@ -614,16 +602,15 @@ export const DEFAULT_SETTINGS: InterfaceSettings = {
   offlinePack: {
     enabled: false,
     ai: true,
-    wiki: true,
+    wiki: false,
     maps: false,
     docs: true,
     aiModel: 'llama3.2',
-    mapRegion: 'world-low',
-    wikiPack: 'wikipedia_en_simple_all',
+    wikiUrl: '',
+    mapUrl: '',
   },
   bookmarks: DEFAULT_BOOKMARKS,
   missionLog: DEFAULT_MISSION_LOG,
-  pluginSlots: DEFAULT_PLUGIN_SLOTS,
 };
 
 function clamp(value: number, min: number, max: number) {
@@ -702,8 +689,8 @@ function normalizeOfflinePack(value: Partial<OfflinePackSettings> | undefined): 
     maps: typeof value?.maps === 'boolean' ? value.maps : DEFAULT_SETTINGS.offlinePack.maps,
     docs: typeof value?.docs === 'boolean' ? value.docs : DEFAULT_SETTINGS.offlinePack.docs,
     aiModel: typeof value?.aiModel === 'string' && value.aiModel.trim() ? value.aiModel.trim() : DEFAULT_SETTINGS.offlinePack.aiModel,
-    mapRegion: typeof value?.mapRegion === 'string' && value.mapRegion.trim() ? value.mapRegion.trim() : DEFAULT_SETTINGS.offlinePack.mapRegion,
-    wikiPack: typeof value?.wikiPack === 'string' && value.wikiPack.trim() ? value.wikiPack.trim() : DEFAULT_SETTINGS.offlinePack.wikiPack,
+    wikiUrl: typeof value?.wikiUrl === 'string' ? value.wikiUrl.trim() : '',
+    mapUrl: typeof value?.mapUrl === 'string' ? value.mapUrl.trim() : '',
   };
 }
 
@@ -729,19 +716,6 @@ function normalizeMissionLog(value: unknown): MissionItem[] {
     }))
     .slice(0, 12);
   return valid.length ? valid : DEFAULT_MISSION_LOG;
-}
-
-function normalizePluginSlots(value: unknown): PluginSlot[] {
-  if (!Array.isArray(value)) return DEFAULT_PLUGIN_SLOTS;
-  const valid = value
-    .map((item, index) => ({
-      id: typeof item?.id === 'string' ? item.id : `plugin-${index}`,
-      label: typeof item?.label === 'string' && item.label.trim() ? item.label.trim().slice(0, 22) : `PLUGIN ${index + 1}`,
-      enabled: Boolean(item?.enabled),
-      description: typeof item?.description === 'string' ? item.description.slice(0, 96) : 'reserved panel slot',
-    }))
-    .slice(0, 8);
-  return valid.length ? valid : DEFAULT_PLUGIN_SLOTS;
 }
 
 export function loadInterfaceSettings(): InterfaceSettings {
@@ -770,7 +744,6 @@ export function loadInterfaceSettings(): InterfaceSettings {
       offlinePack: normalizeOfflinePack(parsed.offlinePack),
       bookmarks: normalizeBookmarks(parsed.bookmarks),
       missionLog: normalizeMissionLog(parsed.missionLog),
-      pluginSlots: normalizePluginSlots(parsed.pluginSlots),
     };
   } catch {
     return DEFAULT_SETTINGS;
@@ -843,7 +816,8 @@ export function getTerminalProfile(id: TerminalProfileId) {
   return TERMINAL_PROFILES.find((profile) => profile.id === id) ?? TERMINAL_PROFILES[0];
 }
 
-export function applyInterfaceSettings(settings: InterfaceSettings) {
+/** `safeRender`: there is no GPU, so effects stay off whatever the settings say. */
+export function applyInterfaceSettings(settings: InterfaceSettings, safeRender = false) {
   if (typeof document === 'undefined') return;
 
   const baseTheme = getThemePreset(settings.themeId);
@@ -891,7 +865,12 @@ export function applyInterfaceSettings(settings: InterfaceSettings) {
   root.dataset.soundPack = settings.soundPack;
   root.dataset.keyboardPreset = settings.keyboardPreset;
 
-  document.body.classList.toggle('muthur-performance', settings.performanceMode);
+  for (const shape of ['normal', 'pointer', 'text'] as const) {
+    root.style.setProperty(`--cursor-${shape}`, nativeCursor(shape, theme.accent));
+    root.style.setProperty(`--cursor-art-${shape}`, cursorImage(shape, theme.accent));
+  }
+
+  document.body.classList.toggle('muthur-performance', settings.performanceMode || safeRender);
   document.body.classList.toggle('muthur-cinematic', settings.cinematicMode);
   document.body.classList.toggle('muthur-bios-ui', theme.vibe === 'bios');
   document.body.classList.toggle('muthur-crt-ui', theme.vibe === 'crt');

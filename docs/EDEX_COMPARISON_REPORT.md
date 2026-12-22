@@ -261,7 +261,7 @@ This report compares the current state of MUTHUR OS Terminal against the origina
 
 ### MUTHUR Globe
 - **Library**: @react-three/fiber (Three.js React wrapper)
-- **Data**: Country outlines from TopoJSON + UCDP conflict API data
+- **Data**: Country outlines from TopoJSON, USGS earthquakes, ISS position
 - **Visual**: Country wireframes, grid lines, conflict markers (red dots/circles)
 - **Rotation**: Slow continuous rotation
 - **Colors**: Hardcoded green (#00ff41) for map, red for conflicts

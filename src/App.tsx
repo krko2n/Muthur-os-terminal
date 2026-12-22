@@ -10,6 +10,8 @@ import LoadingScreen from './components/LoadingScreen';
 import CommandPalette from './components/CommandPalette';
 import ShutdownScreen from './components/ShutdownScreen';
 import PanelBoundary from './components/PanelBoundary';
+import { useSafeRender } from './hooks/useSafeRender';
+import { useShortcuts } from './hooks/useShortcuts';
 import { configureAudio, playSound } from './audio';
 import { enteredDanger, statusLevel, usagePercent, StatusLevel } from './core/metrics';
 import {
@@ -26,6 +28,7 @@ function App() {
   if (!initialSettings.current) initialSettings.current = loadInterfaceSettings();
   const loadedSettings = initialSettings.current as InterfaceSettings;
 
+  const safeRender = useSafeRender();
   const [booted, setBooted] = useState(false);
   const [assembled, setAssembled] = useState(false);
   const [greeting, setGreeting] = useState('');
@@ -41,9 +44,9 @@ function App() {
   const alarmLevels = useRef<Record<string, StatusLevel>>({});
 
   useEffect(() => {
-    applyInterfaceSettings(settings);
+    applyInterfaceSettings(settings, safeRender);
     configureAudio(settings.audioEnabled, settings.audioVolume, settings.soundPack);
-  }, [settings]);
+  }, [settings, safeRender]);
 
   useEffect(() => {
     saveInterfaceSettings({
@@ -148,31 +151,12 @@ function App() {
     document.body.style.userSelect = '';
   }, []);
 
-  useEffect(() => {
-    const handleCommandKeys = (e: KeyboardEvent) => {
-      if ((e.ctrlKey && e.key.toLowerCase() === 'k') || e.key === 'F1') {
-        e.preventDefault();
-        setCommandPaletteOpen(prev => !prev);
-        playSound('switch', 0.08);
-      }
-      if (e.key === 'Escape') {
-        setCommandPaletteOpen(false);
-      }
-    };
-    window.addEventListener('keydown', handleCommandKeys);
-    return () => window.removeEventListener('keydown', handleCommandKeys);
-  }, []);
-
-  useEffect(() => {
-    const handleKeyboardLayout = (event: Event) => {
-      const keyboardLayout = (event as CustomEvent).detail;
-      if (typeof keyboardLayout === 'string') {
-        updateSettings({ keyboardLayout });
-      }
-    };
-    window.addEventListener('muthur-keyboard-layout-change', handleKeyboardLayout);
-    return () => window.removeEventListener('muthur-keyboard-layout-change', handleKeyboardLayout);
-  }, [updateSettings]);
+  useShortcuts({
+    palette: () => {
+      setCommandPaletteOpen(prev => !prev);
+      playSound('switch', 0.08);
+    },
+  });
 
   useEffect(() => {
     window.addEventListener('mousemove', handleMouseMove);
@@ -182,6 +166,8 @@ function App() {
       window.removeEventListener('mouseup', handleMouseUp);
     };
   }, [handleMouseMove, handleMouseUp]);
+
+  const closeShutdown = useCallback(() => setShutdownOpen(false), []);
 
   const startDrag = (which: 'left' | 'right' | 'bottom') => {
     dragging.current = which;
@@ -206,8 +192,9 @@ function App() {
       const timer = setTimeout(() => {
         setAssembled(true);
         playSound('panels', 0.15);
-        const user = (typeof window !== 'undefined' && (window as any).__TAURI_INTERNALS__) ? 'operator' : 'user';
-        setGreeting(`Welcome back, ${user}`);
+        invoke<{ user: string }>('get_session_info')
+          .then(({ user }) => setGreeting(`Welcome back, ${user}`))
+          .catch(() => {});
         setTimeout(() => setGreeting(''), 2500);
       }, 600);
       return () => {
@@ -232,7 +219,8 @@ function App() {
           </div>
         </div>
       )}
-      <CustomCursor />
+      {!safeRender && !settings.performanceMode && <CustomCursor />}
+      <PanelBoundary name="COMMAND">
       <CommandPalette
         open={commandPaletteOpen}
         settings={settings}
@@ -240,7 +228,8 @@ function App() {
         onSettingsChange={updateSettings}
         onOpenShutdown={() => setShutdownOpen(true)}
       />
-      <ShutdownScreen open={shutdownOpen} onCancel={() => setShutdownOpen(false)} />
+      <ShutdownScreen open={shutdownOpen} onCancel={closeShutdown} />
+      </PanelBoundary>
 
       <div className="flex flex-col h-full">
         {/* Header with drag region */}
@@ -299,6 +288,8 @@ function App() {
         <div style={{ height: `${bottomHeight}vh`, transitionDelay: '0.6s' }} className={`shrink-0 overflow-hidden panel-reveal ${assembled ? 'visible' : ''}`}>
           <PanelBoundary name="DECK">
           <BottomPanel
+            settings={settings}
+            onSettingsChange={updateSettings}
             deckSplit={deckSplit}
             onDeckSplitChange={(next) => {
               setDeckSplit(next);

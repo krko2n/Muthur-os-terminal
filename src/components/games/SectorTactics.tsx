@@ -1,20 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { playSound } from '../../audio';
+import { isTutorialSeen, Metric, TutorialOverlay, type GameTutorial } from './GameTutorial';
+import { recordScore } from './scores';
+import { useGameKeys } from './useGameKeys';
 
 interface SectorTacticsProps {
-  fullscreen?: boolean;
+  /** The game's tab is on screen, so it gets the keyboard. */
+  active: boolean;
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.1)] px-[0.6vh] py-[0.45vh] min-w-0">
-      <div className="text-[0.8vh] tracking-wider text-muthur-secondary opacity-55">{label}</div>
-      <div className="text-[1.08vh] tracking-wider text-muthur-primary truncate">{value}</div>
-    </div>
-  );
-}
-
-const TUTORIAL = {
+const TUTORIAL: GameTutorial = {
   name: 'SECTOR TACTICS',
   objective: 'Move your crew units to capture the enemy CORE (X) before drones eliminate your COMMAND (C).',
   controls: [
@@ -25,97 +20,6 @@ const TUTORIAL = {
     { key: 'L = LANCE', action: 'Moves up to 2 steps orthogonally' },
   ],
 };
-
-const sessionTutorialShown = new Set<string>();
-
-function TutorialOverlay({ onDismiss }: { onDismiss: () => void }) {
-  const overlayRef = useRef<HTMLDivElement>(null);
-
-  const dismiss = useCallback(() => {
-    sessionTutorialShown.add('tactics');
-    onDismiss();
-    playSound('switch', 0.06);
-  }, [onDismiss]);
-
-  useEffect(() => {
-    const handleKey = (event: KeyboardEvent) => {
-      event.preventDefault();
-      dismiss();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [dismiss]);
-
-  useEffect(() => {
-    overlayRef.current?.focus();
-  }, []);
-
-  return (
-    <div
-      ref={overlayRef}
-      tabIndex={-1}
-      onClick={dismiss}
-      className="absolute inset-0 z-50 flex items-center justify-center"
-      style={{
-        background: 'rgba(2, 4, 8, 0.92)',
-        backdropFilter: 'blur(2px)',
-      }}
-    >
-      <div
-        className="border p-[2vh] max-w-[42vh] w-full"
-        style={{
-          borderColor: 'var(--color-accent)',
-          background: 'rgba(5, 8, 13, 0.96)',
-          boxShadow: '0 0 18px rgba(var(--color-r, 0), var(--color-g, 255), var(--color-b, 65), 0.15), inset 0 0 30px rgba(0,0,0,0.5)',
-        }}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div
-          className="text-[1.4vh] tracking-[0.3em] font-display mb-[0.8vh] pb-[0.6vh] border-b"
-          style={{ color: 'var(--color-accent)', borderColor: 'rgba(var(--color-r, 0), var(--color-g, 255), var(--color-b, 65), 0.25)' }}
-        >
-          HOW TO PLAY
-        </div>
-        <div className="text-[1.3vh] tracking-widest font-display mb-[1vh]" style={{ color: 'var(--color-accent)' }}>
-          {TUTORIAL.name}
-        </div>
-        <div className="text-[1vh] leading-relaxed mb-[1.2vh] opacity-80" style={{ color: 'var(--color-text, #b8c4b0)' }}>
-          {TUTORIAL.objective}
-        </div>
-        <div className="text-[0.9vh] tracking-widest mb-[0.8vh] opacity-60" style={{ color: 'var(--color-accent)' }}>
-          CONTROLS
-        </div>
-        <div className="space-y-[0.5vh] mb-[1.5vh]">
-          {TUTORIAL.controls.map((control) => (
-            <div key={control.key} className="grid grid-cols-[11vh_1fr] gap-[1vh] items-start">
-              <span
-                className="text-[0.9vh] tracking-wider px-[0.5vh] py-[0.2vh] border text-center"
-                style={{
-                  borderColor: 'rgba(var(--color-r, 0), var(--color-g, 255), var(--color-b, 65), 0.3)',
-                  color: 'var(--color-accent)',
-                }}
-              >
-                {control.key}
-              </span>
-              <span className="text-[0.88vh] opacity-70" style={{ color: 'var(--color-text, #b8c4b0)' }}>
-                {control.action}
-              </span>
-            </div>
-          ))}
-        </div>
-        <div
-          className="text-[0.95vh] tracking-widest text-center py-[0.8vh] border animate-pulse"
-          style={{
-            borderColor: 'rgba(var(--color-r, 0), var(--color-g, 255), var(--color-b, 65), 0.25)',
-            color: 'var(--color-accent)',
-          }}
-        >
-          PRESS ANY KEY OR CLICK TO START
-        </div>
-      </div>
-    </div>
-  );
-}
 
 type TacticalSide = 'crew' | 'system';
 type TacticalUnitRole = 'command' | 'scout' | 'lance' | 'core' | 'drone';
@@ -236,8 +140,8 @@ function advanceSystemTurn(units: TacticalUnit[]) {
   return { units, over: false, status: 'SYSTEM WAIT' };
 }
 
-export default function SectorTactics({ fullscreen }: SectorTacticsProps) {
-  const [showTutorial, setShowTutorial] = useState(() => !sessionTutorialShown.has('tactics'));
+export default function SectorTactics({ active }: SectorTacticsProps) {
+  const [showTutorial, setShowTutorial] = useState(() => !isTutorialSeen(TUTORIAL));
   const [units, setUnits] = useState<TacticalUnit[]>(() => createTacticsUnits());
   const [selectedId, setSelectedId] = useState('cmd');
   const [status, setStatus] = useState('CAPTURE X CORE');
@@ -288,6 +192,9 @@ export default function SectorTactics({ fullscreen }: SectorTacticsProps) {
       setUnits(afterCrewMove);
       setStatus('CORE CAPTURED');
       setOver(true);
+      const survivors = afterCrewMove.filter((unit) => unit.side === 'crew').length;
+      const score = Math.max(100, 700 - nextMoves * 25 + survivors * 35);
+      recordScore('tactics', { score, moves: nextMoves, newGame: true });
       playSound('game', 0.14);
       return;
     }
@@ -296,19 +203,22 @@ export default function SectorTactics({ fullscreen }: SectorTacticsProps) {
     setUnits(systemTurn.units);
     setStatus(systemTurn.over ? 'COMMAND LOST' : systemTurn.status);
     setOver(systemTurn.over);
+    if (systemTurn.over) recordScore('tactics', { score: 0, newGame: true });
     playSound(systemTurn.over ? 'error' : 'scan', 0.08);
   };
 
+  useGameKeys(active && !showTutorial, { r: reset });
+
   return (
-    <div className={`relative flex flex-col items-center justify-center ${fullscreen ? 'w-full h-full p-[3vh]' : 'w-full h-full'}`}>
-      {showTutorial && <TutorialOverlay onDismiss={() => setShowTutorial(false)} />}
+    <div className={`relative flex flex-col items-center justify-center w-full h-full p-[3vh]`}>
+      {showTutorial && <TutorialOverlay tutorial={TUTORIAL} onDismiss={() => setShowTutorial(false)} />}
 
       <div className="text-[1.6vh] tracking-[0.3em] font-display mb-[2vh] text-muthur-primary opacity-80">
         SECTOR TACTICS
       </div>
 
-      <div className={`grid ${fullscreen ? 'grid-cols-[1fr_0.5fr] gap-[3vh] max-w-[80vh] w-full' : 'grid-cols-[1fr_0.72fr] gap-[0.7vh] w-full'} flex-1 min-h-0`}>
-        <div className={`grid grid-cols-6 gap-[0.5vh] min-h-0 content-start ${fullscreen ? 'max-h-[55vh]' : ''}`}>
+      <div className={`grid grid-cols-[1fr_0.5fr] gap-[3vh] max-w-[80vh] w-full flex-1 min-h-0`}>
+        <div className={`grid grid-cols-6 grid-rows-6 gap-[0.5vh] min-h-0 max-h-[55vh]`}>
           {Array.from({ length: TACTICS_SIZE * TACTICS_SIZE }, (_, index) => {
             const row = Math.floor(index / TACTICS_SIZE);
             const col = index % TACTICS_SIZE;
@@ -319,7 +229,7 @@ export default function SectorTactics({ fullscreen }: SectorTacticsProps) {
               <button
                 key={`${row}-${col}`}
                 onClick={() => handleCell(row, col)}
-                className={`${fullscreen ? 'h-[8vh]' : 'h-[4.25vh]'} border text-[1.3vh] font-display tracking-wider transition-all ${
+                className={`min-h-0 border text-[max(10.5px,1.3vh)] font-display tracking-wider transition-all ${
                   selectedCell
                     ? 'border-muthur-primary bg-muthur-primary text-muthur-bg'
                     : unit?.side === 'system'
@@ -343,15 +253,15 @@ export default function SectorTactics({ fullscreen }: SectorTacticsProps) {
             <Metric label="CREW" value={String(crewCount)} />
             <Metric label="SYSTEM" value={String(systemCount)} />
           </div>
-          <div className="text-[0.9vh] text-muthur-secondary opacity-55 leading-relaxed my-[1vh]">
-            [CLICK] unit to select, [CLICK] highlighted cell to move. Capture X before drones pin C.
+          <div className="text-[max(10.5px,0.9vh)] text-muthur-secondary opacity-55 leading-relaxed my-[1vh]">
+            Click a unit, then a marked cell. Capture X before drones pin C.
           </div>
-          <button onClick={reset} className="h-[4vh] border border-muthur-primary text-muthur-primary tracking-widest text-[1.1vh]">
-            RESET [CLICK]
+          <button onClick={reset} className="h-[4vh] border border-muthur-primary text-muthur-primary tracking-widest text-[max(10.5px,1.1vh)]">
+            RESET [R]
           </button>
           <button
             onClick={() => setShowTutorial(true)}
-            className="mt-[0.8vh] h-[3vh] border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.25)] text-muthur-secondary tracking-widest text-[0.9vh] hover:border-muthur-primary transition-colors"
+            className="mt-[0.8vh] h-[3vh] border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.25)] text-muthur-secondary tracking-widest text-[max(10.5px,0.9vh)] hover:border-muthur-primary transition-colors"
           >
             HELP
           </button>

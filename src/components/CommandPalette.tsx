@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
-import { InterfaceSettings, THEME_PRESETS } from '../theme';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { InterfaceSettings, SYSTEM_LOADOUTS, THEME_PRESETS } from '../theme';
 import { playSound } from '../audio';
+import { GAME_REGISTRY } from './games';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -10,85 +11,133 @@ interface CommandPaletteProps {
   onOpenShutdown: () => void;
 }
 
-export default function CommandPalette({ open, settings, onClose, onSettingsChange, onOpenShutdown }: CommandPaletteProps) {
-  const [query, setQuery] = useState('');
+interface Command {
+  id: string;
+  title: string;
+  body: string;
+  run: () => void;
+}
 
-  const commands = useMemo(() => [
-    ...THEME_PRESETS.map(theme => ({
-      id: `theme-${theme.id}`,
-      title: `Theme: ${theme.label}`,
-      body: 'switch interface color theme',
-      run: () => onSettingsChange({ themeId: theme.id, customTheme: { ...settings.customTheme, enabled: false } }),
-    })),
+const send = (name: string, detail?: unknown) => window.dispatchEvent(new CustomEvent(name, { detail }));
+
+export default function CommandPalette({ open, ...props }: CommandPaletteProps) {
+  // Mounted only while open, so every opening starts with an empty search.
+  return open ? <PaletteWindow {...props} /> : null;
+}
+
+function PaletteWindow({ settings, onClose, onSettingsChange, onOpenShutdown }: Omit<CommandPaletteProps, 'open'>) {
+  const [query, setQuery] = useState('');
+  const [selected, setSelected] = useState(0);
+  const listRef = useRef<HTMLDivElement>(null);
+  const [previousFocus] = useState(() => document.activeElement as HTMLElement | null);
+
+  // Hand the keyboard back to where it was, unless the command moved it.
+  useEffect(() => () => {
+    if (document.activeElement === document.body) previousFocus?.focus();
+  }, [previousFocus]);
+
+  const commands = useMemo<Command[]>(() => [
+    { id: 'shell', title: 'New shell tab', body: 'Ctrl+Shift+T', run: () => send('open-tab', 'shell') },
+    { id: 'web', title: 'New web tab', body: 'text browser', run: () => send('open-tab', 'browser') },
+    { id: 'settings', title: 'Open settings', body: 'style, layout, offline pack, games', run: () => send('open-tab', 'settings') },
+    { id: 'setup', title: 'Open first-run setup', body: 'theme, typeface, layout and sound in one page', run: () => onSettingsChange({ firstRunComplete: false }) },
     {
       id: 'cinematic',
-      title: settings.cinematicMode ? 'Disable Cinematic Mode' : 'Enable Cinematic Mode',
-      body: 'focus the command core',
+      title: `Turn cinematic mode ${settings.cinematicMode ? 'off' : 'on'}`,
+      body: 'stronger contrast, quieter cursor',
       run: () => onSettingsChange({ cinematicMode: !settings.cinematicMode }),
     },
     {
       id: 'performance',
-      title: settings.performanceMode ? 'Disable Performance Mode' : 'Enable Performance Mode',
-      body: 'reduce glow and motion',
+      title: `Turn performance mode ${settings.performanceMode ? 'off' : 'on'}`,
+      body: 'no glow and no motion, for slow machines',
       run: () => onSettingsChange({ performanceMode: !settings.performanceMode }),
     },
     {
-      id: 'offline',
-      title: 'Enable Offline Pack Plan',
-      body: 'mark AI/wiki/docs pack for voluntary install',
-      run: () => onSettingsChange({ offlinePack: { ...settings.offlinePack, enabled: true, ai: true, wiki: true, docs: true } }),
+      id: 'sound',
+      title: `Turn sound ${settings.audioEnabled ? 'off' : 'on'}`,
+      body: 'interface sounds',
+      run: () => onSettingsChange({ audioEnabled: !settings.audioEnabled }),
     },
-    {
-      id: 'setup',
-      title: 'Open First-Run Setup',
-      body: 'run the setup utility again',
-      run: () => onSettingsChange({ firstRunComplete: false }),
-    },
-    {
-      id: 'shutdown',
-      title: 'Open Shutdown Screen',
-      body: 'show safe power-down sequence',
-      run: onOpenShutdown,
-    },
+    ...GAME_REGISTRY.map((game) => ({
+      id: `game-${game.id}`,
+      title: `Play ${game.name}`,
+      body: game.description,
+      run: () => send('open-game', game.id),
+    })),
+    ...SYSTEM_LOADOUTS.map((loadout) => ({
+      id: `loadout-${loadout.id}`,
+      title: `Loadout: ${loadout.label}`,
+      body: loadout.description,
+      run: () => onSettingsChange({ ...loadout.settings, customTheme: { ...settings.customTheme, enabled: false } }),
+    })),
+    ...THEME_PRESETS.map((theme) => ({
+      id: `theme-${theme.id}`,
+      title: `Theme: ${theme.label}`,
+      body: 'colour scheme',
+      run: () => onSettingsChange({ themeId: theme.id, customTheme: { ...settings.customTheme, enabled: false } }),
+    })),
+    { id: 'shutdown', title: 'Shut down', body: 'power-down screen', run: onOpenShutdown },
   ], [settings, onSettingsChange, onOpenShutdown]);
 
-  const filtered = commands.filter(command => `${command.title} ${command.body}`.toLowerCase().includes(query.toLowerCase())).slice(0, 8);
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = commands.filter(({ title, body }) => {
+    const text = `${title} ${body}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+  const current = Math.min(selected, matches.length - 1);
 
-  if (!open) return null;
+  useEffect(() => {
+    listRef.current?.children[current]?.scrollIntoView({ block: 'nearest' });
+  }, [current]);
 
-  const run = (command: typeof commands[number]) => {
-    command.run();
+  const run = (command: Command) => {
     playSound('granted', 0.1);
     onClose();
+    command.run();
+  };
+
+  const onKeyDown = (event: React.KeyboardEvent) => {
+    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+    if (event.key === 'Escape') onClose();
+    else if (event.key === 'Enter' && matches[current]) run(matches[current]);
+    else if (step && matches.length) setSelected((current + step + matches.length) % matches.length);
+    else return;
+    event.preventDefault();
   };
 
   return (
-    <div className="fixed inset-0 z-[9600] bg-[rgba(0,0,0,0.55)] flex items-start justify-center pt-[12vh]">
-      <div className="w-[min(720px,88vw)] border border-muthur-primary bg-[var(--color-panel)] shadow-[0_0_28px_rgba(var(--color-r),var(--color-g),var(--color-b),0.2)]">
-        <div className="border-b border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.18)] px-[1vh] py-[0.8vh] flex items-center gap-[1vh]">
-          <span className="text-muthur-primary text-[1.2vh] tracking-widest">COMMAND</span>
+    <div className="fixed inset-0 z-[9600] bg-[rgba(0,0,0,0.55)] flex items-start justify-center pt-[12vh]" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <div role="dialog" aria-label="Command palette" className="w-[min(720px,88vw)] border border-muthur-primary bg-[var(--color-panel)] shadow-[0_0_28px_rgba(var(--color-r),var(--color-g),var(--color-b),0.2)]">
+        <div className="border-b border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.18)] px-3 py-2.5 flex items-center gap-3">
+          <span className="text-muthur-primary text-xs tracking-widest">COMMAND</span>
           <input
             autoFocus
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') onClose();
-              if (event.key === 'Enter' && filtered[0]) run(filtered[0]);
-            }}
-            className="flex-1 bg-transparent outline-none text-muthur-secondary text-[1.4vh]"
-            placeholder="type theme, offline, shutdown..."
+            onChange={(event) => { setQuery(event.target.value); setSelected(0); }}
+            onKeyDown={onKeyDown}
+            className="flex-1 bg-transparent outline-none text-muthur-secondary text-sm"
+            placeholder="theme, game, offline, shut down..."
           />
-          <button onClick={onClose} className="text-muthur-secondary opacity-55 text-[1vh]">ESC</button>
+          <span className="text-muthur-secondary opacity-55 text-[11px] tabular-nums">{matches.length ? `${current + 1}/${matches.length}` : 'NO MATCH'}</span>
         </div>
-        <div className="p-[0.8vh] space-y-[0.45vh]">
-          {filtered.map(command => (
+        <div ref={listRef} role="listbox" className="p-2 max-h-[56vh] overflow-y-auto scrollbar-thin">
+          {matches.map((command, index) => (
             <button
+              type="button"
+              role="option"
+              aria-selected={index === current}
               key={command.id}
+              onMouseMove={() => setSelected(index)}
               onClick={() => run(command)}
-              className="w-full text-left border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.1)] hover:border-muthur-primary px-[0.8vh] py-[0.65vh]"
+              className={`w-full text-left flex items-baseline justify-between gap-4 border-l-2 px-3 py-1.5 ${
+                index === current
+                  ? 'border-muthur-primary bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.12)]'
+                  : 'border-transparent'
+              }`}
             >
-              <div className="text-[1.05vh] text-muthur-primary tracking-wider">{command.title}</div>
-              <div className="text-[0.82vh] text-muthur-secondary opacity-45">{command.body}</div>
+              <span className="text-[13px] text-muthur-primary tracking-wide shrink-0">{command.title}</span>
+              <span className="text-[11px] text-muthur-secondary opacity-60 truncate">{command.body}</span>
             </button>
           ))}
         </div>

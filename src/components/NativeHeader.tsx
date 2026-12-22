@@ -28,23 +28,12 @@ export default function NativeHeader({ systemStats }: NativeHeaderProps) {
         h-9 shrink-0 flex items-center px-4 gap-4
         bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.025)]
         border-b border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.15)]
-        font-mono text-[11px] text-muthur-secondary
+        font-mono text-[12px] text-muthur-secondary
       "
     >
       <div className="flex items-center gap-2 shrink-0">
-        <MuthurLogo
-          size={20}
-          color="var(--color-accent)"
-          shadowColor="rgba(0,255,65,0.08)"
-        />
-        <div className="flex flex-col -space-y-0.5 leading-none">
-          <span className="text-[11px] font-bold tracking-widest text-muthur-primary font-display">
-            MUTHUR
-          </span>
-          <span className="text-[8px] tracking-wider text-muthur-secondary opacity-45">
-            NATIVE CORE
-          </span>
-        </div>
+        <MuthurLogo size={20} color="var(--color-accent)" shadowColor="rgba(var(--color-r),var(--color-g),var(--color-b),0.08)" />
+        <span className="text-[13px] font-bold tracking-[0.3em] text-muthur-primary font-display">MUTHUR</span>
       </div>
 
       <div className="w-px h-5 bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.12)]" />
@@ -59,11 +48,11 @@ export default function NativeHeader({ systemStats }: NativeHeaderProps) {
       <div className="flex items-center gap-4 shrink-0">
         <div className="flex items-center gap-1.5">
           <div className={`w-1.5 h-1.5 rounded-full ${linked ? 'bg-muthur-primary shadow-[0_0_8px_var(--color-accent)]' : 'bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.25)]'}`} />
-          <span className={`text-[9px] tracking-widest ${linked ? 'text-muthur-primary' : 'text-muthur-secondary opacity-50'}`}>
+          <span className={`text-[11px] tracking-widest ${linked ? 'text-muthur-primary' : 'text-muthur-secondary opacity-50'}`}>
             {linked ? 'LIVE' : 'NO LINK'}
           </span>
         </div>
-        <span className="tabular-nums text-[10px] text-muthur-secondary opacity-65">
+        <span className="tabular-nums text-[12px] text-muthur-secondary">
           {time.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })}
         </span>
       </div>
@@ -74,8 +63,8 @@ export default function NativeHeader({ systemStats }: NativeHeaderProps) {
 function HeaderMetric({ label, value, level }: { label: string; value: string; level?: StatusLevel }) {
   return (
     <div className="flex items-center gap-1.5 shrink-0">
-      <span className="text-[10px] tracking-wider opacity-50">{label}</span>
-      <span className={`tabular-nums text-[11px] ${level ? `status-${level}` : 'text-muthur-secondary'}`}>
+      <span className="text-[11px] tracking-wider opacity-60">{label}</span>
+      <span className={`tabular-nums text-[12px] ${level ? `status-${level}` : 'text-muthur-secondary'}`}>
         {value}
       </span>
     </div>

@@ -3,7 +3,8 @@
 # kys - MUTHUR OS System Shutdown Command
 #
 # Initiates a clean system shutdown with a 10-second cancelable countdown.
-# Uses loginctl (systemd-logind) for unprivileged shutdown on modern Linux.
+# Uses systemctl (or elogind), which lets the user at the console shut down
+# without a password.
 #
 # Usage: kys
 # Cancel: Ctrl+C during countdown
@@ -59,11 +60,12 @@ echo ""
 echo -e "${RED}  EXECUTING SHUTDOWN...${RESET}"
 echo ""
 
-# Tiered shutdown execution
-if command -v loginctl &> /dev/null; then
-    exec loginctl poweroff
-elif command -v systemctl &> /dev/null; then
+# systemd first. Only elogind's loginctl (Artix, Void) can power off; the
+# systemd one rejects the verb, so it must not be preferred.
+if command -v systemctl &> /dev/null; then
     exec systemctl poweroff
+elif command -v loginctl &> /dev/null; then
+    exec loginctl poweroff
 else
     echo -e "${YELLOW}  Requires elevated privileges...${RESET}"
     exec sudo shutdown -h now

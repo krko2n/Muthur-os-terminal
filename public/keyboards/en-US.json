@@ -1,0 +1,79 @@
+{
+  "rows": [
+    [
+      {"code": "Escape", "lower": "esc", "shift": "esc", "w": 1.3},
+      {"code": "Backquote", "lower": "`", "shift": "~", "w": 1},
+      {"code": "Digit1", "lower": "1", "shift": "!", "w": 1},
+      {"code": "Digit2", "lower": "2", "shift": "@", "w": 1},
+      {"code": "Digit3", "lower": "3", "shift": "#", "w": 1},
+      {"code": "Digit4", "lower": "4", "shift": "$", "w": 1},
+      {"code": "Digit5", "lower": "5", "shift": "%", "w": 1},
+      {"code": "Digit6", "lower": "6", "shift": "^", "w": 1},
+      {"code": "Digit7", "lower": "7", "shift": "&", "w": 1},
+      {"code": "Digit8", "lower": "8", "shift": "*", "w": 1},
+      {"code": "Digit9", "lower": "9", "shift": "(", "w": 1},
+      {"code": "Digit0", "lower": "0", "shift": ")", "w": 1},
+      {"code": "Minus", "lower": "-", "shift": "_", "w": 1},
+      {"code": "Equal", "lower": "=", "shift": "+", "w": 1},
+      {"code": "Backspace", "lower": "bksp", "shift": "bksp", "w": 2}
+    ],
+    [
+      {"code": "Tab", "lower": "tab", "shift": "tab", "w": 1.5},
+      {"code": "KeyQ", "lower": "q", "shift": "Q", "w": 1},
+      {"code": "KeyW", "lower": "w", "shift": "W", "w": 1},
+      {"code": "KeyE", "lower": "e", "shift": "E", "w": 1},
+      {"code": "KeyR", "lower": "r", "shift": "R", "w": 1},
+      {"code": "KeyT", "lower": "t", "shift": "T", "w": 1},
+      {"code": "KeyY", "lower": "y", "shift": "Y", "w": 1},
+      {"code": "KeyU", "lower": "u", "shift": "U", "w": 1},
+      {"code": "KeyI", "lower": "i", "shift": "I", "w": 1},
+      {"code": "KeyO", "lower": "o", "shift": "O", "w": 1},
+      {"code": "KeyP", "lower": "p", "shift": "P", "w": 1},
+      {"code": "BracketLeft", "lower": "[", "shift": "{", "w": 1},
+      {"code": "BracketRight", "lower": "]", "shift": "}", "w": 1},
+      {"code": "Enter", "lower": "ret", "shift": "ret", "w": 1.5}
+    ],
+    [
+      {"code": "CapsLock", "lower": "caps", "shift": "caps", "w": 1.8},
+      {"code": "KeyA", "lower": "a", "shift": "A", "w": 1},
+      {"code": "KeyS", "lower": "s", "shift": "S", "w": 1},
+      {"code": "KeyD", "lower": "d", "shift": "D", "w": 1},
+      {"code": "KeyF", "lower": "f", "shift": "F", "w": 1},
+      {"code": "KeyG", "lower": "g", "shift": "G", "w": 1},
+      {"code": "KeyH", "lower": "h", "shift": "H", "w": 1},
+      {"code": "KeyJ", "lower": "j", "shift": "J", "w": 1},
+      {"code": "KeyK", "lower": "k", "shift": "K", "w": 1},
+      {"code": "KeyL", "lower": "l", "shift": "L", "w": 1},
+      {"code": "Semicolon", "lower": ";", "shift": ":", "w": 1},
+      {"code": "Quote", "lower": "'", "shift": "\"", "w": 1},
+      {"code": "Backslash", "lower": "\\", "shift": "|", "w": 1},
+      {"code": "Enter2", "lower": "", "shift": "", "w": 1}
+    ],
+    [
+      {"code": "ShiftLeft", "lower": "shift", "shift": "shift", "w": 3.4},
+      {"code": "KeyZ", "lower": "z", "shift": "Z", "w": 1},
+      {"code": "KeyX", "lower": "x", "shift": "X", "w": 1},
+      {"code": "KeyC", "lower": "c", "shift": "C", "w": 1},
+      {"code": "KeyV", "lower": "v", "shift": "V", "w": 1},
+      {"code": "KeyB", "lower": "b", "shift": "B", "w": 1},
+      {"code": "KeyN", "lower": "n", "shift": "N", "w": 1},
+      {"code": "KeyM", "lower": "m", "shift": "M", "w": 1},
+      {"code": "Comma", "lower": ",", "shift": "<", "w": 1},
+      {"code": "Period", "lower": ".", "shift": ">", "w": 1},
+      {"code": "Slash", "lower": "/", "shift": "?", "w": 1},
+      {"code": "ShiftRight", "lower": "shift", "shift": "shift", "w": 2.4},
+      {"code": "ArrowUp", "lower": "up", "shift": "up", "w": 1}
+    ],
+    [
+      {"code": "ControlLeft", "lower": "ctrl", "shift": "ctrl", "w": 1.5},
+      {"code": "MetaLeft", "lower": "super", "shift": "super", "w": 1.2},
+      {"code": "AltLeft", "lower": "alt", "shift": "alt", "w": 1.2},
+      {"code": "Space", "lower": "", "shift": "", "w": 5.8},
+      {"code": "AltRight", "lower": "alt", "shift": "alt", "w": 1.2},
+      {"code": "ControlRight", "lower": "ctrl", "shift": "ctrl", "w": 1.5},
+      {"code": "ArrowLeft", "lower": "left", "shift": "left", "w": 1},
+      {"code": "ArrowDown", "lower": "down", "shift": "down", "w": 1},
+      {"code": "ArrowRight", "lower": "right", "shift": "right", "w": 1}
+    ]
+  ]
+}

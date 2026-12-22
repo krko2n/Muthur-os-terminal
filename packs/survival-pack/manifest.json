@@ -1,11 +1,11 @@
 {
   "id": "survival-pack",
   "name": "Survival Pack",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "data",
-  "description": "Offline placeholder pack for local survival reference content.",
+  "description": "Offline field notes: water, food, first aid, shelter, power, radio, navigation and hazards.",
   "author": "MUTHUR Development",
   "license": "CC-BY-4.0",
-  "entrypoint": "wiki/survival-field-manual.placeholder.jsonl",
+  "entrypoint": "wiki/survival-field-manual.jsonl",
   "dependencies": []
 }
