@@ -59,7 +59,7 @@ const cases = [
   [['package', 'validate', 'src'], 1, 'stderr', 'Missing manifest.json'],
   [['permissions', 'check', 'rm -rf /tmp/x'], 2, 'stdout', 'Needs confirmation'],
   [['permissions', 'check', 'ls -la'], 0, 'stdout', 'No risks found'],
-  [['wiki', 'search', 'water'], 0, 'stdout', 'Water safety overview'],
+  [['wiki', 'search', 'water'], 0, 'stdout', 'Water: make it safe by boiling'],
   [['wiki', 'no-such-thing-at-all'], 1, 'stdout', 'No results'],
   [['info'], 0, 'stdout', 'Mode: terminal-only'],
 ];
