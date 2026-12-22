@@ -1,7 +1,9 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { FileSystemIcon } from './SystemIcons';
 import { playSound } from '../audio';
+import { formatBytes, statusLevel } from '../core/metrics';
+import { useShortcuts } from '../hooks/useShortcuts';
 import { GameId, GAME_REGISTRY, VIRTUAL_GAMES_PATH } from './games';
 
 interface FileEntry {
@@ -52,7 +54,7 @@ function FileIcon({ type }: { type: string }) {
     case 'lock':
       return <svg {...props}><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>;
     case 'up':
-      return <svg {...props}><path d="M15 18l-6-6 6-6"/><text x="16" y="14" fontSize="6" fill="currentColor" stroke="none">..</text></svg>;
+      return <svg {...props}><path d="M12 19V6M6 12l6-6 6 6"/></svg>;
     default:
       return <svg {...props}><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14,2 14,8 20,8"/></svg>;
   }
@@ -76,133 +78,114 @@ function getIconType(entry: FileEntry): string {
 
 interface DiskUsage {
   mount_point: string;
-  total: number;
-  available: number;
   used_percent: number;
 }
 
+const SHOW_HIDDEN_KEY = 'muthur-files-show-hidden';
+
+function gamesFolder(): FileEntry {
+  return { name: 'games', path: VIRTUAL_GAMES_PATH, is_dir: true, size: 0, modified: 0 };
+}
+
+function gameFiles(): FileEntry[] {
+  return GAME_REGISTRY.map((game) => ({
+    name: game.filename,
+    path: `${VIRTUAL_GAMES_PATH}/${game.filename}`,
+    is_dir: false,
+    size: 0,
+    modified: 0,
+  }));
+}
+
+function sortEntries(entries: FileEntry[]) {
+  return [...entries].sort((a, b) => Number(b.is_dir) - Number(a.is_dir)
+    || a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' }));
+}
+
 export default function FileExplorer() {
-  const [currentPath, setCurrentPath] = useState('');
+  const [home, setHome] = useState('');
+  const [path, setPath] = useState('');
   const [entries, setEntries] = useState<FileEntry[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [problem, setProblem] = useState('');
   const [listView, setListView] = useState(false);
-  const [diskUsage, setDiskUsage] = useState<DiskUsage | null>(null);
+  const [showHidden, setShowHidden] = useState(() => localStorage.getItem(SHOW_HIDDEN_KEY) === '1');
+  const [disk, setDisk] = useState<DiskUsage | null>(null);
+  // Only the newest request may fill the panel: folders load at different speeds.
+  const request = useRef(0);
 
-  useEffect(() => {
-    initPath();
-  }, []);
-
-  // Ctrl+Shift+L toggles list/grid view
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'l') {
-        e.preventDefault();
-        setListView(prev => !prev);
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, []);
-
-  // Listen for CWD changes from shell (OSC 7)
-  useEffect(() => {
-    const handleCwdChange = (e: Event) => {
-      const path = (e as CustomEvent).detail;
-      if (path && path !== currentPath) {
-        loadDirectory(path);
-      }
-    };
-    window.addEventListener('cwd-change', handleCwdChange);
-    return () => window.removeEventListener('cwd-change', handleCwdChange);
-  }, [currentPath]);
-
-  const initPath = async () => {
-    try {
-      const dir = await invoke('get_current_dir') as string;
-      loadDirectory(dir);
-    } catch {
-      loadDirectory('/home');
-    }
-  };
-
-  const getVirtualGamesEntries = (): FileEntry[] => {
-    return GAME_REGISTRY.map(game => ({
-      name: game.filename,
-      path: `${VIRTUAL_GAMES_PATH}/${game.filename}`,
-      is_dir: false,
-      size: 0,
-      modified: Date.now() / 1000,
-    }));
-  };
-
-  const loadDirectory = async (path: string) => {
-    setLoading(true);
-
-    // Handle virtual games directory
-    if (path === VIRTUAL_GAMES_PATH) {
-      setEntries(getVirtualGamesEntries());
-      setCurrentPath(path);
-      setDiskUsage(null);
-      setLoading(false);
+  const load = useCallback(async (target: string) => {
+    const id = ++request.current;
+    setPath(target);
+    if (target === VIRTUAL_GAMES_PATH) {
+      setEntries(gameFiles());
+      setProblem('');
+      setDisk(null);
       return;
     }
-
     try {
-      const result = await invoke('list_directory', { path }) as FileEntry[];
-
-      // Inject virtual games folder into home directory or /usr/share/muthur
-      let enriched = [...result];
-      const normalizedPath = path.replace(/\\/g, '/');
-      const isHome = normalizedPath === '/home' || normalizedPath.match(/^\/home\/[^/]+$/) || normalizedPath.match(/^[A-Z]:\/Users\/[^/]+$/i);
-      const isMuthurShare = normalizedPath === '/usr/share/muthur';
-
-      if (isHome || isMuthurShare) {
-        const hasGamesAlready = enriched.some(e => e.name === 'games' && e.is_dir);
-        if (!hasGamesAlready) {
-          enriched.push({
-            name: 'games',
-            path: VIRTUAL_GAMES_PATH,
-            is_dir: true,
-            size: 0,
-            modified: Date.now() / 1000,
-          });
-        }
-      }
-
-      setEntries(enriched.sort((a, b) => {
-        if (a.is_dir && !b.is_dir) return -1;
-        if (!a.is_dir && b.is_dir) return 1;
-        return a.name.localeCompare(b.name);
-      }));
-      setCurrentPath(path);
-      try {
-        const stats = await invoke('get_system_stats') as any;
-        if (stats?.disk?.length > 0) {
-          const match = stats.disk
-            .filter((d: any) => path.startsWith(d.mount_point))
-            .sort((a: any, b: any) => b.mount_point.length - a.mount_point.length)[0];
-          if (match) setDiskUsage(match);
-        }
-      } catch {}
+      const listed = await invoke<FileEntry[]>('list_directory', { path: target, showHidden });
+      if (request.current !== id) return;
+      const withGames = target === home && !listed.some((entry) => entry.name === 'games');
+      setEntries(sortEntries(withGames ? [...listed, gamesFolder()] : listed));
+      setProblem('');
     } catch (error) {
-      console.error('Failed to load directory:', error);
+      if (request.current !== id) return;
+      setEntries([]);
+      setProblem(String(error));
     }
-    setLoading(false);
+    const stats = await invoke<{ disk?: DiskUsage[] }>('get_system_stats').catch(() => null);
+    if (request.current !== id) return;
+    const inside = (mount: string) => target === mount || target.startsWith(mount.endsWith('/') ? mount : `${mount}/`);
+    setDisk((stats?.disk ?? [])
+      .filter((volume) => inside(volume.mount_point))
+      .sort((a, b) => b.mount_point.length - a.mount_point.length)[0] ?? null);
+  }, [home, showHidden]);
+
+  useEffect(() => {
+    invoke<{ home: string }>('get_session_info')
+      .then((info) => {
+        setHome(info.home);
+        setPath((current) => current || info.home);
+      })
+      .catch((error) => setProblem(String(error)));
+  }, []);
+
+  // Runs once the home folder is known and again when hidden files are toggled.
+  const pathRef = useRef(path);
+  pathRef.current = path;
+  useEffect(() => {
+    if (home) void load(pathRef.current || home);
+  }, [home, load]);
+
+  // Follow the active shell.
+  useEffect(() => {
+    const follow = (event: Event) => {
+      const cwd = (event as CustomEvent).detail;
+      if (typeof cwd === 'string' && cwd && cwd !== pathRef.current) void load(cwd);
+    };
+    window.addEventListener('cwd-change', follow);
+    return () => window.removeEventListener('cwd-change', follow);
+  }, [load]);
+
+  useShortcuts({ 'file-view': () => setListView((prev) => !prev) });
+
+  const toggleHidden = () => {
+    localStorage.setItem(SHOW_HIDDEN_KEY, showHidden ? '0' : '1');
+    setShowHidden(!showHidden);
+    playSound('switch', 0.08);
   };
 
-  const handleEntryClick = async (entry: FileEntry) => {
+  const openFolder = (target: string) => {
+    void load(target);
+    playSound('folder', 0.12);
+    if (target !== VIRTUAL_GAMES_PATH) window.dispatchEvent(new CustomEvent('fs-cd', { detail: target }));
+  };
+
+  const openEntry = (entry: FileEntry) => {
     if (entry.is_dir) {
-      loadDirectory(entry.path);
-      playSound('folder', 0.12);
-      // Don't dispatch fs-cd for virtual paths
-      if (!entry.path.startsWith(VIRTUAL_GAMES_PATH)) {
-        window.dispatchEvent(new CustomEvent('fs-cd', { detail: entry.path }));
-      }
-    } else if (entry.name.endsWith('.game')) {
-      // Handle .game files: open in a game tab
-      const gameId = entry.name.replace('.game', '') as GameId;
-      window.dispatchEvent(new CustomEvent('open-game', { detail: gameId }));
-      playSound('game', 0.12);
+      openFolder(entry.path);
+    } else if (entry.path.startsWith(`${VIRTUAL_GAMES_PATH}/`)) {
+      window.dispatchEvent(new CustomEvent('open-game', { detail: entry.name.replace('.game', '') as GameId }));
     } else {
       window.dispatchEvent(new CustomEvent('open-file', { detail: entry.path }));
       playSound('expand', 0.12);
@@ -210,114 +193,97 @@ export default function FileExplorer() {
   };
 
   const goUp = () => {
-    // If inside virtual games path, go back to where user came from (init path)
-    if (currentPath === VIRTUAL_GAMES_PATH) {
-      initPath();
-      return;
-    }
-    const normalized = currentPath.replace(/\\/g, '/');
-    const parts = normalized.split('/');
-    if (parts.length > 1) {
-      parts.pop();
-      loadDirectory(parts.join('/') || '/');
-    }
+    if (path === VIRTUAL_GAMES_PATH) openFolder(home);
+    else if (path !== '/') openFolder(path.slice(0, path.lastIndexOf('/')) || '/');
   };
+
+  const shownPath = home && (path === home || path.startsWith(`${home}/`)) ? `~${path.slice(home.length)}` : path;
+  const items = path === '/' ? entries : [PARENT, ...entries];
 
   return (
     <div className="h-full flex flex-col">
-      {/* Header */}
-      <div className="flex items-center justify-between px-[1vh] py-[0.4vh] border-b border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.15)] shrink-0">
-        <span className="text-[1.3vh] tracking-widest opacity-60 flex items-center gap-[0.5vh]">
+      <div className="flex items-center justify-between gap-[1vh] px-[1vh] py-[0.4vh] border-b border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.15)] shrink-0">
+        <span className="text-[max(10.5px,1.3vh)] tracking-widest opacity-70 flex items-center gap-[0.5vh] shrink-0">
           <FileSystemIcon size={14} />
           FILE MANAGER
         </span>
-        <div className="flex items-center gap-[1vh]">
-          <button
-            onClick={() => setListView(prev => !prev)}
-            className="text-[1.05vh] text-muthur-secondary opacity-65 hover:opacity-100 border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.15)] px-[0.55vh] py-[0.15vh]"
-          >
-            {listView ? 'GRID' : 'LIST'}
-          </button>
-          <span className="text-[1.05vh] text-muthur-secondary opacity-60 truncate max-w-[15vh]">
-            {currentPath}
-          </span>
+        {/* The end of a path says where you are, so cut the start. */}
+        <span className="text-[max(10.5px,1.2vh)] text-muthur-secondary opacity-75 truncate flex-1 text-right" style={{ direction: 'rtl' }} title={path}>
+          <bdi>{shownPath}</bdi>
+        </span>
+        <div className="flex gap-[0.5vh] shrink-0">
+          <HeaderButton label="HIDDEN" active={showHidden} title="Show files that start with a dot" onClick={toggleHidden} />
+          <HeaderButton label={listView ? 'GRID' : 'LIST'} title="Switch view (Ctrl+Shift+L)" onClick={() => setListView((prev) => !prev)} />
         </div>
       </div>
 
-      {/* Content */}
       <div className="flex-1 overflow-auto scrollbar-thin p-[1vh]">
-        {loading ? (
-          <div className="flex items-center justify-center h-full opacity-30 text-[1.4vh]">
-            LOADING...
-          </div>
-        ) : listView ? (
-          <div className="flex flex-col gap-[0.3vh]">
-            <div
-              onClick={goUp}
-              className="flex items-center gap-[1vh] px-[0.5vh] py-[0.3vh] hover:bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.05)] text-muthur-primary"
-            >
-              <div className="w-[2vh] h-[2vh] shrink-0"><FileIcon type="up" /></div>
-              <span className="text-[1.2vh]">..</span>
-            </div>
-            {entries.map((entry, i) => (
-              <div
-                key={i}
-                onClick={() => handleEntryClick(entry)}
-                className={`flex items-center gap-[1vh] px-[0.5vh] py-[0.3vh] hover:bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.05)] ${entry.is_dir ? 'text-muthur-secondary' : 'text-muthur-primary'}`}
-                style={{ opacity: 0, animation: `fadeIn 0.2s ease forwards`, animationDelay: `${i * 20}ms` }}
-              >
-                <div className="w-[2vh] h-[2vh] shrink-0"><FileIcon type={getIconType(entry)} /></div>
-                <span className="text-[1.2vh] flex-1 truncate">{entry.name}</span>
-                <span className="text-[1.05vh] opacity-55 tabular-nums w-[6vh] text-right">
-                  {entry.is_dir ? 'DIR' : entry.size > 1024*1024 ? `${(entry.size/1024/1024).toFixed(1)}M` : entry.size > 1024 ? `${(entry.size/1024).toFixed(0)}K` : `${entry.size}B`}
-                </span>
-              </div>
-            ))}
+        {problem ? (
+          <div className="h-full flex flex-col items-center justify-center gap-[1.2vh] text-center px-[3vh]">
+            <div className="w-[4.5vh] h-[4.5vh] text-muthur-accent"><FileIcon type="lock" /></div>
+            <div className="text-[max(10.5px,1.3vh)] text-muthur-secondary leading-relaxed max-w-[60vh]">{problem}</div>
+            <HeaderButton label="BACK HOME" onClick={() => void load(home)} />
           </div>
         ) : (
           <div
-            className="grid gap-[1vh]"
-            style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(8vh, 1fr))', gridAutoRows: '8vh' }}
+            className={listView ? 'flex flex-col' : 'grid gap-[1vh]'}
+            style={listView ? undefined : { gridTemplateColumns: 'repeat(auto-fill, minmax(9vh, 1fr))', gridAutoRows: '8.4vh' }}
           >
-            <div
-              onClick={goUp}
-              className="flex flex-col items-center justify-center hover:bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.05)] transition-colors rounded text-muthur-primary"
-            >
-              <div className="w-[4.5vh] h-[4.5vh] mb-[0.3vh]"><FileIcon type="up" /></div>
-              <span className="text-[1.1vh] opacity-70">..</span>
-            </div>
-            {entries.map((entry, i) => (
-              <div
-                key={i}
-                onClick={() => handleEntryClick(entry)}
-                className={`flex flex-col items-center justify-center hover:bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.05)] transition-all rounded ${entry.is_dir ? 'text-muthur-secondary' : 'text-muthur-primary'}`}
-                style={{ opacity: 0, animation: `fadeIn 0.3s ease forwards`, animationDelay: `${i * 30}ms` }}
-              >
-                <div className="w-[4.5vh] h-[4.5vh] mb-[0.3vh]"><FileIcon type={getIconType(entry)} /></div>
-                <span className="text-[1.1vh] max-w-full truncate px-[0.2vh] text-center opacity-80">
-                  {entry.name.length > 12 ? entry.name.slice(0, 10) + '..' : entry.name}
-                </span>
-              </div>
-            ))}
+            {items.map((entry, index) => {
+              const parent = entry === PARENT;
+              return (
+                <button
+                  type="button"
+                  key={entry.path}
+                  title={parent ? 'Parent folder' : entry.name}
+                  onClick={() => (parent ? goUp() : openEntry(entry))}
+                  className={`file-entry ${listView ? 'file-entry-row' : 'file-entry-tile'} ${entry.is_dir && !parent ? 'text-muthur-secondary' : 'text-muthur-primary'}`}
+                  // Tiles arrive one after another, but a big folder must not
+                  // take seconds to appear.
+                  style={{ animationDelay: `${Math.min(index, 24) * 15}ms` }}
+                >
+                  <span className="file-entry-icon"><FileIcon type={parent ? 'up' : getIconType(entry)} /></span>
+                  <span className="truncate min-w-0 max-w-full">{entry.name}</span>
+                  {listView && !parent && (
+                    <span className="ml-auto opacity-60 tabular-nums shrink-0">{entry.is_dir ? 'DIR' : formatBytes(entry.size)}</span>
+                  )}
+                </button>
+              );
+            })}
+            {!entries.length && <div className="self-center text-[max(10.5px,1.2vh)] text-muthur-secondary opacity-50 px-[1vh]">EMPTY FOLDER</div>}
           </div>
         )}
       </div>
 
-      {/* Disk usage bar */}
-      {diskUsage && (
-        <div className="shrink-0 px-[1vh] py-[0.4vh] border-t border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.15)]">
-          <div className="flex items-center gap-[1vh] text-[1.0vh]">
-            <span className="text-muthur-secondary opacity-50 shrink-0">{diskUsage.mount_point}</span>
-            <div className="flex-1 h-[0.6vh] bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.08)] rounded-sm overflow-hidden">
-              <div
-                className="h-full bg-muthur-primary transition-all duration-500"
-                style={{ width: `${diskUsage.used_percent}%` }}
-              />
-            </div>
-            <span className="text-muthur-primary tabular-nums shrink-0">{diskUsage.used_percent.toFixed(0)}%</span>
+      {disk && (
+        <div className="shrink-0 px-[1vh] py-[0.4vh] border-t border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.15)] flex items-center gap-[1vh] text-[max(10.5px,1.1vh)]">
+          <span className="text-muthur-secondary opacity-60 shrink-0">{disk.mount_point}</span>
+          <div className="flex-1 h-[0.6vh] bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.08)] overflow-hidden">
+            <div className={`h-full status-fill-${statusLevel(disk.used_percent, 80, 95)}`} style={{ width: `${disk.used_percent}%` }} />
           </div>
+          <span className={`tabular-nums shrink-0 status-${statusLevel(disk.used_percent, 80, 95)}`}>{disk.used_percent.toFixed(0)}%</span>
         </div>
       )}
     </div>
+  );
+}
+
+const PARENT: FileEntry = { name: '..', path: '..', is_dir: true, size: 0, modified: 0 };
+
+function HeaderButton({ label, active, title, onClick }: { label: string; active?: boolean; title?: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      title={title}
+      aria-pressed={active}
+      onClick={onClick}
+      className={`text-[max(10.5px,1.1vh)] border px-[0.7vh] py-[0.2vh] transition-colors ${
+        active
+          ? 'border-muthur-primary text-muthur-primary'
+          : 'border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.2)] text-muthur-secondary opacity-75 hover:opacity-100'
+      }`}
+    >
+      {label}
+    </button>
   );
 }

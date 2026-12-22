@@ -1,34 +1,43 @@
 # Survival Pack
 
-Offline/local-only placeholder pack for future MUTHUR survival reference
-content.
+37 short field notes for when you have no connection: water, food, first aid,
+shelter, power, radio, navigation and hazards. Plain text, no AI, no GUI and no
+network needed.
 
-This package documents the intended folder structure for local survival notes,
-checklists, map references, radio notes, power notes, medical boundaries, and
-supporting docs. It does not implement runtime loading and is not wired into
-core behavior.
+```bash
+muthur wiki search water
+muthur wiki open "Severe bleeding"
+```
 
-## Scope
+In the desktop app, type `wiki water` in the AI panel.
 
-- Static placeholder data only.
-- Terminal-safe and inspectable without GUI, AI, cloud, network, or Tauri.
-- No external downloads or bundled third-party datasets.
-- Future content should be reviewed against trusted public safety and local
-  emergency-management sources before publication.
+## Limits
 
-## Limitations
+These notes are a memory aid. They are not medical or rescue training and do
+not replace local emergency services. Learn first aid from a course, and read
+the linked guidance while you are still online.
 
-This pack is not medical, legal, tactical, rescue, or emergency-professional
-advice. Do not rely on it during an emergency. The placeholder notes are general
-educational headings for future work and intentionally avoid dangerous or
-unverified instructions.
+## Sources
 
-## Structure
+The text is written for MUTHUR and licensed CC-BY-4.0. Each entry names what it
+is based on. Numbers in the water, food, first aid, heat, cold, carbon monoxide
+and hazard entries follow published guidance, last checked on 2026-12-22:
 
-- `wiki/` placeholder JSONL reference entries.
-- `checklists/` placeholder checklist notes.
-- `maps/` placeholder offline map notes.
-- `radio/` placeholder communication notes.
-- `power/` placeholder power planning notes.
-- `medical/` placeholder medical-boundary notes.
-- `docs/` placeholder documentation notes.
+- CDC: water, food after a disaster, hypothermia and frostbite, generators
+- FoodSafety.gov, CPSC, OSHA and CDC/NIOSH
+- European Resuscitation Council and Resuscitation Council UK: CPR
+- NHS and British Red Cross: burns
+- Stop the Bleed and American Red Cross: severe bleeding
+- IFRC and Rehydration Project: oral rehydration. Published home recipes differ
+  in the amount of sugar (six to eight teaspoons per litre); the lower one is
+  used because too much sugar can make diarrhoea worse.
+- Ready.gov: supplies, earthquakes, floods, storms, chemical and radiation
+
+Entries marked "general knowledge" cover common practice and have no single
+source.
+
+## Contributing
+
+One JSON object per line in `wiki/survival-field-manual.jsonl` with `title`,
+`category`, `source` and `text`. Safety numbers need a source. Check with
+`muthur package validate packs/survival-pack`.

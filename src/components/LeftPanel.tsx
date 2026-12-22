@@ -95,7 +95,7 @@ export default function LeftPanel({ systemStats }: LeftPanelProps) {
       </div>
 
       {/* System Info */}
-      <div className="shrink-0 text-[10px] font-mono text-muthur-secondary space-y-0.5">
+      <div className="shrink-0 text-[max(10.5px,1.05vh)] font-mono text-muthur-secondary space-y-0.5">
         <div className="flex justify-between">
           <span>{time.getFullYear()}.{String(time.getMonth()+1).padStart(2,'0')}.{String(time.getDate()).padStart(2,'0')}</span>
           <span>UP {systemStats?.uptime ? formatUptime(systemStats.uptime) : '--'}</span>
@@ -113,7 +113,7 @@ export default function LeftPanel({ systemStats }: LeftPanelProps) {
 
       {/* CPU Chart */}
       <div className="shrink-0">
-        <div className="text-[10px] tracking-wider opacity-50 mb-1 flex items-center justify-between panel-header-bracket border-t border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.15)] pt-1">
+        <div className="text-[max(10.5px,1.05vh)] tracking-wider opacity-70 mb-1 flex items-center justify-between panel-header-bracket border-t border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.15)] pt-1">
           <span className="flex items-center gap-1">
             <CpuIcon size={10} />
             CPU
@@ -136,7 +136,7 @@ export default function LeftPanel({ systemStats }: LeftPanelProps) {
 
       {/* Storage */}
       <div className="shrink-0">
-        <div className="text-[10px] tracking-wider opacity-50 mb-1 flex items-center justify-between panel-header-bracket border-t border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.15)] pt-1">
+        <div className="text-[max(10.5px,1.05vh)] tracking-wider opacity-70 mb-1 flex items-center justify-between panel-header-bracket border-t border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.15)] pt-1">
           <span className="flex items-center gap-1">
             <StorageIcon size={10} />
             STORAGE
@@ -147,7 +147,7 @@ export default function LeftPanel({ systemStats }: LeftPanelProps) {
         </div>
         <div className="space-y-[0.5vh]">
           {disks.length ? disks.map((disk: any, index: number) => (
-            <div key={`${disk.mount_point}-${index}`} className="text-[10px]">
+            <div key={`${disk.mount_point}-${index}`} className="text-[max(10.5px,1.05vh)]">
               <div className="flex justify-between text-muthur-secondary opacity-60 mb-[0.2vh]">
                 <span className="truncate max-w-[12vh]">{disk.mount_point}</span>
                 <span className={`tabular-nums status-${statusLevel(disk.used_percent, 80, 95)}`}>{disk.used_percent.toFixed(0)}%</span>
@@ -160,25 +160,25 @@ export default function LeftPanel({ systemStats }: LeftPanelProps) {
               </div>
             </div>
           )) : (
-            <div className="text-[10px] text-muthur-secondary opacity-40">NO VOLUMES</div>
+            <div className="text-[max(10.5px,1.05vh)] text-muthur-secondary opacity-65">NO VOLUMES</div>
           )}
         </div>
       </div>
 
       {/* Top Processes */}
       <div className="flex-1 min-h-[9vh] flex flex-col">
-        <div className="text-[10px] tracking-wider opacity-50 mb-1 shrink-0 panel-header-bracket border-t border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.15)] pt-1">PROCESSES</div>
-        <div className="flex text-[9px] opacity-40 mb-0.5 shrink-0">
-          <span className="w-8">PID</span>
+        <div className="text-[max(10.5px,1.05vh)] tracking-wider opacity-70 mb-1 shrink-0 panel-header-bracket border-t border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.15)] pt-1">PROCESSES</div>
+        <div className="flex text-[max(10.5px,1.05vh)] opacity-65 mb-0.5 shrink-0">
+          <span className="w-[3.6em]">PID</span>
           <span className="flex-1">NAME</span>
-          <span className="w-7 text-right">CPU</span>
+          <span className="w-[3em] text-right">CPU%</span>
         </div>
         <div className="flex-1 overflow-hidden">
           {systemStats?.processes?.slice(0, 8).map((proc: any, i: number) => (
-            <div key={i} className="flex text-[10px] py-px">
-              <span className="w-8 text-muthur-secondary opacity-50 tabular-nums">{proc.pid}</span>
+            <div key={i} className="flex text-[max(10.5px,1.05vh)] py-px">
+              <span className="w-[3.6em] text-muthur-secondary opacity-70 tabular-nums">{proc.pid}</span>
               <span className="flex-1 truncate text-muthur-secondary">{proc.name}</span>
-              <span className={`w-7 text-right tabular-nums status-${statusLevel(proc.cpu_usage, 50, 85)}`}>{proc.cpu_usage.toFixed(0)}</span>
+              <span className={`w-[3em] text-right tabular-nums status-${statusLevel(proc.cpu_usage, 50, 85)}`}>{proc.cpu_usage.toFixed(0)}</span>
             </div>
           ))}
         </div>

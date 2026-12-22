@@ -1,0 +1,41 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadTs } = require('../helpers/load-ts.cjs');
+
+const { SHORTCUTS, matchShortcut } = loadTs('src/core/shortcuts.ts');
+
+const elsewhere = { inTerminal: false, fullScreenProgram: false };
+const atPrompt = { inTerminal: true, fullScreenProgram: false };
+const inVim = { inTerminal: true, fullScreenProgram: true };
+
+function press(keys) {
+  const parts = keys.split('+');
+  const key = parts.pop();
+  return {
+    // Browsers report the upper-case letter while Shift is held.
+    key: key.length === 1 && !parts.includes('Shift') ? key.toLowerCase() : key,
+    ctrlKey: parts.includes('Ctrl'),
+    shiftKey: parts.includes('Shift'),
+    altKey: parts.includes('Alt'),
+    metaKey: false,
+  };
+}
+
+test('every documented shortcut triggers its action from the shell prompt', () => {
+  for (const { keys, action } of SHORTCUTS) {
+    assert.equal(matchShortcut(press(keys), atPrompt), action, keys);
+  }
+});
+
+test('keys that belong to the running program are left alone', () => {
+  assert.equal(matchShortcut(press('F1'), inVim), null, 'F1 is help in htop and mc');
+  assert.equal(matchShortcut(press('Ctrl+K'), atPrompt), null, 'Ctrl+K cuts the line in shells');
+  assert.equal(matchShortcut(press('Ctrl+C'), atPrompt), null, 'Ctrl+C interrupts');
+  assert.equal(matchShortcut(press('Ctrl+Alt+T'), atPrompt), null);
+  assert.equal(matchShortcut(press('a'), atPrompt), null);
+});
+
+test('the palette can be opened from anywhere', () => {
+  assert.equal(matchShortcut(press('Ctrl+K'), elsewhere), 'palette');
+  assert.equal(matchShortcut(press('Ctrl+Shift+K'), inVim), 'palette');
+});

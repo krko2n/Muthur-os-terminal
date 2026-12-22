@@ -1,128 +1,26 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { playSound } from '../../audio';
+import { isTutorialSeen, Metric, TutorialOverlay, type GameTutorial } from './GameTutorial';
+import { recordScore } from './scores';
+import { useGameKeys } from './useGameKeys';
 
 interface SignalLockProps {
-  fullscreen?: boolean;
-}
-
-function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.1)] px-[0.6vh] py-[0.45vh] min-w-0">
-      <div className="text-[0.8vh] tracking-wider text-muthur-secondary opacity-55">{label}</div>
-      <div className="text-[1.08vh] tracking-wider text-muthur-primary truncate">{value}</div>
-    </div>
-  );
-}
-
-interface GameTutorial {
-  name: string;
-  objective: string;
-  controls: Array<{ key: string; action: string }>;
+  /** The game's tab is on screen, so it gets the keyboard. */
+  active: boolean;
 }
 
 const TUTORIAL: GameTutorial = {
   name: 'SIGNAL LOCK',
   objective: 'Hit the sweep exactly when it lands on the red target cell to score points within 30 seconds.',
   controls: [
-    { key: 'CLICK / ARM', action: 'Start the game or lock the signal' },
-    { key: 'LEFT CLICK', action: 'Click any grid cell to attempt a lock' },
-    { key: 'TIMING', action: 'Green sweep moves across 9 cells -- hit it on the red target' },
+    { key: 'SPACE', action: 'Start the game, then lock the signal' },
+    { key: 'CLICK', action: 'A click on any cell does the same' },
+    { key: 'TIMING', action: 'The bright cell moves across 9 cells: hit it on the red target' },
   ],
 };
 
-const sessionTutorialShown = new Set<string>();
-
-function TutorialOverlay({ onDismiss }: { onDismiss: () => void }) {
-  const overlayRef = useRef<HTMLDivElement>(null);
-
-  const dismiss = useCallback(() => {
-    sessionTutorialShown.add('signal');
-    onDismiss();
-    playSound('switch', 0.06);
-  }, [onDismiss]);
-
-  useEffect(() => {
-    const handleKey = (event: KeyboardEvent) => {
-      event.preventDefault();
-      dismiss();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [dismiss]);
-
-  useEffect(() => {
-    overlayRef.current?.focus();
-  }, []);
-
-  return (
-    <div
-      ref={overlayRef}
-      tabIndex={-1}
-      onClick={dismiss}
-      className="absolute inset-0 z-50 flex items-center justify-center"
-      style={{
-        background: 'rgba(2, 4, 8, 0.92)',
-        backdropFilter: 'blur(2px)',
-      }}
-    >
-      <div
-        className="border p-[2vh] max-w-[42vh] w-full"
-        style={{
-          borderColor: 'var(--color-accent)',
-          background: 'rgba(5, 8, 13, 0.96)',
-          boxShadow: '0 0 18px rgba(var(--color-r, 0), var(--color-g, 255), var(--color-b, 65), 0.15), inset 0 0 30px rgba(0,0,0,0.5)',
-        }}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div
-          className="text-[1.4vh] tracking-[0.3em] font-display mb-[0.8vh] pb-[0.6vh] border-b"
-          style={{ color: 'var(--color-accent)', borderColor: 'rgba(var(--color-r, 0), var(--color-g, 255), var(--color-b, 65), 0.25)' }}
-        >
-          HOW TO PLAY
-        </div>
-        <div className="text-[1.3vh] tracking-widest font-display mb-[1vh]" style={{ color: 'var(--color-accent)' }}>
-          {TUTORIAL.name}
-        </div>
-        <div className="text-[1vh] leading-relaxed mb-[1.2vh] opacity-80" style={{ color: 'var(--color-text, #b8c4b0)' }}>
-          {TUTORIAL.objective}
-        </div>
-        <div className="text-[0.9vh] tracking-widest mb-[0.8vh] opacity-60" style={{ color: 'var(--color-accent)' }}>
-          CONTROLS
-        </div>
-        <div className="space-y-[0.5vh] mb-[1.5vh]">
-          {TUTORIAL.controls.map((control) => (
-            <div key={control.key} className="grid grid-cols-[11vh_1fr] gap-[1vh] items-start">
-              <span
-                className="text-[0.9vh] tracking-wider px-[0.5vh] py-[0.2vh] border text-center"
-                style={{
-                  borderColor: 'rgba(var(--color-r, 0), var(--color-g, 255), var(--color-b, 65), 0.3)',
-                  color: 'var(--color-accent)',
-                }}
-              >
-                {control.key}
-              </span>
-              <span className="text-[0.88vh] opacity-70" style={{ color: 'var(--color-text, #b8c4b0)' }}>
-                {control.action}
-              </span>
-            </div>
-          ))}
-        </div>
-        <div
-          className="text-[0.95vh] tracking-widest text-center py-[0.8vh] border animate-pulse"
-          style={{
-            borderColor: 'rgba(var(--color-r, 0), var(--color-g, 255), var(--color-b, 65), 0.25)',
-            color: 'var(--color-accent)',
-          }}
-        >
-          PRESS ANY KEY OR CLICK TO START
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export default function SignalLock({ fullscreen }: SignalLockProps) {
-  const [showTutorial, setShowTutorial] = useState(() => !sessionTutorialShown.has('signal'));
+export default function SignalLock({ active }: SignalLockProps) {
+  const [showTutorial, setShowTutorial] = useState(() => !isTutorialSeen(TUTORIAL));
   const [running, setRunning] = useState(false);
   const [sweep, setSweep] = useState(0);
   const [target, setTarget] = useState(4);
@@ -132,23 +30,26 @@ export default function SignalLock({ fullscreen }: SignalLockProps) {
 
   const targetSeed = useMemo(() => [1, 7, 3, 8, 0, 5, 2, 6, 4], []);
 
+  // The sweep has its own pace; the clock counts real seconds.
   useEffect(() => {
     if (!running) return;
-    const timer = window.setInterval(() => {
-      setSweep((prev) => (prev + 1) % 9);
-      setTimeLeft((prev) => {
-        if (prev <= 1) {
-          window.clearInterval(timer);
-          setRunning(false);
-          setStatus('COMPLETE');
-          playSound('granted', 0.12);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 450);
-    return () => window.clearInterval(timer);
+    const sweepTimer = window.setInterval(() => setSweep((prev) => (prev + 1) % 9), 450);
+    const clock = window.setInterval(() => setTimeLeft((prev) => Math.max(0, prev - 1)), 1000);
+    return () => {
+      window.clearInterval(sweepTimer);
+      window.clearInterval(clock);
+    };
   }, [running]);
+
+  const scoreRef = useRef(0);
+  scoreRef.current = score;
+  useEffect(() => {
+    if (!running || timeLeft > 0) return;
+    setRunning(false);
+    setStatus('COMPLETE');
+    recordScore('signal', { score: scoreRef.current, newGame: true });
+    playSound('granted', 0.12);
+  }, [running, timeLeft]);
 
   const reset = () => {
     setRunning(true);
@@ -184,18 +85,18 @@ export default function SignalLock({ fullscreen }: SignalLockProps) {
     setTarget(targetSeed[Math.floor(Math.random() * targetSeed.length)]);
   };
 
-  const gridSize = fullscreen ? 'h-[8vh]' : 'h-auto';
+  useGameKeys(active && !showTutorial, { ' ': lock });
 
   return (
-    <div className={`relative flex flex-col items-center justify-center ${fullscreen ? 'w-full h-full p-[3vh]' : 'w-full h-full'}`}>
-      {showTutorial && <TutorialOverlay onDismiss={() => setShowTutorial(false)} />}
+    <div className={`relative flex flex-col items-center justify-center w-full h-full p-[3vh]`}>
+      {showTutorial && <TutorialOverlay tutorial={TUTORIAL} onDismiss={() => setShowTutorial(false)} />}
 
       <div className="text-[1.6vh] tracking-[0.3em] font-display mb-[2vh] text-muthur-primary opacity-80">
         SIGNAL LOCK
       </div>
 
-      <div className={`grid ${fullscreen ? 'grid-cols-[1fr_0.6fr] gap-[3vh] max-w-[80vh] w-full' : 'grid-cols-[1fr_0.72fr] gap-[0.7vh] w-full'} flex-1 min-h-0`}>
-        <div className={`grid grid-cols-3 gap-[0.8vh] min-h-0 ${fullscreen ? 'max-h-[50vh]' : ''}`}>
+      <div className={`grid grid-cols-[1fr_0.6fr] gap-[3vh] max-w-[80vh] w-full flex-1 min-h-0`}>
+        <div className={`grid grid-cols-3 grid-rows-3 gap-[0.8vh] min-h-0 max-h-[50vh]`}>
           {Array.from({ length: 9 }, (_, index) => {
             const isSweep = index === sweep;
             const isTarget = index === target;
@@ -203,7 +104,7 @@ export default function SignalLock({ fullscreen }: SignalLockProps) {
               <button
                 key={index}
                 onClick={lock}
-                className={`border transition-all ${gridSize} ${
+                className={`border transition-all min-h-0 ${
                   isSweep
                     ? 'bg-muthur-primary border-muthur-primary'
                     : isTarget
@@ -224,12 +125,12 @@ export default function SignalLock({ fullscreen }: SignalLockProps) {
           <div className="h-[0.7vh] bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.08)] overflow-hidden my-[1vh]">
             <div className="h-full bg-muthur-primary transition-all" style={{ width: `${(timeLeft / 30) * 100}%` }} />
           </div>
-          <button onClick={running ? lock : reset} className="h-[4vh] border border-muthur-primary text-muthur-primary tracking-widest text-[1.1vh]">
-            {running ? 'LOCK [CLICK]' : 'ARM [CLICK]'}
+          <button onClick={running ? lock : reset} className="h-[4vh] border border-muthur-primary text-muthur-primary tracking-widest text-[max(10.5px,1.1vh)]">
+            {running ? 'LOCK [SPACE]' : 'START [SPACE]'}
           </button>
           <button
             onClick={() => setShowTutorial(true)}
-            className="mt-[0.8vh] h-[3vh] border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.25)] text-muthur-secondary tracking-widest text-[0.9vh] hover:border-muthur-primary transition-colors"
+            className="mt-[0.8vh] h-[3vh] border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.25)] text-muthur-secondary tracking-widest text-[max(10.5px,0.9vh)] hover:border-muthur-primary transition-colors"
           >
             HELP
           </button>

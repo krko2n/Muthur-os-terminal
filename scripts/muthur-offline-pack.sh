@@ -6,7 +6,10 @@
 #   AI   - Ollama runtime and a local model
 #   WIKI - offline ZIM archive from a user-provided URL
 #   MAPS - offline map bundle from a user-provided URL
-#   DOCS - local MUTHUR manual starter files
+#   DOCS - a short guide to this folder
+#
+# The survival field notes and the MUTHUR manual are content packs that come
+# with MUTHUR itself (packs/), so they need no download.
 
 set -euo pipefail
 
@@ -101,12 +104,14 @@ download_file() {
     [ -n "$url" ] || return 2
     mkdir -p "$(dirname "$target")"
     if command -v curl >/dev/null 2>&1; then
-        curl -L --fail --continue-at - -o "$target" "$url"
+        curl -L --fail --continue-at - -o "$target.part" "$url" || return 1
     elif command -v wget >/dev/null 2>&1; then
-        wget -c -O "$target" "$url"
+        wget -c -O "$target.part" "$url" || return 1
     else
         fail "curl or wget is required for downloads"
     fi
+    # Only a finished download gets its real name.
+    mv "$target.part" "$target"
 }
 
 module_from_manifest() {
@@ -157,6 +162,11 @@ should_install_docs() {
 install_ai() {
     step "Offline AI"
     if ! command -v ollama >/dev/null 2>&1; then
+        # An unattended update must never run a downloaded installer by itself.
+        if [ "$AUTO" = "1" ]; then
+            warn "Ollama is not installed. Run muthur-offline-pack --install to be asked about it."
+            return 0
+        fi
         warn "Ollama's upstream installer may request sudo; review its prompt before accepting."
         if ask_yes "Ollama is missing. Install it now?" "n"; then
             curl -fsSL https://ollama.com/install.sh | sh || warn "Ollama installer failed"
@@ -168,8 +178,70 @@ install_ai() {
 
     if command -v ollama >/dev/null 2>&1; then
         pgrep -x ollama >/dev/null 2>&1 || (ollama serve >/dev/null 2>&1 & sleep 2)
-        ollama pull "$MODEL" || warn "Model pull failed. Retry with: ollama pull $MODEL"
-        info "AI model requested: $MODEL"
+        if ollama pull "$MODEL"; then
+            AI_ENABLED=1
+            info "AI model ready: $MODEL"
+        else
+            warn "Model pull failed. Retry with: ollama pull $MODEL"
+        fi
+    fi
+}
+
+install_wiki() {
+    [ "${MUTHUR_OFFLINE_WIKI:-}" = "1" ] && return 0
+    [ "${MUTHUR_OFFLINE_WIKI:-}" = "0" ] && return 1
+    if [ "$AUTO" = "1" ]; then
+        module_from_manifest wiki
+        return $?
+    fi
+    ask_yes "Download offline wiki pack?" "n"
+}
+
+should_install_maps() {
+    [ "${MUTHUR_OFFLINE_MAPS:-}" = "1" ] && return 0
+    [ "${MUTHUR_OFFLINE_MAPS:-}" = "0" ] && return 1
+    if [ "$AUTO" = "1" ]; then
+        module_from_manifest maps
+        return $?
+    fi
+    ask_yes "Download offline map pack?" "n"
+}
+
+should_install_docs() {
+    [ "${MUTHUR_OFFLINE_DOCS:-}" = "0" ] && return 1
+    [ "${MUTHUR_OFFLINE_DOCS:-}" = "1" ] && return 0
+    if [ "$AUTO" = "1" ]; then
+        module_from_manifest docs
+        return $?
+    fi
+    return 0
+}
+
+install_ai() {
+    step "Offline AI"
+    if ! command -v ollama >/dev/null 2>&1; then
+        # An unattended update must never run a downloaded installer by itself.
+        if [ "$AUTO" = "1" ]; then
+            warn "Ollama is not installed. Run muthur-offline-pack --install to be asked about it."
+            return 0
+        fi
+        warn "Ollama's upstream installer may request sudo; review its prompt before accepting."
+        if ask_yes "Ollama is missing. Install it now?" "n"; then
+            curl -fsSL https://ollama.com/install.sh | sh || warn "Ollama installer failed"
+        else
+            warn "AI runtime skipped"
+            return 0
+        fi
+    fi
+
+    if command -v ollama >/dev/null 2>&1; then
+        pgrep -x ollama >/dev/null 2>&1 || (ollama serve >/dev/null 2>&1 & sleep 2)
+        if ollama pull "$MODEL"; then
+            AI_ENABLED=1
+            info "AI model ready: $MODEL"
+        else
+            warn "Model pull failed. Retry with: ollama pull $MODEL"
+        fi
     fi
 }
 
@@ -194,16 +266,13 @@ install_wiki() {
     local target="$PACK_DIR/wiki/$WIKI_PACK.zim"
     if [ -f "$target" ]; then
         info "Wiki pack already present: $target"
-        install_starter_wiki
         return 0
     fi
     if [ -z "$WIKI_URL" ]; then
         warn "Set MUTHUR_WIKI_ZIM_URL to download a ZIM archive."
-        warn "Example: MUTHUR_WIKI_ZIM_URL=https://... scripts/muthur-offline-pack.sh"
-        install_starter_wiki
+        warn "Example: MUTHUR_WIKI_ZIM_URL=https://... muthur-offline-pack --install"
         return 0
     fi
-    install_starter_wiki
     download_file "$WIKI_URL" "$target" && info "Wiki pack: $target"
 }
 
@@ -231,14 +300,12 @@ This folder can hold local AI models, wiki ZIM archives, map bundles, and MUTHUR
 
 Useful commands:
 
-- `scripts/muthur-health-check.sh`
+- `muthur doctor`
+- `muthur wiki search <topic>`
 - `muthur-offline-pack --status`
-- `scripts/muthur-offline-pack.sh --update`
-- `make update`
-- `kys`
+- `muthur-offline-pack --update`
 DOCS
     info "Docs: $PACK_DIR/docs/README.md"
-    install_starter_wiki
 }
 
 json_bool() {
@@ -283,26 +350,17 @@ WIKI_ENABLED=0
 MAPS_ENABLED=0
 DOCS_ENABLED=0
 
-if should_install_ai; then
-    AI_ENABLED=1
-    install_ai
-fi
+should_install_ai && install_ai
+# A failed download must not stop the modules after it.
+should_install_wiki && { install_wiki || warn "Wiki download failed"; }
+should_install_maps && { install_maps || warn "Map download failed"; }
+should_install_docs && install_docs
 
-if should_install_wiki; then
-    WIKI_ENABLED=1
-    install_wiki
-fi
-
-if should_install_maps; then
-    MAPS_ENABLED=1
-    install_maps
-fi
-
-if should_install_docs; then
-    DOCS_ENABLED=1
-    install_docs
-    [ -f "$PACK_DIR/wiki/survival-field-manual.jsonl" ] && WIKI_ENABLED=1
-fi
+# Record what is really there, not what was asked for.
+[ "$AI_ENABLED" = "0" ] && module_from_manifest ai && command -v ollama >/dev/null 2>&1 && AI_ENABLED=1
+compgen -G "$PACK_DIR/wiki/*.zim" >/dev/null && WIKI_ENABLED=1
+compgen -G "$PACK_DIR/maps/*.mbtiles" >/dev/null && MAPS_ENABLED=1
+[ -f "$PACK_DIR/docs/README.md" ] && DOCS_ENABLED=1
 
 write_manifest "$AI_ENABLED" "$WIKI_ENABLED" "$MAPS_ENABLED" "$DOCS_ENABLED"
 

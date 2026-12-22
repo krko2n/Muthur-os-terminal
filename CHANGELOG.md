@@ -10,6 +10,14 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 ## [Unreleased]
 
 ### Added
+- Copy and paste in the terminal (`Ctrl+Shift+C`, `Ctrl+Shift+V`), true-color support, and one list of all shortcuts in Settings.
+- Globe with live data: earthquakes of the last 24 hours (USGS) and the position of the space station. It replaces a feed that had started to require an account; since then the globe had shown five invented events.
+- Offline map in Settings: the world outline always works, installed MBTiles maps are drawn on top.
+- Survival pack 1.0: 37 sourced field notes on water, food, first aid, shelter, power, radio, navigation and hazards, instead of placeholders.
+- Power menu: shut down, restart or leave MUTHUR, with a countdown. Before, the screen only played an animation.
+- On-screen keyboard: working Ctrl, Alt and AltGr, arrow keys, and the AltGr characters of each layout.
+- Command palette: arrow keys, games, loadouts and new tabs.
+- File manager: hidden files on request, and the reason when a folder may not be opened.
 - Terminal commands: `muthur doctor`, `muthur config validate`, `muthur package list|inspect|validate`, `muthur permissions list|check`, `muthur wiki search|open`, plus the old names `info`, `sysinfo`, `conf`, `settings`, `perms`, `pkg`, `check`. `muthur status` now reports real readiness from the doctor checks.
 - MUTHUR Manual content pack: offline help about MUTHUR itself, searchable with `muthur wiki`.
 - MUTHUR OS live ISOs: Bare Core (terminal-only), Terminal + Session (boots into the desktop) and Kiosk (locked down). `distro/build-iso.sh --preset ...` builds them from the archiso baseline profile; `distro/test-iso.sh` boots them in QEMU and checks the terminal-only promise or the kiosk lockdown.
@@ -22,11 +30,32 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 - eDEX-style kernel boot log with [ OK ]/[ WARN ] tags, staggered panel sounds and a terminal output tick.
 
 ### Changed
+- Settings: named tabs instead of F1 to F6, readable text on small screens, and a preview for every layout. The plugin slots, which switched nothing, are gone.
+- One set of games instead of two copies. High scores are saved wherever a game is opened, games keep running in background tabs, and the keys shown on the buttons work.
+- The cursor follows the theme colour, and its tip is where the click lands.
+- Without a GPU (virtual machines) MUTHUR turns off glow and motion by itself. Machines with a GPU now use it in Wayland sessions too, including the MUTHUR boot session, and Microsoft Surface devices are no longer taken for virtual machines. `MUTHUR_SAFE_RENDER=1` forces the old behaviour.
+- Removed unused dependencies: `@react-three/drei`, both shell plugins, `thiserror` and `libc`.
 - First-boot setup opens as a SETTINGS tab inside the main window instead of a floating dialog; choices apply live.
 - On-screen keyboard matches eDEX-UI: flat keys, solid fill while pressed, a blink on release, outlined space bar and a seamless L-shaped Enter.
 - The boot screen follows the selected theme instead of a fixed dark blue.
 
 ### Fixed
+- The terminal had no colours and no visible cursor in installed builds: the security policy blocked the styles it needs.
+- Typing lagged by seconds in virtual machines. 56 characters took 11 seconds to arrive, now under one.
+- `kys` failed on every systemd distribution: it called `loginctl poweroff`, which does not exist there.
+- Box drawing, accents and other multi-byte characters were garbled in larger output.
+- Shells in background tabs were squeezed to 8 columns, which scrambled whatever ran in them.
+- `F1` and `Ctrl+Tab` did nothing while the terminal had the focus, and after setup or a tab change typing went nowhere until you clicked.
+- Leaving a fullscreen game wiped every open shell.
+- `exit` left a dead tab and a zombie process. The tab now closes, and the last shell is replaced by a new one.
+- The first prompt could get lost when the shell started faster than the window.
+- The file manager follows `cd` in every shell, not only bash, and no longer types `cd` into a program that is running.
+- Web tabs sent a request for every typed letter and shared one page between all tabs. Links in lists, tables and paragraphs, such as search results, could not be clicked, and text after the first script on a page was dropped.
+- Network speed was three times too high, and traffic through containers and bridges was counted twice.
+- Disks were listed once per btrfs subvolume, and a volume without a size crashed the system panel.
+- 12 of the 13 national keyboard layouts had broken or misplaced characters. The chosen layout and the web bookmarks were forgotten at every start.
+- The offline pack recorded modules as installed that were never downloaded, and an update could run the Ollama installer without asking.
+- A crash outside a panel left a black screen; it now offers a restart.
 - Commands the GUI types into the terminal can no longer carry a line break or control character, so they always wait for your Enter. The AI risk warning no longer promises a confirmation step that does not exist: MUTHUR never runs AI suggestions.
 - `scripts/uninstall.sh` without `--prefix` now uses the prefix `install.sh` recorded in `~/.config/muthur/install-prefix`, and a default `/usr/local` uninstall also removes `/usr/bin/muthur-session` and the Wayland session entry.
 - WebKit aborted on the first sound (blank window) because the installer and PKGBUILD did not pull in gst-plugins-base/good (autoaudiosink).
@@ -37,10 +66,8 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 - The interactive installer enabled greetd even when another display manager (LightDM, GDM, SDDM) already owned the screen.
 
 ### Planned
-- Plugin system for custom widgets
 - Session persistence
-- SSH client integration
-- Split pane support
+- Split panes
 
 ---
 

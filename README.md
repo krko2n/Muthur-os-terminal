@@ -60,10 +60,10 @@ Think of it as a spiritual successor to [eDEX-UI](https://github.com/GitSquared/
 
 ## Features
 
-- **Terminal** -- Full Linux shell with tabs, 256 colors, GPU-accelerated rendering
+- **Terminal** -- Full Linux shell with tabs, true color, copy and paste, and Unicode
 - **AI Assistant** -- Local Ollama chat with offline archive grounding and explicit web/fetch tools
 - **System Monitor** -- Live CPU, storage, hardware, and process tracking
-- **3D Globe** -- Rotating Earth with optional remote data visualization
+- **3D Globe** -- Rotating Earth with live earthquakes and the position of the space station
 - **File Explorer** -- Browse user/app/offline-pack files with safer default boundaries
 - **Text Browser** -- Built-in http/https browser with ASCII image rendering
 - **Kiosk Mode** -- Run MUTHUR as your entire desktop (replaces your DE)
@@ -250,23 +250,27 @@ Shows a warning, counts down 10 seconds (press Ctrl+C to cancel), then powers of
 
 | Press this | What happens |
 |---|---|
+| `F1` | Command palette: find any action, theme or game |
 | `Ctrl+Shift+T` | Open a new terminal tab |
 | `Ctrl+Shift+W` | Close the current tab |
 | `Ctrl+Tab` | Switch to next tab |
 | `Ctrl+Shift+Tab` | Switch to previous tab |
+| `Ctrl+Shift+C` / `Ctrl+Shift+V` | Copy / paste in the terminal |
+| `Ctrl+Shift+L` | File manager as list or grid |
+| `Ctrl+Shift+P` | Hide your typing on the keyboard panel |
 
 ### Tabs
 
 The top of the terminal shows your open tabs. You can have multiple shells open at once, plus a built-in web browser.
 
-- Click **+ shell** to open a new terminal
-- Click **+ net** to open the built-in browser
+- Click **+ SHELL** to open a new terminal
+- Click **+ WEB** to open the built-in browser
 - Click a tab to switch to it
 - Click **x** on a tab to close it
 
 ### Built-in Browser
 
-Click **+ net** to open a browser tab. Type a URL or search term and press Enter. The browser renders http/https pages as styled text with clickable links. Images are converted to ASCII art automatically. Unsafe schemes such as `file://`, `javascript:`, `data:`, and `ftp://` are rejected by the backend.
+Click **+ WEB** to open a browser tab. Type a URL or search term and press Enter. The browser renders http/https pages as styled text with clickable links, and every tab has its own history. Images are converted to ASCII art automatically. Unsafe schemes such as `file://`, `javascript:`, `data:`, and `ftp://` are rejected by the backend.
 
 ### File Explorer
 
@@ -285,11 +289,11 @@ Normal AI chat runs through your configured Ollama endpoint, which defaults to y
 
 ### Offline Pack Manager
 
-Open **+ SETTINGS**, then **F4 OFFLINE**, to inspect the optional offline AI/wiki/maps/docs pack. The panel shows installed modules, pack version, size, map metadata, and readiness for the modules you selected. Install/update commands are queued into a shell for review; downloads still require you to run the command and accept the script prompts.
+Survival field notes and the MUTHUR manual are built in: type `wiki water` in the AI panel or `muthur wiki search water` in a shell. For more, open **+ SETTINGS**, then **OFFLINE**: choose a local AI model, a Wikipedia archive (ZIM) or a map (MBTiles) and press INSTALL. That types the command into your shell; nothing is downloaded until you press Enter and answer its questions. The map next to it works without any download.
 
 ### 3D Globe
 
-The top-right shows a rotating globe with real-time conflict/event data. Click the mode buttons (CONFLICTS, CYBER, FLIGHTS) to switch views. Click REFRESH to reload data.
+The top-right globe shows earthquakes of magnitude 4.5 and up from the last 24 hours (data: USGS). STATION follows the International Space Station (data: wheretheiss.at, contacted only while you look at it). Without a network it stays a plain map.
 
 ---
 
@@ -405,8 +409,11 @@ glxinfo | grep "OpenGL version"
 You need OpenGL 3.0 or higher. If your GPU is old, try software rendering:
 
 ```bash
-LIBGL_ALWAYS_SOFTWARE=1 muthur
+MUTHUR_SAFE_RENDER=1 muthur
 ```
+
+In a virtual machine MUTHUR does this by itself and turns off glow and motion,
+which keeps typing fast.
 
 ### Build fails
 
@@ -557,8 +564,8 @@ MIT -- see [LICENSE](LICENSE).
 ---
 
 <!-- MUTHUR-STATS:START -->
-![Lines of Code](https://img.shields.io/badge/lines%20of%20code-32%2C171-c9d1d9?style=flat-square&labelColor=161b22)
-![Project Files](https://img.shields.io/badge/project%20files-196-c9d1d9?style=flat-square&labelColor=161b22)
+![Lines of Code](https://img.shields.io/badge/lines%20of%20code-28%2C268-c9d1d9?style=flat-square&labelColor=161b22)
+![Project Files](https://img.shields.io/badge/project%20files-230-c9d1d9?style=flat-square&labelColor=161b22)
 <!-- MUTHUR-STATS:END -->
 
 </div>
