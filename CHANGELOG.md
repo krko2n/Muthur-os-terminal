@@ -57,6 +57,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 - 12 of the 13 national keyboard layouts had broken or misplaced characters. The chosen layout and the web bookmarks were forgotten at every start.
 - The offline pack recorded modules as installed that were never downloaded, and an update could run the Ollama installer without asking.
 - A crash outside a panel left a black screen; it now offers a restart.
+- The first-boot setup did not mark the selected theme, and its name was unreadable while the pointer was on it.
 - Commands the GUI types into the terminal can no longer carry a line break or control character, so they always wait for your Enter. The AI risk warning no longer promises a confirmation step that does not exist: MUTHUR never runs AI suggestions.
 - `scripts/uninstall.sh` without `--prefix` now uses the prefix `install.sh` recorded in `~/.config/muthur/install-prefix`, and a default `/usr/local` uninstall also removes `/usr/bin/muthur-session` and the Wayland session entry.
 - WebKit aborted on the first sound (blank window) because the installer and PKGBUILD did not pull in gst-plugins-base/good (autoaudiosink).

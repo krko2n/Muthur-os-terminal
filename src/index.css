@@ -1020,6 +1020,13 @@ select option {
   text-align: left;
 }
 .setup-swatch:hover { background: rgba(var(--color-r), var(--color-g), var(--color-b), 0.1); }
+.setup-swatch-active,
+.setup-swatch-active:hover {
+  border-color: var(--color-accent);
+  background: rgba(var(--color-r), var(--color-g), var(--color-b), 0.18);
+  color: var(--color-accent);
+  box-shadow: inset 0 0 0 0.1vh var(--color-accent);
+}
 .setup-swatch-preview {
   display: grid;
   grid-template-columns: 2fr 1fr 1fr 1fr;

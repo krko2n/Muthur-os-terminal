@@ -66,7 +66,7 @@ export default function SetupCard({ settings, onSettingsChange, onComplete }: Se
                   type="button"
                   aria-pressed={active}
                   onClick={() => choose({ themeId: theme.id, customTheme: { ...settings.customTheme, enabled: false } }, 'theme')}
-                  className={`setup-swatch ${active ? 'setup-chip-active' : ''}`}
+                  className={`setup-swatch ${active ? 'setup-swatch-active' : ''}`}
                 >
                   <span className="setup-swatch-preview" style={{ background: theme.background, borderColor: theme.accent }}>
                     <span style={{ background: theme.accent }} />
