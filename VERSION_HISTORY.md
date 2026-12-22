@@ -2,6 +2,7 @@
 
 Auto-generated from git log.
 
+4cdab2a docs: auto-update generated docs [skip ci]
 592323b fix(terminal): closing a tab returns to the one used before
 23d3020 fix(terminal): open files and tabs in their folder, show start errors
 648cd54 chore: stop tracking generated Tauri schemas
@@ -22,6 +23,7 @@ b418d1c test(distro): UEFI mode for the install test
 1d9a8ba docs: auto-update generated docs [skip ci]
 9b59f55 ci: build and boot-test the Bare Core ISO
 3ec1eca feat(distro): kiosk preset with a locked root account
+61ceb88 fix(checks): README stats are the same on every machine
 6124446 docs: auto-update generated docs [skip ci]
 2c00275 fix(gui): process list visible on 1366x768 and 1280x800 screens
 12674a3 docs: auto-update generated docs [skip ci]
@@ -39,6 +41,7 @@ a9d422f feat(distro): MUTHUR OS live ISO, Bare Core preset
 9758b00 perf(gui): load three.js only with the globe
 4a415ec feat(packaging): install content packs; split CLI and desktop packages
 1b5ed33 feat(cli): doctor, config validate, package, permissions and wiki commands
+11a80ca docs: rewrite README with screenshots, quick start and current features
 af4da4b docs: auto-update generated docs [skip ci]
 22baae7 chore: refresh README code stats
 23b4906 docs: auto-update generated docs [skip ci]
@@ -49,6 +52,3 @@ b43a2e1 fix(packaging): build Arch package from source; CLI runs on older Node
 006f4c9 fix(installer): terminal-only muthur commands never start the GUI session
 707c94a chore: keep AGENTS.md private like CLAUDE.md
 2e94a27 test: guard theming against hard-coded accent colours
-25930a0 test: replace source-grep checks with behavioural tests
-abe3849 feat(gui): eDEX-UI memory grid, network module, skewed tabs, theming fixes
-0509b77 fix: stop WebGL context leak, duplicate tab names, and HTML truncation panic
