@@ -1,3 +1,4 @@
+use crate::offline_pack::offline_pack_dir;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -36,26 +37,6 @@ struct Config {
 struct AiConfig {
     model: Option<String>,
     base_url: Option<String>,
-}
-
-fn offline_pack_dir() -> PathBuf {
-    if let Ok(path) = std::env::var("MUTHUR_OFFLINE_DIR") {
-        return PathBuf::from(path);
-    }
-
-    if let Ok(path) = std::env::var("XDG_DATA_HOME") {
-        return PathBuf::from(path).join("muthur").join("offline");
-    }
-
-    let home = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."));
-
-    home.join(".local")
-        .join("share")
-        .join("muthur")
-        .join("offline")
 }
 
 fn query_terms(query: &str) -> Vec<String> {
