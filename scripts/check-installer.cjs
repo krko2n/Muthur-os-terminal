@@ -117,6 +117,58 @@ assertIncludes('scripts/uninstall.sh', 'Are you sure you want to uninstall? (y/N
 assertIncludes('scripts/uninstall.sh', 'maybe_sudo', 'uninstaller uses sudo only when needed');
 assertIncludes('README.md', 'uninstall.sh --prefix', 'README documentation for uninstall --prefix');
 
+// Uninstall must undo the boot setup install.sh writes by default, or the
+// machine keeps booting into commands that no longer exist.
+const uninstall = read('scripts/uninstall.sh');
+assertIncludes('scripts/uninstall.sh', 'AUTOSTART_FILE="$HOME/.config/autostart/muthur-autostart.desktop"', 'uninstaller knows the autostart entry install.sh writes');
+assertIncludes('scripts/uninstall.sh', 'GREETD_CONFIG="/etc/greetd/config.toml"', 'uninstaller knows the greetd config install.sh writes');
+assertIncludes('scripts/uninstall.sh', 'GREETD_BACKUP="/etc/greetd/config.toml.muthur-backup"', 'uninstaller knows the greetd backup');
+assertIncludes('packaging/bin/muthur-ui', 'GREETD_BACKUP="/etc/greetd/config.toml.muthur-backup"', 'muthur-ui and the uninstaller share the greetd backup path');
+assertIncludes('scripts/install.sh', 'Written by the MUTHUR installer', 'installer marks the greetd config it writes');
+assertIncludes('scripts/uninstall.sh', 'GREETD_MARKER="Written by the MUTHUR installer"', 'uninstaller recognises the installer greetd config');
+assertPattern(
+  'scripts/uninstall.sh',
+  /local ui="\$INSTALL_DIR\/muthur-ui"[\s\S]*?"\$ui" disable/,
+  'uninstaller runs the installed muthur-ui disable when present'
+);
+assertPattern(
+  'scripts/uninstall.sh',
+  /undo_boot_setup\(\) \{[\s\S]*?rm -f "\$AUTOSTART_FILE"/,
+  'uninstaller removes the autostart entry itself when muthur-ui is missing'
+);
+assertPattern(
+  'scripts/uninstall.sh',
+  /greetd_points_at_muthur\(\) \{[\s\S]*?grep -qs 'muthur-session' "\$GREETD_CONFIG"/,
+  'uninstaller only touches greetd while its config still starts MUTHUR'
+);
+assertPattern(
+  'scripts/uninstall.sh',
+  /if \[ -f "\$GREETD_BACKUP" \]; then[\s\S]*?maybe_sudo cp "\$GREETD_BACKUP" "\$GREETD_CONFIG"[\s\S]*?return 0/,
+  'uninstaller restores the greetd backup and keeps greetd for the session it served'
+);
+assertPattern(
+  'scripts/uninstall.sh',
+  /if other_wayland_sessions; then[\s\S]*?else[\s\S]*?disable_unit seatd\.service/,
+  'uninstaller keeps seatd when another Wayland session may use it'
+);
+if (/maybe_sudo rm[^\n]*AUTOSTART_FILE/.test(uninstall)) {
+  throw new Error('scripts/uninstall.sh: the autostart entry is in $HOME and must not use sudo');
+}
+const bootUndo = uninstall.lastIndexOf('\nundo_boot_setup');
+if (bootUndo === -1 || bootUndo > uninstall.indexOf('for cmd in $COMMANDS; do')) {
+  throw new Error('scripts/uninstall.sh: undo_boot_setup must run before the commands are removed');
+}
+if (uninstall.indexOf('Are you sure you want to uninstall? (y/N)') > bootUndo) {
+  throw new Error('scripts/uninstall.sh: boot setup must be undone only after the confirmation prompt');
+}
+assertPattern(
+  'scripts/uninstall.sh',
+  /This will remove:[\s\S]*?muthur-autostart\.desktop[\s\S]*?greetd autologin[\s\S]*?Are you sure you want to uninstall/,
+  'uninstaller confirmation lists the boot setup it undoes'
+);
+assertIncludes('README.md', 'muthur-autostart.desktop', 'README documents that uninstall removes the autostart entry');
+assertIncludes('README.md', 'config.toml.muthur-backup', 'README documents the greetd restore on uninstall');
+
 if (install.indexOf('preflight') > install.indexOf('install_deps')) {
   throw new Error('scripts/install.sh: preflight must run before dependency installation');
 }

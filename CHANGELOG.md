@@ -41,6 +41,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 - README rewritten: screenshots, a three-command quick start, start-at-boot and theme status-colour tables, the terminal-only CLI, current tab and globe names, and troubleshooting for blank windows and the boot session. Outdated labels and the manual uninstall list were replaced with `make uninstall`.
 
 ### Fixed
+- Uninstalling no longer leaves the machine booting into MUTHUR commands that are gone: `scripts/uninstall.sh` removes the autostart entry and reverts the greetd autologin (from `/etc/greetd/config.toml.muthur-backup`) before removing the commands.
 - The terminal had no colours and no visible cursor in installed builds: the security policy blocked the styles it needs.
 - Typing lagged by seconds in virtual machines. 56 characters took 11 seconds to arrive, now under one.
 - `kys` failed on every systemd distribution: it called `loginctl poweroff`, which does not exist there.
