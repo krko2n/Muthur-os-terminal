@@ -2,6 +2,15 @@
 
 Auto-generated from git log.
 
+592323b fix(terminal): closing a tab returns to the one used before
+23d3020 fix(terminal): open files and tabs in their folder, show start errors
+648cd54 chore: stop tracking generated Tauri schemas
+090e21a docs: bring README, changelog and roadmap up to date
+0251ea4 fix(desktop): terminal, panels, web tabs, globe and settings
+cb0f82b fix(packaging): kys on systemd, honest offline pack manifest
+59c4c22 feat(packs): real survival field notes, corrected manual
+d758fd8 refactor(backend): split main.rs into modules
+aa0a86e docs: auto-update generated docs [skip ci]
 a361a09 fix(gui): queued terminal commands always wait for Enter
 2ead422 docs: auto-update generated docs [skip ci]
 54f6e7c test(distro): read the mount check from its exit code
@@ -43,12 +52,3 @@ b43a2e1 fix(packaging): build Arch package from source; CLI runs on older Node
 25930a0 test: replace source-grep checks with behavioural tests
 abe3849 feat(gui): eDEX-UI memory grid, network module, skewed tabs, theming fixes
 0509b77 fix: stop WebGL context leak, duplicate tab names, and HTML truncation panic
-a85c800 fix(deps): clear cargo audit and cargo deny failures
-04bd014 docs: add roadmap and refresh README stats
-2519c7b feat(cli): add runnable CLI build with real exit codes
-2fda909 fix(deps): resolve npm audit advisories
-3840b23 docs: add vm smoke checklist
-b89d041 docs: auto-update generated docs [skip ci]
-b3460e2 feat: add survival pack placeholders
-fe8d443 docs: auto-update generated docs [skip ci]
-d54da65 feat: add example terminal game package
