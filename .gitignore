@@ -80,6 +80,7 @@ checkpoints/
 !banner.png
 !src-tauri/icons/**/*.png
 !public/**/*.png
+!docs/screenshots/*.png
 !public/**/*.jpg
 !public/**/*.jpeg
 !docs/images/**/*.png
