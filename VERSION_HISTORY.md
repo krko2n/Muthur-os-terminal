@@ -2,6 +2,7 @@
 
 Auto-generated from git log.
 
+4b9e991 docs: auto-update generated docs [skip ci]
 4cdab2a docs: auto-update generated docs [skip ci]
 592323b fix(terminal): closing a tab returns to the one used before
 23d3020 fix(terminal): open files and tabs in their folder, show start errors
@@ -44,11 +45,10 @@ a9d422f feat(distro): MUTHUR OS live ISO, Bare Core preset
 11a80ca docs: rewrite README with screenshots, quick start and current features
 af4da4b docs: auto-update generated docs [skip ci]
 22baae7 chore: refresh README code stats
+0929b5d docs(readme): fix stats badges after merge
 23b4906 docs: auto-update generated docs [skip ci]
 9ecf7d6 feat: eDEX-style setup tab, keyboard, sounds, status themes and boot-to-MUTHUR
-b2f4ab8 fix(packaging): disable makepkg LTO for the Arch package
-b43a2e1 fix(packaging): build Arch package from source; CLI runs on older Node
-90d48e4 fix(config): CLI reads the same config.toml as the GUI and installer
-006f4c9 fix(installer): terminal-only muthur commands never start the GUI session
-707c94a chore: keep AGENTS.md private like CLAUDE.md
-2e94a27 test: guard theming against hard-coded accent colours
+0fda4d7 fix(deps): update Rust crates with cargo audit advisories
+c065257 fix(deps): resolve npm audit advisories in lockfile
+822e2ea docs(readme): refresh generated stats badges
+bee2b92 docs(readme): restore original line endings
