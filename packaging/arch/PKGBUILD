@@ -51,7 +51,8 @@ package_muthur-cli-git() {
   pkgdesc="MUTHUR terminal-only CLI, offline content packs and tools (no GUI required)"
   depends=('nodejs')
   optdepends=('muthur-os-terminal-git: the MUTHUR desktop app'
-              'curl: download voluntary offline packs with muthur-offline-pack')
+              'curl: download voluntary offline packs with muthur-offline-pack'
+              'kiwix-tools: search an offline Wikipedia archive')
   provides=('muthur-cli')
   conflicts=('muthur-cli')
   cd muthur
@@ -99,6 +100,7 @@ package_muthur-os-terminal-git() {
     'ollama: optional local AI assistant'
     'cage: fullscreen kiosk session host'
     'greetd: boot straight into MUTHUR'
+    'sqlite: show installed offline maps'
   )
   provides=('muthur-os-terminal')
   conflicts=('muthur-os-terminal' 'muthur-os-terminal-bin')
