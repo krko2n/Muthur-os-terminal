@@ -66,8 +66,13 @@ impl PtyManager {
         Self::default()
     }
 
-    /// Starts the user's shell. Output is held until [`Self::attach`].
-    pub fn create_session<F>(&mut self, on_event: F) -> anyhow::Result<SessionId>
+    /// Starts the user's shell in `cwd`, or where MUTHUR was started when that
+    /// folder does not exist. Output is held until [`Self::attach`].
+    pub fn create_session<F>(
+        &mut self,
+        cwd: Option<PathBuf>,
+        on_event: F,
+    ) -> anyhow::Result<SessionId>
     where
         F: Fn(&SessionId, PtyEvent) + Send + 'static,
     {
@@ -83,7 +88,7 @@ impl PtyManager {
                 None => cmd.env_remove(name),
             }
         }
-        if let Some(dir) = starting_dir() {
+        if let Some(dir) = cwd.filter(|dir| dir.is_dir()).or_else(starting_dir) {
             cmd.cwd(dir);
         }
         self.spawn(cmd, on_event)

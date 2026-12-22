@@ -110,6 +110,34 @@ describe('interface', { concurrency: 4 }, () => {
     await page.close();
   });
 
+  test('files open in their own folder, and the tab closes with the editor', async () => {
+    const page = await open({ override: "detect_editor: () => 'nano'" });
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('open-file', { detail: "/home/tester/it's/a b.md" })));
+    await page.getByRole('tab', { name: 'EDIT:a b.md' }).waitFor();
+    await page.waitForFunction(() => window.__calls.some(([name]) => name === 'write_to_terminal'));
+    assert.equal(await typed(page), "exec nano -- '/home/tester/it'\\''s/a b.md'\r");
+    assert.equal((await calls(page, 'create_terminal_session')).at(-1).cwd, "/home/tester/it's");
+    const { sessionId } = (await calls(page, 'attach_terminal_session')).at(-1);
+    await page.evaluate((id) => window.__emit(`terminal-closed-${id}`, 0), sessionId);
+    await page.waitForFunction(() => document.querySelectorAll('[aria-label="Sessions"] [role=tab]').length === 1);
+    assert.match(await activeTab(page), /TERM-1/);
+    await page.close();
+  });
+
+  test('a shell that cannot start says why and can be retried', async () => {
+    const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+    await page.addInitScript({ path: path.join(__dirname, 'backend-stub.js') });
+    await page.addInitScript(`
+      let broken = true;
+      window.__override = { create_terminal_session: () => { if (broken) { broken = false; throw 'no pty left'; } return 'shell-x'; } };
+      localStorage.setItem('muthur-interface-settings', JSON.stringify({ firstRunComplete: true, bootPreset: 'silent', audioEnabled: false }));`);
+    await page.goto(origin);
+    await page.getByText('no pty left').waitFor({ timeout: 30_000 });
+    await page.getByRole('button', { name: 'TRY AGAIN' }).click();
+    await page.getByRole('tab', { name: 'TERM-1' }).waitFor();
+    await page.close();
+  });
+
   test('a fullscreen game leaves the shells alone', async () => {
     const page = await open();
     await page.getByRole('button', { name: 'VOID CARDS' }).click();

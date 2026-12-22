@@ -92,8 +92,8 @@ async function useWebglRenderer(terminal: XTerm) {
 }
 
 /** Starts a shell inside `host`. Nothing is printed before `start()`. */
-export async function openShell(host: HTMLElement, events: ShellEvents): Promise<ShellHandle> {
-  const id = await invoke<string>('create_terminal_session');
+export async function openShell(host: HTMLElement, events: ShellEvents, folder?: string): Promise<ShellHandle> {
+  const id = await invoke<string>('create_terminal_session', { cwd: folder ?? null });
 
   const terminal = new XTerm({
     ...terminalAppearance(),

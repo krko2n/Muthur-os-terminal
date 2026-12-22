@@ -17,6 +17,7 @@ use ai::OllamaClient;
 use pty::{PtyEvent, PtyManager, SessionId};
 use std::collections::HashSet;
 use std::io::Write;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use system::SystemMonitor;
@@ -56,11 +57,12 @@ async fn wait_for_ai_cancel(cancelled: Arc<Mutex<HashSet<String>>>, request_id: 
 async fn create_terminal_session(
     state: State<'_, AppState>,
     window: Window,
+    cwd: Option<String>,
 ) -> Result<String, String> {
     let manager = state.pty_manager.clone();
     let mut pty = state.pty_manager.lock().map_err(|e| e.to_string())?;
     let session_id = pty
-        .create_session(move |id, event| {
+        .create_session(cwd.map(PathBuf::from), move |id, event| {
             let _ = match event {
                 PtyEvent::Output(text) => window.emit(&format!("terminal-output-{id}"), text),
                 PtyEvent::Cwd(path) => window.emit(&format!("terminal-cwd-{id}"), path),

@@ -17,6 +17,12 @@ type Session =
   | { id: string; name: string; type: 'settings' }
   | { id: string; name: string; type: 'game'; gameId: GameId };
 
+interface ShellOptions {
+  command?: string;
+  title?: string;
+  folder?: string;
+}
+
 /** A shell that ends sooner than this probably failed to start. */
 const FAILED_START_MS = 1500;
 
@@ -54,6 +60,7 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
   const hostRef = useRef<HTMLDivElement>(null);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [startError, setStartError] = useState('');
   // Tab numbers only go up: numbering by tab count reuses a name after a close.
   const tabNumber = useRef(0);
   // Current values for listeners that outlive a render.
@@ -98,10 +105,12 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
   }, [updateSessions]);
 
   // `command` replaces the shell, so the tab closes when the program does.
-  const startShell = useCallback(async (command?: string, title?: string) => {
+  // Without a folder, a new tab opens where the current one is.
+  const startShell = useCallback(async ({ command, title, folder = activeShell()?.cwd() }: ShellOptions = {}) => {
     const host = hostRef.current;
     if (!host) return;
     const startedAt = Date.now();
+    setStartError('');
     try {
       const shell: ShellHandle = await openShell(host, {
         onCwd: (cwd) => {
@@ -118,13 +127,14 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
           // Restarting at once would loop forever on a broken shell setup.
           else shell.offerRestart(`[Shell ended with code ${code}. Press Enter to start a new one]`, replace);
         },
-      });
+      }, folder);
       const name = title ?? `TERM-${++tabNumber.current}`;
       addSession({ id: shell.id, name, type: 'shell', shell });
       await shell.start();
       if (command) await invoke('write_to_terminal', { sessionId: shell.id, data: `exec ${command}\r` });
     } catch (error) {
       console.error('Failed to start a shell:', error);
+      setStartError(String(error));
       playSound('error', 0.12);
     }
   }, [addSession, closeSession]);
@@ -201,7 +211,13 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
         const path = (event as CustomEvent).detail;
         if (typeof path !== 'string') return;
         const editor = await invoke<string>('detect_editor');
-        await startShell(`${editor} -- ${shellQuote(path)}`, `EDIT:${path.split('/').pop()}`);
+        const cut = path.lastIndexOf('/');
+        await startShell({
+          command: `${editor} -- ${shellQuote(path)}`,
+          title: `EDIT:${path.slice(cut + 1)}`,
+          // The file manager follows the active shell; stay where the file is.
+          folder: path.slice(0, cut) || '/',
+        });
       }],
       // The backend only types the cd when the shell is waiting for input.
       ['fs-cd', (event) => {
@@ -293,6 +309,13 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
 
       <div className="flex-1 min-h-0 relative overflow-hidden">
         <div ref={hostRef} className="absolute inset-0" />
+        {startError && !sessions.length && (
+          <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center font-mono text-sm">
+            <span className="status-danger tracking-widest">THE SHELL COULD NOT START</span>
+            <span className="text-muthur-secondary max-w-[60ch] break-words">{startError}</span>
+            <TabBarButton label="TRY AGAIN" onClick={() => void startShell()} />
+          </div>
+        )}
         {/* Every tab stays mounted, so pages, games and forms keep their state. */}
         {sessions.map((session) => session.type !== 'shell' && (
           <div key={session.id} className={`absolute inset-0 ${session.id === activeId ? '' : 'hidden'}`}>
