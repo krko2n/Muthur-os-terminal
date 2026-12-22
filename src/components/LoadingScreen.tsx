@@ -167,7 +167,7 @@ export default function LoadingScreen({ onComplete, bootPreset = 'core' }: Loadi
           style={{ opacity: logoOpacity, transition: 'opacity 1s ease-in' }}
         >
           <MuthurLogo size="12vh" color="var(--color-accent)" shadowColor="rgba(var(--color-r),var(--color-g),var(--color-b),0.08)" />
-          <div className="text-muthur-primary font-display text-[1.2vh] tracking-[0.5em] uppercase opacity-70 animate-pulse">
+          <div className="text-muthur-primary font-display text-[max(10.5px,1.2vh)] tracking-[0.5em] uppercase opacity-70 animate-pulse">
             CORE WAKE
           </div>
         </div>
@@ -196,7 +196,7 @@ export default function LoadingScreen({ onComplete, bootPreset = 'core' }: Loadi
         <div className="shrink-0 flex items-center justify-between border-b border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.18)] pb-4 mb-5">
           <div>
             <div className="text-muthur-primary font-display text-[2.2vh] tracking-[0.25em]">{title}</div>
-            <div className="text-muthur-secondary text-[1.1vh] tracking-[0.25em] opacity-50 mt-1">{subtitle}</div>
+            <div className="text-muthur-secondary text-[max(10.5px,1.1vh)] tracking-[0.25em] opacity-50 mt-1">{subtitle}</div>
           </div>
           <div className="text-muthur-primary tabular-nums text-[1.4vh]">{bootProgress}%</div>
         </div>
@@ -228,7 +228,7 @@ export default function LoadingScreen({ onComplete, bootPreset = 'core' }: Loadi
               style={{ width: `${bootProgress}%` }}
             />
           </div>
-          <div className="mt-2 flex justify-between text-[1vh] text-muthur-secondary opacity-45 tracking-[0.2em]">
+          <div className="mt-2 flex justify-between text-[max(10.5px,1vh)] text-muthur-secondary opacity-45 tracking-[0.2em]">
             <span>WAKE</span>
             <span>VERIFY</span>
             <span>HANDOFF</span>

@@ -1,71 +1,92 @@
 import { useEffect, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { playSound } from '../audio';
 
-interface ShutdownScreenProps {
-  open: boolean;
-  onCancel: () => void;
-}
+type Action = 'poweroff' | 'reboot' | 'exit';
 
-const STEPS = [
-  'closing web channel',
-  'parking orbital display',
-  'saving interface registers',
-  'flushing mission log',
-  'standing by for system power command',
+const COUNTDOWN_SECONDS = 5;
+
+const ACTIONS: Array<{ id: Action; label: string; doing: string; body: string }> = [
+  { id: 'poweroff', label: 'POWER OFF', doing: 'POWERING OFF', body: 'Shuts this machine down.' },
+  { id: 'reboot', label: 'RESTART', doing: 'RESTARTING', body: 'Restarts this machine.' },
+  { id: 'exit', label: 'LEAVE MUTHUR', doing: 'CLOSING MUTHUR', body: 'Closes the interface. The system keeps running.' },
 ];
 
-export default function ShutdownScreen({ open, onCancel }: ShutdownScreenProps) {
-  const [progress, setProgress] = useState(0);
+/** Power menu with a countdown, so a wrong click can be taken back. */
+export default function ShutdownScreen({ open, onCancel }: { open: boolean; onCancel: () => void }) {
+  return open ? <PowerMenu onCancel={onCancel} /> : null;
+}
+
+function PowerMenu({ onCancel }: { onCancel: () => void }) {
+  const [action, setAction] = useState<(typeof ACTIONS)[number] | null>(null);
+  const [left, setLeft] = useState(COUNTDOWN_SECONDS);
+  const [error, setError] = useState('');
 
   useEffect(() => {
-    if (!open) {
-      setProgress(0);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      onCancel();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [onCancel]);
+
+  useEffect(() => {
+    if (!action) return;
+    if (left === 0) {
+      invoke('power_action', { action: action.id }).catch((reason) => {
+        setError(String(reason));
+        setAction(null);
+        playSound('error', 0.12);
+      });
       return;
     }
-    playSound('orbit', 0.08);
-    const timer = window.setInterval(() => {
-      setProgress(prev => Math.min(100, prev + 4));
-    }, 160);
-    return () => window.clearInterval(timer);
-  }, [open]);
+    playSound('switch', 0.08);
+    const timer = window.setTimeout(() => setLeft(left - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [action, left]);
 
-  if (!open) return null;
-
-  const activeStep = Math.min(STEPS.length - 1, Math.floor((progress / 100) * STEPS.length));
+  const start = (next: (typeof ACTIONS)[number]) => {
+    setError('');
+    setLeft(COUNTDOWN_SECONDS);
+    setAction(next);
+  };
 
   return (
-    <div className="fixed inset-0 z-[9700] bg-[var(--color-bg)] flex items-center justify-center p-[5vh]">
-      <div className="w-full max-w-[760px] border-2 border-muthur-primary p-[2vh] bg-[rgba(0,0,0,0.2)] bios-window">
-        <div className="text-center text-[3.4vh] font-display tracking-[0.18em] text-muthur-primary text-glow">
-          SYSTEM POWERDOWN
-        </div>
-        <div className="mt-[1.2vh] text-center text-[1.1vh] text-muthur-secondary opacity-55 tracking-[0.22em]">
-          SAFE SHUTDOWN SEQUENCE
-        </div>
-
-        <div className="mt-[2vh] h-[1.1vh] bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.08)] border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.22)]">
-          <div className="h-full bg-muthur-primary transition-all" style={{ width: `${progress}%` }} />
-        </div>
-
-        <div className="mt-[1.5vh] grid grid-cols-1 gap-[0.55vh]">
-          {STEPS.map((step, index) => (
-            <div key={step} className={`flex justify-between border px-[0.8vh] py-[0.45vh] text-[1vh] ${
-              index <= activeStep ? 'border-muthur-primary text-muthur-primary' : 'border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.12)] text-muthur-secondary opacity-45'
-            }`}>
-              <span>{String(index + 1).padStart(2, '0')} {step}</span>
-              <span>{index < activeStep ? 'DONE' : index === activeStep ? 'RUN' : 'WAIT'}</span>
+    <div role="dialog" aria-label="Power" className="deck fixed inset-0 z-[9700] flex items-center justify-center" style={{ background: 'var(--color-bg)' }}>
+      <div className="w-[min(46em,90vw)] flex flex-col gap-[1.2em] border border-muthur-primary p-[2em]">
+        <h2 className="text-center text-[2em] font-display tracking-[0.2em] text-muthur-primary text-glow">
+          {action ? action.doing : 'POWER'}
+        </h2>
+        {action ? (
+          <>
+            <p className="text-center text-[1.2em] text-muthur-secondary tabular-nums" aria-live="polite">
+              {left > 0 ? `in ${left} second${left === 1 ? '' : 's'}` : 'now'}
+            </p>
+            <div className="h-[0.5em] bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.12)]">
+              <div className="h-full bg-muthur-primary transition-all duration-1000 ease-linear" style={{ width: `${((COUNTDOWN_SECONDS - left) / COUNTDOWN_SECONDS) * 100}%` }} />
             </div>
-          ))}
-        </div>
-
-        <div className="mt-[2vh] grid grid-cols-2 gap-[1vh]">
-          <button onClick={onCancel} className="h-[3.4vh] border border-muthur-primary text-muthur-primary tracking-widest">
-            CANCEL
-          </button>
-          <div className="h-[3.4vh] border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.2)] text-muthur-secondary opacity-65 flex items-center justify-center tracking-widest text-[1vh]">
-            RUN TERMINAL COMMAND: kys
+          </>
+        ) : (
+          <div className="grid gap-[0.6em]">
+            {ACTIONS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => start(item)}
+                className="text-left px-[1em] py-[0.7em] border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.25)] hover:border-muthur-primary hover:bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.08)]"
+              >
+                <span className="block text-[1.1em] tracking-wider text-muthur-primary">{item.label}</span>
+                <span className="text-[0.95em] text-muthur-secondary opacity-80">{item.body} Unsaved work is lost.</span>
+              </button>
+            ))}
           </div>
-        </div>
+        )}
+        {error && <p className="status-danger">{error}</p>}
+        <button type="button" autoFocus onClick={onCancel} className="self-center px-[2em] py-[0.5em] border border-muthur-primary text-muthur-primary tracking-widest">
+          CANCEL (ESC)
+        </button>
       </div>
     </div>
   );

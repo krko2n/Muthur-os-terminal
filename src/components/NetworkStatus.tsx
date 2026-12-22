@@ -68,11 +68,11 @@ export default function NetworkStatus({ systemStats }: NetworkStatusProps) {
 
   return (
     <div className="shrink-0 flex flex-col gap-[0.4vh]">
-      <div className="text-[1.1vh] tracking-widest opacity-50 flex justify-between panel-header-bracket border-t border-muthur-border pt-[0.4vh]">
+      <div className="text-[max(10.5px,1.15vh)] tracking-widest opacity-75 flex justify-between panel-header-bracket border-t border-muthur-border pt-[0.4vh]">
         <span>NETWORK</span>
         <span className={online ? 'status-ok' : 'status-danger'}>{online ? 'ONLINE' : 'OFFLINE'}</span>
       </div>
-      <div className="flex justify-between text-[1.0vh] tabular-nums">
+      <div className="flex justify-between text-[max(10.5px,1.1vh)] tabular-nums">
         <span className="text-muthur-primary">DOWN {net ? formatRate(net.rx_speed) : '--'}</span>
         <span className="text-muthur-secondary">UP {net ? formatRate(net.tx_speed) : '--'}</span>
       </div>

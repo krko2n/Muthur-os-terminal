@@ -8,18 +8,19 @@ mod crash;
 mod fetch;
 mod files;
 mod offline_pack;
+mod power;
 mod pty;
 mod render_profile;
 mod system;
 
 use ai::OllamaClient;
-use pty::{PtyManager, SessionId};
+use pty::{PtyEvent, PtyManager, SessionId};
 use std::collections::HashSet;
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use system::SystemMonitor;
-use tauri::{Manager, State, Window};
+use tauri::{Emitter, Manager, State, WebviewWindowBuilder, Window};
 
 pub struct AppState {
     pty_manager: Arc<Mutex<PtyManager>>,
@@ -50,14 +51,57 @@ async fn wait_for_ai_cancel(cancelled: Arc<Mutex<HashSet<String>>>, request_id: 
     }
 }
 
+/// Starts a shell. Its output is held until `attach_terminal_session`.
 #[tauri::command]
 async fn create_terminal_session(
     state: State<'_, AppState>,
     window: Window,
 ) -> Result<String, String> {
+    let manager = state.pty_manager.clone();
     let mut pty = state.pty_manager.lock().map_err(|e| e.to_string())?;
-    let session_id = pty.create_session(window).map_err(|e| e.to_string())?;
+    let session_id = pty
+        .create_session(move |id, event| {
+            let _ = match event {
+                PtyEvent::Output(text) => window.emit(&format!("terminal-output-{id}"), text),
+                PtyEvent::Cwd(path) => window.emit(&format!("terminal-cwd-{id}"), path),
+                PtyEvent::Closed(code) => {
+                    if let Ok(mut pty) = manager.lock() {
+                        pty.forget_session(id);
+                    }
+                    window.emit(&format!("terminal-closed-{id}"), code)
+                }
+            };
+        })
+        .map_err(|e| e.to_string())?;
     Ok(session_id.to_string())
+}
+
+#[tauri::command]
+async fn attach_terminal_session(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<(), String> {
+    let mut pty = state.pty_manager.lock().map_err(|e| e.to_string())?;
+    pty.attach(&SessionId::from(session_id))
+        .map_err(|e| e.to_string())
+}
+
+fn write_to_session(
+    state: &State<'_, AppState>,
+    session_id: &SessionId,
+    data: &str,
+) -> Result<(), String> {
+    // Take the session's writer without holding the global lock while writing
+    let writer = {
+        let pty = state.pty_manager.lock().map_err(|e| e.to_string())?;
+        pty.get_writer(session_id)
+            .ok_or_else(|| "Session not found".to_string())?
+    };
+    let mut writer = writer.lock().map_err(|e| e.to_string())?;
+    writer
+        .write_all(data.as_bytes())
+        .and_then(|()| writer.flush())
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -66,16 +110,29 @@ async fn write_to_terminal(
     session_id: String,
     data: String,
 ) -> Result<(), String> {
+    write_to_session(&state, &SessionId::from(session_id), &data)
+}
+
+/// Moves the shell to `path`. Returns false, and types nothing, while a
+/// program is running in that terminal.
+#[tauri::command]
+async fn change_terminal_directory(
+    state: State<'_, AppState>,
+    session_id: String,
+    path: String,
+) -> Result<bool, String> {
     let sid = SessionId::from(session_id);
-    // Get the per-session writer without holding the global lock during write
-    let writer = {
-        let pty = state.pty_manager.lock().map_err(|e| e.to_string())?;
-        pty.get_writer(&sid)
-            .ok_or_else(|| "Session not found".to_string())?
-    };
-    let mut w = writer.lock().map_err(|e| e.to_string())?;
-    w.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
-    Ok(())
+    let at_prompt = state
+        .pty_manager
+        .lock()
+        .map_err(|e| e.to_string())?
+        .is_at_prompt(&sid);
+    if !at_prompt {
+        return Ok(false);
+    }
+    let line = pty::cd_command(&path).ok_or_else(|| "Unsupported folder name".to_string())?;
+    write_to_session(&state, &sid, &line)?;
+    Ok(true)
 }
 
 #[tauri::command]
@@ -86,9 +143,8 @@ async fn resize_terminal(
     rows: u16,
 ) -> Result<(), String> {
     let mut pty = state.pty_manager.lock().map_err(|e| e.to_string())?;
-    let sid = SessionId::from(session_id);
-    pty.resize(sid, cols, rows).map_err(|e| e.to_string())?;
-    Ok(())
+    pty.resize(&SessionId::from(session_id), cols, rows)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -97,9 +153,8 @@ async fn close_terminal_session(
     session_id: String,
 ) -> Result<(), String> {
     let mut pty = state.pty_manager.lock().map_err(|e| e.to_string())?;
-    let sid = SessionId::from(session_id);
-    pty.close_session(sid).map_err(|e| e.to_string())?;
-    Ok(())
+    pty.close_session(&SessionId::from(session_id))
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -232,41 +287,6 @@ async fn get_hardware_info() -> Result<serde_json::Value, String> {
     }))
 }
 
-#[tauri::command]
-async fn get_network_connections() -> Result<Vec<serde_json::Value>, String> {
-    let output = std::process::Command::new("ss")
-        .args(["-tun", "--no-header"])
-        .output()
-        .map_err(|e| e.to_string())?;
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let mut connections = Vec::new();
-
-    for line in stdout.lines() {
-        let parts: Vec<&str> = line.split_whitespace().collect();
-        if parts.len() >= 5 && parts[0] == "ESTAB" {
-            let peer = parts[4];
-            if let Some(ip) = peer.rsplit(':').nth(1) {
-                let ip_clean = ip.trim_start_matches('[').trim_end_matches(']');
-                if !ip_clean.starts_with("127.")
-                    && !ip_clean.starts_with("::1")
-                    && !ip_clean.starts_with("0.0.0.0")
-                    && !ip_clean.is_empty()
-                {
-                    connections.push(serde_json::json!({
-                        "ip": ip_clean,
-                        "port": peer.rsplit(':').next().unwrap_or("0"),
-                        "state": "ESTABLISHED"
-                    }));
-                }
-            }
-        }
-    }
-
-    connections.truncate(50);
-    Ok(connections)
-}
-
 fn main() {
     // Initialize crash handler
     crash::init_crash_handler();
@@ -286,32 +306,42 @@ fn main() {
                 ai_cancelled,
             });
 
+            // Built here rather than from the config file because copy and
+            // paste need clipboard access, which the config cannot turn on.
+            for config in &app.config().app.windows {
+                WebviewWindowBuilder::from_config(app, config)?
+                    .enable_clipboard_access()
+                    .build()?;
+            }
+
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             create_terminal_session,
+            attach_terminal_session,
+            change_terminal_directory,
             render_profile::get_render_profile,
             write_to_terminal,
             resize_terminal,
             close_terminal_session,
             get_system_stats,
             offline_pack::get_offline_pack_status,
+            offline_pack::read_map_tile,
             files::list_directory,
             ai_suggest_command,
             ai_chat,
             cancel_ai_request,
             search_offline_wiki,
             get_ai_status,
-            files::get_current_dir,
+            files::get_session_info,
             fetch::fetch_json,
             fetch::fetch_url,
             fetch::fetch_url_structured,
             fetch::render_image_ascii,
             fetch::render_image_color_ascii,
             files::detect_editor,
-            files::open_file_external,
             get_hardware_info,
-            get_network_connections,
+            power::power_action,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

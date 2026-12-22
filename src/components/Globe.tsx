@@ -1,11 +1,16 @@
-import { useRef, useState, useMemo, useEffect, Component, ReactNode } from 'react';
-import { useThemeAccent } from '../hooks/useThemeAccent';
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { feature } from 'topojson-client';
 import { invoke } from '@tauri-apps/api/core';
 import { playSound } from '../audio';
-import { GAME_REGISTRY, GameId } from './games';
+import {
+  describeQuake, describeStation, facingRotation, ISS_URL, onSphere, parseQuakes, parseStation, QUAKES_URL,
+  type Quake, type StationPosition,
+} from '../core/globeFeeds';
+import { useSafeRender } from '../hooks/useSafeRender';
+import { useThemeAccent } from '../hooks/useThemeAccent';
+import { GAME_REGISTRY } from './games';
 
 class WebGLErrorBoundary extends Component<{ children: ReactNode; fallback: ReactNode }, { hasError: boolean }> {
   state = { hasError: false };
@@ -31,441 +36,315 @@ export function isWebGLAvailable(): boolean {
   return webglAvailable;
 }
 
-type GlobeMode = 'events' | 'orbitals' | 'cyber';
+type GlobeMode = 'quakes' | 'station';
 
-interface SignalNode {
-  lat: number;
-  lng: number;
-  label: string;
-}
+const RADIUS = 2;
+const QUAKE_REFRESH_MS = 10 * 60_000;
+const STATION_REFRESH_MS = 10_000;
+const TRAIL_LENGTH = 90;
 
-interface ConflictArea {
-  lat: number;
-  lng: number;
-  count: number;
-  country: string;
-}
-
-function latLngToVector3(lat: number, lng: number, radius: number): THREE.Vector3 {
-  const phi = (90 - lat) * (Math.PI / 180);
-  const theta = (lng + 180) * (Math.PI / 180);
-  return new THREE.Vector3(
-    -(radius * Math.sin(phi) * Math.cos(theta)),
-    radius * Math.cos(phi),
-    radius * Math.sin(phi) * Math.sin(theta)
-  );
-}
-
-const occludedVertexShader = `
-  varying float vVisibility;
+// Fades everything on the far side, so the globe reads as solid without
+// drawing a sphere.
+const FACING = `
+  varying float vFacing;
+  float facing(vec3 local) {
+    vec4 world = modelMatrix * vec4(local, 1.0);
+    return dot(normalize(world.xyz), normalize(cameraPosition - world.xyz));
+  }
+`;
+const LINE_VERTEX = `${FACING}
   void main() {
-    vec4 worldPos = modelMatrix * vec4(position, 1.0);
-    vec3 worldNormal = normalize(worldPos.xyz);
-    vec3 viewDir = normalize(cameraPosition - worldPos.xyz);
-    vVisibility = dot(worldNormal, viewDir);
+    vFacing = facing(position);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
-
-const occludedFragmentShader = `
+const LINE_FRAGMENT = `
   uniform vec3 uColor;
-  uniform float uBaseOpacity;
-  varying float vVisibility;
+  uniform float uOpacity;
+  varying float vFacing;
   void main() {
-    if (vVisibility < 0.0) discard;
-    float alpha = smoothstep(0.0, 0.15, vVisibility) * uBaseOpacity;
-    gl_FragColor = vec4(uColor, alpha);
+    if (vFacing < 0.0) discard;
+    gl_FragColor = vec4(uColor, smoothstep(0.0, 0.15, vFacing) * uOpacity);
+  }
+`;
+const POINT_VERTEX = `${FACING}
+  attribute float size;
+  uniform float uPulse;
+  void main() {
+    vFacing = facing(position);
+    gl_PointSize = size * uPulse;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+const POINT_FRAGMENT = `
+  uniform vec3 uColor;
+  varying float vFacing;
+  void main() {
+    if (vFacing < 0.02) discard;
+    float d = length(gl_PointCoord - 0.5) * 2.0;
+    if (d > 1.0) discard;
+    float core = 1.0 - smoothstep(0.25, 0.4, d);
+    float ring = smoothstep(0.7, 0.8, d) * (1.0 - smoothstep(0.92, 1.0, d));
+    gl_FragColor = vec4(uColor, max(core, ring * 0.8));
   }
 `;
 
-function OccludedLine({ points, color, opacity = 0.7 }: { points: THREE.Vector3[]; color: string; opacity?: number }) {
-  const material = useMemo(() => {
-    return new THREE.ShaderMaterial({
-      vertexShader: occludedVertexShader,
-      fragmentShader: occludedFragmentShader,
-      uniforms: {
-        uColor: { value: new THREE.Color(color) },
-        uBaseOpacity: { value: opacity },
-      },
-      transparent: true,
-      depthWrite: false,
-    });
-  }, [color, opacity]);
+type Position = [number, number, number];
 
+/** Joins many outlines into one list of segments: one draw call for all. */
+function toSegments(outlines: Position[][]): Float32Array {
+  const count = outlines.reduce((sum, line) => sum + Math.max(0, line.length - 1), 0);
+  const data = new Float32Array(count * 6);
+  let at = 0;
+  for (const line of outlines) {
+    for (let i = 1; i < line.length; i++) {
+      data.set(line[i - 1], at);
+      data.set(line[i], at + 3);
+      at += 6;
+    }
+  }
+  return data;
+}
+
+function gridOutlines(): Position[][] {
+  const steps = Array.from({ length: 73 }, (_, i) => i * 5);
+  const parallels = [-75, -60, -45, -30, -15, 0, 15, 30, 45, 60, 75].map((lat) => steps.map((lng) => onSphere(lat, lng - 180, RADIUS)));
+  const meridians = Array.from({ length: 24 }, (_, i) => i * 15 - 180)
+    .map((lng) => Array.from({ length: 37 }, (_, i) => onSphere(i * 5 - 90, lng, RADIUS)));
+  return [...parallels, ...meridians];
+}
+
+function Lines({ segments, color, opacity, reveal }: { segments: Float32Array; color: string; opacity: number; reveal?: boolean }) {
   const geometry = useMemo(() => {
-    return new THREE.BufferGeometry().setFromPoints(points);
+    const next = new THREE.BufferGeometry();
+    next.setAttribute('position', new THREE.BufferAttribute(segments, 3));
+    if (reveal) next.setDrawRange(0, 0);
+    return next;
+  }, [segments, reveal]);
+  const uniforms = useMemo(() => ({ uColor: { value: new THREE.Color() }, uOpacity: { value: opacity } }), [opacity]);
+  uniforms.uColor.value.set(color);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+
+  // Draws the outlines in over about a second and a half.
+  useFrame((_, delta) => {
+    const total = segments.length / 3;
+    const drawn = geometry.drawRange.count;
+    if (!reveal || drawn >= total) return;
+    const step = Math.ceil((total * Math.min(delta, 0.25)) / 1.5 / 2) * 2;
+    geometry.setDrawRange(0, Math.min(total, drawn + step));
+  });
+
+  return (
+    <lineSegments geometry={geometry}>
+      <shaderMaterial vertexShader={LINE_VERTEX} fragmentShader={LINE_FRAGMENT} uniforms={uniforms} transparent depthWrite={false} />
+    </lineSegments>
+  );
+}
+
+function Markers({ points, color }: { points: Array<{ position: Position; size: number }>; color: string }) {
+  const geometry = useMemo(() => {
+    const next = new THREE.BufferGeometry();
+    next.setAttribute('position', new THREE.BufferAttribute(new Float32Array(points.flatMap((point) => point.position)), 3));
+    next.setAttribute('size', new THREE.BufferAttribute(new Float32Array(points.map((point) => point.size)), 1));
+    return next;
   }, [points]);
-
-  return <primitive object={new THREE.Line(geometry, material)} />;
-}
-
-function OccludedDot({ position, color, size = 0.03 }: { position: THREE.Vector3; color: string; size?: number }) {
-  const meshRef = useRef<THREE.Mesh>(null);
-  const { camera } = useThree();
-
-  useFrame(() => {
-    if (!meshRef.current) return;
-    const worldPos = new THREE.Vector3();
-    meshRef.current.getWorldPosition(worldPos);
-    const dirToCamera = camera.position.clone().normalize();
-    const dotNormal = worldPos.clone().normalize();
-    const d = dotNormal.dot(dirToCamera);
-    (meshRef.current.material as THREE.MeshBasicMaterial).opacity = d > 0.05 ? 0.9 : 0;
+  const uniforms = useMemo(() => ({ uColor: { value: new THREE.Color() }, uPulse: { value: 1 } }), []);
+  uniforms.uColor.value.set(color);
+  useEffect(() => () => geometry.dispose(), [geometry]);
+  useFrame(({ clock }) => {
+    uniforms.uPulse.value = 1 + 0.12 * Math.sin(clock.elapsedTime * 3);
   });
 
   return (
-    <mesh ref={meshRef} position={position}>
-      <sphereGeometry args={[size, 8, 8]} />
-      <meshBasicMaterial color={color} transparent opacity={0.9} />
-    </mesh>
+    <points geometry={geometry}>
+      <shaderMaterial vertexShader={POINT_VERTEX} fragmentShader={POINT_FRAGMENT} uniforms={uniforms} transparent depthWrite={false} />
+    </points>
   );
 }
 
-function ConflictCircle({ center, radius: areaRadius, color, globeRadius }: { center: [number, number]; radius: number; color: string; globeRadius: number }) {
-  const points = useMemo(() => {
-    const pts: THREE.Vector3[] = [];
-    const segments = 24;
-    for (let i = 0; i <= segments; i++) {
-      const angle = (i / segments) * Math.PI * 2;
-      const lat = center[0] + Math.cos(angle) * areaRadius;
-      const lng = center[1] + Math.sin(angle) * areaRadius / Math.cos(center[0] * Math.PI / 180);
-      pts.push(latLngToVector3(lat, lng, globeRadius * 1.005));
-    }
-    return pts;
-  }, [center, areaRadius, globeRadius]);
-
-  return <OccludedLine points={points} color={color} opacity={0.6} />;
+/** Draws at a fixed pace instead of on every screen refresh. */
+function Pace({ fps }: { fps: number }) {
+  const invalidate = useThree((state) => state.invalidate);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (!document.hidden) invalidate();
+    }, 1000 / fps);
+    return () => window.clearInterval(timer);
+  }, [fps, invalidate]);
+  return null;
 }
 
-function RotatingGlobe({ mode, worldLines, conflicts, signalNodes }: { mode: GlobeMode; worldLines: THREE.Vector3[][]; conflicts: ConflictArea[]; signalNodes: SignalNode[] }) {
+interface SceneProps {
+  land: Float32Array;
+  mode: GlobeMode;
+  quakes: Quake[];
+  trail: StationPosition[];
+}
+
+function Scene({ land, mode, quakes, trail }: SceneProps) {
   const accent = useThemeAccent();
-  const groupRef = useRef<THREE.Group>(null);
+  const group = useRef<THREE.Group>(null);
+  const grid = useMemo(() => toSegments(gridOutlines()), []);
+  const station = trail[trail.length - 1];
 
-  useFrame((_state, delta) => {
-    if (groupRef.current) {
-      groupRef.current.rotation.y += delta * 0.03;
+  useFrame((_, delta) => {
+    const globe = group.current;
+    if (!globe) return;
+    if (mode === 'station' && station) {
+      // Turn to the station by the shortest way and stay with it.
+      const target = facingRotation(station.lng);
+      const gap = Math.atan2(Math.sin(target - globe.rotation.y), Math.cos(target - globe.rotation.y));
+      globe.rotation.y += gap * Math.min(1, delta * 2);
+    } else {
+      globe.rotation.y += Math.min(delta, 0.5) * 0.06;
     }
   });
 
-  const radius = 2;
-
-  const gridLines = useMemo(() => {
-    const lines: THREE.Vector3[][] = [];
-    const segments = 72;
-
-    for (let i = 1; i < 12; i++) {
-      const lat = (i / 12 - 0.5) * Math.PI;
-      const points = [];
-      const r = Math.cos(lat) * radius;
-      const y = Math.sin(lat) * radius;
-      for (let j = 0; j <= segments; j++) {
-        const lng = (j / segments) * Math.PI * 2;
-        points.push(new THREE.Vector3(Math.cos(lng) * r, y, Math.sin(lng) * r));
-      }
-      lines.push(points);
-    }
-
-    for (let i = 0; i < 24; i++) {
-      const lng = (i / 24) * Math.PI * 2;
-      const points = [];
-      for (let j = 0; j <= segments; j++) {
-        const lat = (j / segments - 0.5) * Math.PI;
-        const r = Math.cos(lat) * radius;
-        const y = Math.sin(lat) * radius;
-        points.push(new THREE.Vector3(Math.cos(lng) * r, y, Math.sin(lng) * r));
-      }
-      lines.push(points);
-    }
-
-    return lines;
-  }, []);
+  const quakeMarkers = useMemo(() => quakes.slice(0, 80).map((quake) => ({
+    position: onSphere(quake.lat, quake.lng, RADIUS * 1.01),
+    size: 7 + Math.max(0, quake.magnitude - 4.5) * 7,
+  })), [quakes]);
+  const stationMarker = useMemo(() => (station ? [{ position: onSphere(station.lat, station.lng, RADIUS * 1.08), size: 16 }] : []), [station]);
+  const track = useMemo(() => toSegments([trail.map((point) => onSphere(point.lat, point.lng, RADIUS * 1.08))]), [trail]);
 
   return (
-    <group ref={groupRef}>
-      {gridLines.map((points, i) => (
-        <OccludedLine key={`grid-${i}`} points={points} color={accent} opacity={0.06} />
-      ))}
-
-      {worldLines.map((points, i) => (
-        <OccludedLine key={`world-${i}`} points={points} color={accent} opacity={0.7} />
-      ))}
-
-      {mode === 'events' && conflicts.map((area, i) => (
-        <ConflictCircle
-          key={`conflict-${i}`}
-          center={[area.lat, area.lng]}
-          radius={Math.min(3, 0.8 + Math.log(area.count + 1) * 0.4)}
-          color="#ff2020"
-          globeRadius={radius}
-        />
-      ))}
-
-      {mode === 'events' && conflicts.map((area, i) => (
-        <OccludedDot
-          key={`cdot-${i}`}
-          position={latLngToVector3(area.lat, area.lng, radius * 1.01)}
-          color="#ff4444"
-          size={0.03 + Math.min(0.04, area.count / 500)}
-        />
-      ))}
-
-      {mode !== 'events' && signalNodes.map((node, i) => (
-        <OccludedDot
-          key={`signal-${i}`}
-          position={latLngToVector3(node.lat, node.lng, radius * 1.02)}
-          color={mode === 'cyber' ? '#ff3b53' : '#48ddff'}
-          size={mode === 'cyber' ? 0.035 : 0.045}
-        />
-      ))}
-
-      {/* Orbiting satellites */}
-      <Satellites radius={radius} color={accent} />
-
-      <ambientLight intensity={0.3} />
-      <pointLight position={[10, 10, 10]} intensity={0.5} color={accent} />
+    <group ref={group} rotation={[0, facingRotation(10), 0]}>
+      <Lines segments={grid} color={accent} opacity={0.08} />
+      <Lines segments={land} color={accent} opacity={0.75} reveal />
+      {mode === 'quakes' && quakeMarkers.length > 0 && <Markers points={quakeMarkers} color="#ff4b3b" />}
+      {mode === 'station' && track.length > 0 && <Lines segments={track} color="#48ddff" opacity={0.9} />}
+      {mode === 'station' && stationMarker.length > 0 && <Markers points={stationMarker} color="#48ddff" />}
     </group>
   );
 }
 
-function Satellites({ radius, color }: { radius: number; color: string }) {
-  const groupRef = useRef<THREE.Group>(null);
-
-  useFrame((_state, delta) => {
-    if (groupRef.current) {
-      groupRef.current.rotation.y += delta * 0.4;
-      groupRef.current.rotation.x += delta * 0.1;
-    }
-  });
-
-  const positions = useMemo(() => {
-    const pts: THREE.Vector3[] = [];
-    for (let i = 0; i < 5; i++) {
-      const alt = radius * (1.3 + i * 0.08);
-      const angle = (i / 5) * Math.PI * 2;
-      const tilt = (i % 2 === 0 ? 0.3 : -0.2);
-      pts.push(new THREE.Vector3(
-        Math.cos(angle) * alt,
-        Math.sin(tilt) * alt * 0.4,
-        Math.sin(angle) * alt
-      ));
-    }
-    return pts;
-  }, [radius]);
-
-  return (
-    <group ref={groupRef}>
-      {positions.map((pos, i) => (
-        <mesh key={`sat-${i}`} position={pos}>
-          <sphereGeometry args={[0.025, 6, 6]} />
-          <meshBasicMaterial color={color} transparent opacity={0.8} />
-        </mesh>
-      ))}
-    </group>
-  );
+/** Runs `load` now and at every interval; reports whether the last try worked. */
+function useFeed(active: boolean, intervalMs: number, load: () => Promise<void>) {
+  const [reachable, setReachable] = useState<boolean | null>(null);
+  const refresh = useCallback(() => load().then(() => setReachable(true), () => setReachable(false)), [load]);
+  useEffect(() => {
+    if (!active) return;
+    void refresh();
+    const timer = window.setInterval(refresh, intervalMs);
+    return () => window.clearInterval(timer);
+  }, [active, intervalMs, refresh]);
+  return { reachable, refresh };
 }
 
 export default function Globe() {
-  const [mode, setMode] = useState<GlobeMode>('events');
-  const [worldLines, setWorldLines] = useState<THREE.Vector3[][]>([]);
-  const [visibleLines, setVisibleLines] = useState(0);
-  const [conflicts, setConflicts] = useState<ConflictArea[]>([]);
-  const [status, setStatus] = useState('LOADING...');
-
-  const fallbackEvents: ConflictArea[] = useMemo(() => [
-    { lat: 35.7, lng: 139.7, count: 18, country: 'Tokyo relay' },
-    { lat: 51.5, lng: -0.1, count: 14, country: 'London relay' },
-    { lat: 40.7, lng: -74.0, count: 15, country: 'New York relay' },
-    { lat: -33.9, lng: 151.2, count: 11, country: 'Sydney relay' },
-    { lat: 1.3, lng: 103.8, count: 13, country: 'Singapore relay' },
-  ], []);
-
-  const signalNodes: SignalNode[] = useMemo(() => [
-    { lat: 64.1, lng: -21.9, label: 'ARCTIC' },
-    { lat: 28.6, lng: 77.2, label: 'DELTA' },
-    { lat: -23.5, lng: -46.6, label: 'SOUTH' },
-    { lat: 52.5, lng: 13.4, label: 'EUROPA' },
-    { lat: 34.0, lng: -118.2, label: 'PACIFIC' },
-    { lat: -1.3, lng: 36.8, label: 'EQUATOR' },
-  ], []);
+  const safeRender = useSafeRender();
+  const [mode, setMode] = useState<GlobeMode>('quakes');
+  const [land, setLand] = useState<Float32Array | null>(null);
+  const [mapError, setMapError] = useState(false);
+  const [quakes, setQuakes] = useState<Quake[]>([]);
+  const [trail, setTrail] = useState<StationPosition[]>([]);
+  const [headline, setHeadline] = useState(0);
 
   useEffect(() => {
-    if (worldLines.length > 0 && visibleLines < worldLines.length) {
-      const batch = Math.max(5, Math.floor(worldLines.length / 40));
-      const timer = setTimeout(() => {
-        setVisibleLines(prev => Math.min(prev + batch, worldLines.length));
-      }, 50);
-      return () => clearTimeout(timer);
-    }
-  }, [worldLines, visibleLines]);
-
-  useEffect(() => {
-    loadGlobeData();
-    const interval = setInterval(loadConflictData, 6 * 60 * 60 * 1000);
-    return () => clearInterval(interval);
+    fetch('/data/countries-110m.json')
+      .then((response) => response.json())
+      .then((topology) => {
+        const countries = feature(topology, topology.objects.countries) as any;
+        const outlines: Position[][] = countries.features.flatMap(({ geometry }: any) => (
+          (geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.coordinates)
+            .flat()
+            .map((ring: [number, number][]) => ring.map(([lng, lat]) => onSphere(lat, lng, RADIUS)))
+        ));
+        setLand(toSegments(outlines));
+        playSound('scan', 0.15);
+      })
+      .catch((error) => {
+        console.error('World map could not be loaded:', error);
+        setMapError(true);
+      });
   }, []);
 
-  const fetchData = async (url: string, localPath?: string): Promise<any> => {
-    // Local file first (always bundled, no network needed)
-    if (localPath) {
-      try {
-        const res = await fetch(localPath);
-        if (res.ok) return await res.json();
-      } catch (e) {
-        console.warn(`Local fetch failed for ${localPath}:`, e);
-      }
-    }
-    // Backend fetch (bypasses CSP for remote URLs)
-    try {
-      const text = await invoke('fetch_json', { url }) as string;
-      return JSON.parse(text);
-    } catch (e) {
-      console.warn(`Backend fetch failed for ${url}:`, e);
-    }
-    return null;
-  };
+  const loadQuakes = useCallback(async () => {
+    setQuakes(parseQuakes(await invoke<string>('fetch_json', { url: QUAKES_URL })));
+  }, []);
+  const loadStation = useCallback(async () => {
+    const position = parseStation(await invoke<string>('fetch_json', { url: ISS_URL }));
+    setTrail((prev) => [...prev, position].slice(-TRAIL_LENGTH));
+  }, []);
+  const quakeFeed = useFeed(true, QUAKE_REFRESH_MS, loadQuakes);
+  // The station service is only contacted while someone is looking at it.
+  const stationFeed = useFeed(mode === 'station', STATION_REFRESH_MS, loadStation);
 
-  const loadConflictData = async () => {
-    const data = await fetchData('https://ucdpapi.pcr.uu.se/api/gedevents/24.1?pagesize=500&page=0');
+  // One headline at a time, strongest quake first.
+  useEffect(() => {
+    setHeadline(0);
+    if (quakes.length < 2) return;
+    const timer = window.setInterval(() => setHeadline((prev) => (prev + 1) % Math.min(quakes.length, 8)), 6000);
+    return () => window.clearInterval(timer);
+  }, [quakes]);
 
-    if (data?.Result && data.Result.length > 0) {
-      const grouped: Map<string, ConflictArea> = new Map();
-      for (const e of data.Result) {
-        const lat = parseFloat(e.latitude);
-        const lng = parseFloat(e.longitude);
-        if (isNaN(lat) || isNaN(lng)) continue;
-        const key = `${Math.round(lat)},${Math.round(lng)}`;
-        const existing = grouped.get(key);
-        if (existing) {
-          existing.count += parseInt(e.best) || 1;
-        } else {
-          grouped.set(key, { lat, lng, count: parseInt(e.best) || 1, country: e.country });
-        }
-      }
-      const areas = Array.from(grouped.values())
-        .sort((a, b) => b.count - a.count)
-        .slice(0, 40);
-      setConflicts(areas);
-      setStatus(`${data.Result.length} EVENTS`);
-    } else {
-      setConflicts(fallbackEvents);
-      setStatus(worldLines.length > 0 ? 'LOCAL SIGNALS' : 'LOCAL DATA');
-    }
-  };
-
-  const loadGlobeData = async () => {
-    setStatus('FETCHING MAP...');
-    const topo = await fetchData(
-      'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json',
-      '/data/countries-110m.json'
-    );
-
-    if (!topo || !topo.objects?.countries) {
-      setStatus('MAP UNAVAILABLE');
-      return;
-    }
-    playSound('scan', 0.15);
-
-    const geo = feature(topo, topo.objects.countries) as any;
-    const lines: THREE.Vector3[][] = [];
-    const radius = 2;
-
-    for (const f of geo.features) {
-      const coords = f.geometry.type === 'Polygon'
-        ? [f.geometry.coordinates]
-        : f.geometry.coordinates;
-
-      for (const polygon of coords) {
-        for (const ring of polygon) {
-          if (ring.length < 3) continue;
-          const points = ring.map(([lng, lat]: [number, number]) =>
-            latLngToVector3(lat, lng, radius)
-          );
-          lines.push(points);
-        }
-      }
-    }
-    setWorldLines(lines);
-    setStatus('LOADING EVENTS...');
-    await loadConflictData();
-  };
-
-  const modeLabels: Record<GlobeMode, string> = {
-    events: 'EVENTS',
-    orbitals: 'ORBITALS',
-    cyber: 'CYBER',
-  };
+  const feed = mode === 'quakes' ? quakeFeed : stationFeed;
+  const station = trail[trail.length - 1];
+  let caption = 'CONTACTING FEED...';
+  if (mode === 'quakes' && quakes[headline]) caption = describeQuake(quakes[headline], Date.now());
+  else if (mode === 'station' && station) caption = describeStation(station);
+  else if (feed.reachable === false) caption = 'FEED OFFLINE, MAP ONLY';
+  else if (feed.reachable && mode === 'quakes') caption = 'No quakes above M4.5 today';
 
   return (
     <div className="w-full h-full flex flex-col">
       <div className="flex-1 min-h-0">
-        {worldLines.length > 0 && isWebGLAvailable() ? (
-          <WebGLErrorBoundary fallback={<div className="flex items-center justify-center h-full text-[1.1vh] opacity-30">WEBGL UNAVAILABLE</div>}>
+        {land && isWebGLAvailable() ? (
+          <WebGLErrorBoundary fallback={<GlobeNotice text="3D VIEW UNAVAILABLE" />}>
             <Canvas
-              camera={{ position: [0, 0.5, 5.5], fov: 45 }}
-              gl={{ alpha: true, antialias: true, powerPreference: 'low-power' }}
+              camera={{ position: [0, 0.9, 5.3], fov: 45 }}
+              gl={{ alpha: true, antialias: !safeRender, powerPreference: 'low-power' }}
               style={{ background: 'transparent' }}
-              frameloop="always"
+              frameloop="demand"
               dpr={1}
             >
-              <RotatingGlobe mode={mode} worldLines={worldLines.slice(0, visibleLines)} conflicts={conflicts} signalNodes={signalNodes} />
+              <Pace fps={safeRender ? 4 : 30} />
+              <Scene land={land} mode={mode} quakes={quakes} trail={trail} />
             </Canvas>
           </WebGLErrorBoundary>
         ) : (
-          <div className="flex items-center justify-center h-full text-[1.1vh] opacity-30">
-            {status}
-          </div>
+          <GlobeNotice text={mapError ? 'MAP FILE MISSING' : land ? '3D VIEW UNAVAILABLE' : 'LOADING MAP...'} />
         )}
       </div>
 
-      <div className="flex gap-[0.5vh] justify-center items-center shrink-0 py-[0.3vh]">
-        {(Object.keys(modeLabels) as GlobeMode[]).map((m) => (
-          <button
-            key={m}
-            onClick={() => {
-              setMode(m);
-              playSound(m === 'orbitals' ? 'orbit' : 'switch', 0.08);
-            }}
-            className={`px-[0.8vh] py-[0.2vh] text-[0.9vh] font-mono border transition-colors ${
-              mode === m
-                ? 'text-[#ff4444] border-[#ff4444] bg-[rgba(255,68,68,0.1)]'
-                : 'border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.2)] text-muthur-primary opacity-40 hover:opacity-70'
-            }`}
-          >
-            {modeLabels[m]}
-          </button>
-        ))}
-        <button
-          onClick={loadConflictData}
-          className="px-[0.8vh] py-[0.2vh] text-[0.9vh] font-mono border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.2)] text-muthur-secondary opacity-30 hover:opacity-70 transition-colors ml-[0.5vh]"
-        >
-          REFRESH
-        </button>
+      <div
+        className={`shrink-0 text-center text-[max(10.5px,1.15vh)] leading-snug truncate ${feed.reachable === false ? 'status-warn' : 'text-muthur-secondary'}`}
+        title={mode === 'quakes' ? 'Earthquakes of the last 24 hours, magnitude 4.5 and up. Source: USGS' : 'Position of the International Space Station. Source: wheretheiss.at'}
+      >
+        {caption}
       </div>
 
-      <div className="flex gap-[0.5vh] justify-center items-center shrink-0 py-[0.3vh]">
-        {GAME_REGISTRY.map((game) => {
-          const colors: Record<GameId, { text: string; border: string; bg: string; dot: string }> = {
-            'signal-lock': { text: '#ff4444', border: '#ff4444', bg: 'rgba(255,68,68,0.12)', dot: '#ff4444' },
-            'sector-tactics': { text: '#00ff41', border: '#00ff41', bg: 'rgba(0,255,65,0.12)', dot: '#00ff41' },
-            'void-cards': { text: '#48ddff', border: '#48ddff', bg: 'rgba(72,221,255,0.12)', dot: '#48ddff' },
-          };
-          const c = colors[game.id];
-          return (
-            <button
-              key={game.id}
-              onClick={() => {
-                playSound('game', 0.1);
-                window.dispatchEvent(new CustomEvent('open-game', { detail: game.id }));
-              }}
-              className="flex items-center gap-[0.4vh] px-[0.7vh] py-[0.25vh] text-[0.85vh] font-mono border rounded-sm transition-all hover:brightness-125"
-              style={{ color: c.text, borderColor: c.border, backgroundColor: c.bg }}
-            >
-              <span className="w-[0.6vh] h-[0.6vh] rounded-full" style={{ backgroundColor: c.dot }} />
-              {game.name}
-            </button>
-          );
-        })}
+      <div className="flex gap-[0.5vh] justify-center items-center shrink-0 pt-[0.6vh]">
+        <GlobeButton label={quakes.length ? `QUAKES ${quakes.length}` : 'QUAKES'} active={mode === 'quakes'} onClick={() => { setMode('quakes'); playSound('switch', 0.08); }} />
+        <GlobeButton label="STATION" active={mode === 'station'} onClick={() => { setMode('station'); playSound('orbit', 0.08); }} />
+        <GlobeButton label="REFRESH" onClick={() => void feed.refresh()} />
+      </div>
+      <div className="flex gap-[0.5vh] justify-center items-center shrink-0 pt-[0.5vh]">
+        {GAME_REGISTRY.map((game) => (
+          <GlobeButton key={game.id} label={game.name} onClick={() => window.dispatchEvent(new CustomEvent('open-game', { detail: game.id }))} />
+        ))}
       </div>
     </div>
+  );
+}
+
+function GlobeNotice({ text }: { text: string }) {
+  return <div className="flex items-center justify-center h-full text-[max(10.5px,1.2vh)] tracking-widest opacity-50">{text}</div>;
+}
+
+function GlobeButton({ label, active, onClick }: { label: string; active?: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={`px-[0.8vh] py-[0.25vh] text-[max(10.5px,1.05vh)] font-mono border transition-colors whitespace-nowrap ${
+        active
+          ? 'border-muthur-primary text-muthur-primary bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.12)]'
+          : 'border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.2)] text-muthur-secondary opacity-70 hover:opacity-100 hover:border-muthur-primary'
+      }`}
+    >
+      {label}
+    </button>
   );
 }

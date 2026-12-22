@@ -1,3 +1,4 @@
+use crate::browser::truncate_on_char_boundary;
 use crate::offline_pack::offline_pack_dir;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
@@ -79,17 +80,19 @@ fn safe_slice(value: &str, start: usize, end: usize) -> String {
     value[safe_start..safe_end].trim().replace('\n', " ")
 }
 
+/// Field notes are short: half a first-aid instruction is worse than none.
+const WHOLE_NOTE: usize = 1200;
+const SNIPPET: usize = 760;
+
 fn make_snippet(content: &str, terms: &[String]) -> String {
+    if content.len() <= WHOLE_NOTE {
+        return content.trim().to_string();
+    }
     let lower = content.to_lowercase();
     let first_hit = terms.iter().filter_map(|term| lower.find(term)).min();
     let start = first_hit.unwrap_or(0).saturating_sub(180);
-    let end = (start + 760).min(content.len());
-    let mut snippet = safe_slice(content, start, end);
-    if snippet.len() > 760 {
-        snippet.truncate(760);
-        snippet.push_str("...");
-    }
-    snippet
+    let end = (start + SNIPPET).min(content.len());
+    format!("{}...", safe_slice(content, start, end))
 }
 
 fn infer_title(path: &Path, content: &str) -> String {
@@ -361,17 +364,6 @@ fn search_offline_wiki_in(roots: &[PathBuf], query: &str, limit: usize) -> Vec<O
 
 /// Shortens `text` to at most `max` bytes without splitting a UTF-8 character
 /// (String::truncate panics inside one).
-fn truncate_on_char_boundary(text: &mut String, max: usize) {
-    if text.len() <= max {
-        return;
-    }
-    let mut end = max;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    text.truncate(end);
-}
-
 pub fn build_offline_wiki_context(query: &str, limit: usize) -> Option<String> {
     let hits = search_offline_wiki(query, limit);
     if hits.is_empty() {
@@ -603,7 +595,8 @@ impl OllamaClient {
 #[cfg(test)]
 mod tests {
     use super::{
-        content_pack_roots, pack_wiki_dirs, search_offline_wiki_in, truncate_on_char_boundary,
+        content_pack_roots, make_snippet, pack_wiki_dirs, search_offline_wiki_in,
+        truncate_on_char_boundary, SNIPPET, WHOLE_NOTE,
     };
     use std::path::PathBuf;
 
@@ -674,5 +667,23 @@ mod tests {
         let mut short = String::from("ok");
         truncate_on_char_boundary(&mut short, 7000);
         assert_eq!(short, "ok");
+    }
+
+    #[test]
+    fn short_notes_are_shown_whole_and_long_ones_around_the_match() {
+        let note = format!(
+            "Press hard. {} Note the time.",
+            "Keep pressing. ".repeat(60)
+        );
+        assert!(note.len() < WHOLE_NOTE);
+        assert_eq!(make_snippet(&note, &["pressing".into()]), note.trim());
+
+        let long = format!("{}needle{}", "\u{17e} ".repeat(900), " tail".repeat(300));
+        let snippet = make_snippet(&long, &["needle".into()]);
+        assert!(
+            snippet.contains("needle") && snippet.ends_with("..."),
+            "{snippet}"
+        );
+        assert!(snippet.len() <= SNIPPET + 3);
     }
 }

@@ -1,89 +1,74 @@
 import { useEffect, useRef, useState } from 'react';
+import { CURSOR_HOTSPOT, type CursorShape } from '../core/cursors';
 
 const TRAIL_LENGTH = 8;
 
-type CursorState = 'default' | 'pointer' | 'text' | 'busy';
+function shapeFor(target: Element | null): CursorShape {
+  if (target?.closest('a, button, select, [role="button"], .edex-key')) return 'pointer';
+  if (target?.closest('input:not([type="range"]):not([type="color"]), textarea, .xterm-screen')) return 'text';
+  return 'normal';
+}
 
+/** The themed cursor with its trail. Draws only while something moves. */
 export default function CustomCursor() {
   const cursorRef = useRef<HTMLDivElement>(null);
-  const trailRef = useRef<HTMLDivElement[]>([]);
-  const pos = useRef({ x: 0, y: 0 });
-  const trailPositions = useRef<{ x: number; y: number }[]>(
-    Array.from({ length: TRAIL_LENGTH }, () => ({ x: 0, y: 0 }))
-  );
-  const [cursorState, setCursorState] = useState<CursorState>('default');
+  const trailRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const [shape, setShape] = useState<CursorShape>('normal');
+  const shapeRef = useRef(shape);
+  shapeRef.current = shape;
+  const redraw = useRef(() => {});
 
   useEffect(() => {
     let frame = 0;
     let scale = 1;
+    let seen = false;
+    let x = 0;
+    let y = 0;
+    const trail = Array.from({ length: TRAIL_LENGTH }, () => ({ x: 0, y: 0 }));
 
-    const onMove = (e: MouseEvent) => {
-      pos.current.x = e.clientX;
-      pos.current.y = e.clientY;
-
-      // Detect cursor state from hovered element
-      const target = e.target as HTMLElement;
-      if (!target) return;
-
-      const computed = window.getComputedStyle(target);
-      const tagName = target.tagName.toLowerCase();
-
-      if (
-        tagName === 'a' ||
-        tagName === 'button' ||
-        target.getAttribute('role') === 'button' ||
-        computed.cursor === 'pointer' ||
-        target.closest('a, button, [role="button"]')
-      ) {
-        setCursorState('pointer');
-      } else if (
-        tagName === 'input' ||
-        tagName === 'textarea' ||
-        target.getAttribute('contenteditable') === 'true' ||
-        computed.cursor === 'text'
-      ) {
-        setCursorState('text');
-      } else {
-        setCursorState('default');
+    const draw = () => {
+      frame = 0;
+      const [hotX, hotY] = CURSOR_HOTSPOT[shapeRef.current];
+      const cursor = cursorRef.current;
+      if (cursor) {
+        cursor.style.transformOrigin = `${hotX}px ${hotY}px`;
+        cursor.style.transform = `translate3d(${x - hotX}px, ${y - hotY}px, 0) scale(${scale})`;
+        cursor.style.visibility = 'visible';
       }
+      let moving = false;
+      for (let i = TRAIL_LENGTH - 1; i >= 0; i--) {
+        const goal = i === 0 ? { x, y } : trail[i - 1];
+        moving ||= trail[i].x !== goal.x || trail[i].y !== goal.y;
+        trail[i] = { ...goal };
+        const dot = trailRefs.current[i];
+        if (!dot) continue;
+        dot.style.transform = `translate3d(${goal.x - 1.5}px, ${goal.y - 1.5}px, 0) scale(${1 - i / TRAIL_LENGTH / 2})`;
+        dot.style.opacity = moving ? String((1 - i / TRAIL_LENGTH) * 0.4) : '0';
+      }
+      if (moving) frame = requestAnimationFrame(draw);
+    };
+    const schedule = () => {
+      frame ||= requestAnimationFrame(draw);
+    };
+    redraw.current = () => {
+      if (seen) schedule();
     };
 
-    const onDown = () => { scale = 0.7; };
-    const onUp = () => { scale = 1; };
-
-    const animate = () => {
-      const { x, y } = pos.current;
-
-      if (cursorRef.current) {
-        // Hotspot offset: center the 32x32 cursor
-        cursorRef.current.style.transform = `translate3d(${x - 16}px, ${y - 16}px, 0) scale(${scale})`;
+    const onMove = (event: MouseEvent) => {
+      ({ clientX: x, clientY: y } = event);
+      if (!seen) {
+        seen = true;
+        trail.fill({ x, y });
       }
-
-      // Update trail positions with lag
-      for (let i = TRAIL_LENGTH - 1; i > 0; i--) {
-        trailPositions.current[i].x = trailPositions.current[i - 1].x;
-        trailPositions.current[i].y = trailPositions.current[i - 1].y;
-      }
-      trailPositions.current[0].x = x;
-      trailPositions.current[0].y = y;
-
-      for (let i = 0; i < TRAIL_LENGTH; i++) {
-        const el = trailRef.current[i];
-        if (el) {
-          const tp = trailPositions.current[i];
-          const opacity = (1 - i / TRAIL_LENGTH) * 0.4;
-          const sz = 3 - (i / TRAIL_LENGTH) * 1.5;
-          el.style.transform = `translate3d(${tp.x - sz / 2}px, ${tp.y - sz / 2}px, 0)`;
-          el.style.opacity = String(opacity);
-          el.style.width = `${sz}px`;
-          el.style.height = `${sz}px`;
-        }
-      }
-
-      frame = requestAnimationFrame(animate);
+      setShape(shapeFor(event.target as Element | null));
+      schedule();
     };
-
-    frame = requestAnimationFrame(animate);
+    const press = (value: number) => () => {
+      scale = value;
+      schedule();
+    };
+    const onDown = press(0.8);
+    const onUp = press(1);
 
     window.addEventListener('mousemove', onMove, { passive: true });
     window.addEventListener('mousedown', onDown);
@@ -96,21 +81,17 @@ export default function CustomCursor() {
     };
   }, []);
 
+  // The hotspot depends on the shape.
+  useEffect(() => {
+    redraw.current();
+  }, [shape]);
+
   return (
     <>
-      {Array.from({ length: TRAIL_LENGTH }).map((_, i) => (
-        <div
-          key={`trail-${i}`}
-          ref={(el) => { if (el) trailRef.current[i] = el; }}
-          className="cursor-trail"
-          style={{ willChange: 'transform, opacity', position: 'fixed', top: 0, left: 0 }}
-        />
+      {Array.from({ length: TRAIL_LENGTH }, (_, i) => (
+        <div key={i} ref={(element) => { trailRefs.current[i] = element; }} className="cursor-trail" />
       ))}
-      <div
-        ref={cursorRef}
-        className={`custom-cursor custom-cursor--${cursorState}`}
-        style={{ willChange: 'transform', position: 'fixed', top: 0, left: 0 }}
-      />
+      <div ref={cursorRef} className="custom-cursor" style={{ backgroundImage: `var(--cursor-art-${shape})` }} />
     </>
   );
 }

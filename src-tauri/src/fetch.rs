@@ -3,10 +3,11 @@
 
 use crate::render_profile::env_flag;
 use crate::{ascii_image, browser};
-use reqwest::header::LOCATION;
+use reqwest::header::{CONTENT_TYPE, LOCATION};
 use std::net::IpAddr;
 
 const MAX_FETCH_REDIRECTS: usize = 10;
+const MAX_PAGE_BYTES: u64 = 10 * 1024 * 1024;
 
 fn allow_private_fetch_targets() -> bool {
     env_flag("MUTHUR_ALLOW_PRIVATE_FETCH")
@@ -197,32 +198,11 @@ pub async fn fetch_json(url: String) -> Result<String, String> {
     response.text().await.map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-pub async fn fetch_url(url: String) -> Result<String, String> {
-    let url = validate_fetch_url_resolved(&url).await?;
-    let client = guarded_http_client(10)?;
-
-    let response = guarded_get(&client, url).await?;
-
-    let status = response.status();
-    if !status.is_success() {
-        return Err(format!(
-            "HTTP {}: {}",
-            status.as_u16(),
-            status.canonical_reason().unwrap_or("Unknown")
-        ));
-    }
-
-    let body = response.text().await.map_err(|e| e.to_string())?;
-
-    Ok(html_to_text(&body))
-}
-
-#[tauri::command]
-pub async fn fetch_url_structured(url: String) -> Result<serde_json::Value, String> {
-    let url = validate_fetch_url_resolved(&url).await?;
+/// Loads a page and parses it. Files the text browser cannot show are refused
+/// with a readable reason instead of being printed as garbage.
+async fn fetch_document(url: &str) -> Result<browser::BrowserDocument, String> {
+    let url = validate_fetch_url_resolved(url).await?;
     let client = guarded_http_client(15)?;
-
     let response = guarded_get(&client, url).await?;
 
     let final_url = response.url().to_string();
@@ -234,10 +214,60 @@ pub async fn fetch_url_structured(url: String) -> Result<serde_json::Value, Stri
             status.canonical_reason().unwrap_or("Unknown")
         ));
     }
+    if response.content_length().unwrap_or(0) > MAX_PAGE_BYTES {
+        return Err("This page is too large for the text browser (over 10 MB).".to_string());
+    }
+    let kind = page_kind(
+        response
+            .headers()
+            .get(CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok()),
+    )?;
 
     let body = response.text().await.map_err(|e| e.to_string())?;
-    let doc = browser::parse_html(&body, &final_url);
-    serde_json::to_value(doc).map_err(|e| e.to_string())
+    if body.contains("anomaly-modal") && final_url.contains("duckduckgo.com") {
+        return Err(
+            "The search engine wants a human check right now. Open a site directly or try again later."
+                .to_string(),
+        );
+    }
+    Ok(match kind {
+        PageKind::Html => browser::parse_html(&body, &final_url),
+        PageKind::Plain => browser::plain_document(&body, &final_url),
+    })
+}
+
+#[derive(Debug, PartialEq)]
+enum PageKind {
+    Html,
+    Plain,
+}
+
+fn page_kind(content_type: Option<&str>) -> Result<PageKind, String> {
+    let mime = content_type
+        .and_then(|value| value.split(';').next())
+        .map(|value| value.trim().to_ascii_lowercase())
+        .unwrap_or_default();
+    match mime.as_str() {
+        "" | "text/html" | "application/xhtml+xml" => Ok(PageKind::Html),
+        "application/json" | "application/xml" | "application/javascript" => Ok(PageKind::Plain),
+        _ if mime.starts_with("text/") || mime.ends_with("+json") || mime.ends_with("+xml") => {
+            Ok(PageKind::Plain)
+        }
+        _ => Err(format!(
+            "This is a {mime} file. The text browser only shows text pages."
+        )),
+    }
+}
+
+#[tauri::command]
+pub async fn fetch_url(url: String) -> Result<String, String> {
+    Ok(browser::to_plain_text(&fetch_document(&url).await?))
+}
+
+#[tauri::command]
+pub async fn fetch_url_structured(url: String) -> Result<browser::BrowserDocument, String> {
+    fetch_document(&url).await
 }
 
 #[tauri::command]
@@ -257,106 +287,9 @@ pub async fn render_image_color_ascii(url: String) -> Result<serde_json::Value, 
     serde_json::to_value(result).map_err(|e| e.to_string())
 }
 
-fn html_to_text(html: &str) -> String {
-    let mut result = String::new();
-    let mut in_tag = false;
-    let mut in_script = false;
-    let mut in_style = false;
-    let mut tag_name = String::new();
-    let mut collecting_tag = false;
-
-    for ch in html.chars() {
-        match ch {
-            '<' => {
-                in_tag = true;
-                collecting_tag = true;
-                tag_name.clear();
-            }
-            '>' => {
-                in_tag = false;
-                collecting_tag = false;
-                let lower = tag_name.to_lowercase();
-                if lower == "script" {
-                    in_script = true;
-                } else if lower == "/script" {
-                    in_script = false;
-                } else if lower == "style" {
-                    in_style = true;
-                } else if lower == "/style" {
-                    in_style = false;
-                } else if lower == "br"
-                    || lower == "br/"
-                    || lower == "p"
-                    || lower == "/p"
-                    || lower == "div"
-                    || lower == "/div"
-                    || lower == "li"
-                    || lower == "h1"
-                    || lower == "h2"
-                    || lower == "h3"
-                    || lower == "h4"
-                    || lower == "h5"
-                    || lower == "h6"
-                    || lower == "tr"
-                    || lower == "/tr"
-                {
-                    result.push('\n');
-                } else if lower == "td" || lower == "th" {
-                    result.push_str("  ");
-                }
-            }
-            _ => {
-                if in_tag {
-                    if collecting_tag && ch != ' ' && ch != '/' {
-                        tag_name.push(ch);
-                    } else {
-                        collecting_tag = false;
-                    }
-                } else if !in_script && !in_style {
-                    result.push(ch);
-                }
-            }
-        }
-    }
-
-    // Decode common HTML entities
-    let result = result
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&#39;", "'")
-        .replace("&nbsp;", " ");
-
-    // Collapse excessive whitespace
-    let mut cleaned = String::new();
-    let mut prev_newline = false;
-    for line in result.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            if !prev_newline {
-                cleaned.push('\n');
-                prev_newline = true;
-            }
-        } else {
-            cleaned.push_str(trimmed);
-            cleaned.push('\n');
-            prev_newline = false;
-        }
-    }
-
-    // Limit output size
-    if cleaned.len() > 50000 {
-        cleaned.truncate(50000);
-        cleaned.push_str("\n\n[--- OUTPUT TRUNCATED ---]");
-    }
-
-    cleaned
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{is_private_or_local_ip, validate_fetch_url};
+    use super::{is_private_or_local_ip, page_kind, validate_fetch_url, PageKind};
     use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
     #[test]
@@ -405,5 +338,18 @@ mod tests {
         assert!(!is_private_or_local_ip(IpAddr::V6(
             "2606:2800:220:1:248:1893:25c8:1946".parse().unwrap()
         )));
+    }
+
+    #[test]
+    fn only_readable_files_are_opened_as_text() {
+        assert_eq!(page_kind(None), Ok(PageKind::Html));
+        assert_eq!(
+            page_kind(Some("text/html; charset=utf-8")),
+            Ok(PageKind::Html)
+        );
+        assert_eq!(page_kind(Some("Text/Plain")), Ok(PageKind::Plain));
+        assert_eq!(page_kind(Some("application/geo+json")), Ok(PageKind::Plain));
+        let refused = page_kind(Some("application/pdf")).unwrap_err();
+        assert!(refused.contains("application/pdf"), "{refused}");
     }
 }

@@ -2,7 +2,8 @@
 
 use crate::offline_pack::offline_pack_dir;
 use crate::render_profile::env_flag;
-use std::path::PathBuf;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
 
 fn allowed_filesystem_roots() -> Vec<PathBuf> {
     let mut roots = Vec::new();
@@ -11,8 +12,11 @@ fn allowed_filesystem_roots() -> Vec<PathBuf> {
         roots.push(PathBuf::from(home));
     }
 
+    // A login manager starts the app in "/", which would allow everything.
     if let Ok(current) = std::env::current_dir() {
-        roots.push(current);
+        if current != Path::new("/") {
+            roots.push(current);
+        }
     }
 
     roots.push(offline_pack_dir());
@@ -38,7 +42,7 @@ fn validate_user_filesystem_path(raw_path: &str, require_dir: bool) -> Result<Pa
         let allowed = allowed_filesystem_roots();
         if !allowed.iter().any(|root| canonical.starts_with(root)) {
             return Err(format!(
-                "Filesystem access is limited to your home, app, and offline-pack folders. Set MUTHUR_ALLOW_FULL_FS=1 to browse: {}",
+                "File manager access is limited to your home, app and offline-pack folders. Start MUTHUR with MUTHUR_ALLOW_FULL_FS=1 to browse {}",
                 canonical.to_string_lossy()
             ));
         }
@@ -47,42 +51,73 @@ fn validate_user_filesystem_path(raw_path: &str, require_dir: bool) -> Result<Pa
     Ok(canonical)
 }
 
-fn is_hidden_file_name(name: &std::ffi::OsStr) -> bool {
-    name.to_string_lossy().starts_with('.')
+#[derive(Debug, Serialize)]
+pub struct FileEntry {
+    name: String,
+    path: String,
+    is_dir: bool,
+    size: u64,
+    modified: Option<u64>,
+}
+
+fn read_entries(path: &Path, show_hidden: bool) -> std::io::Result<Vec<FileEntry>> {
+    Ok(std::fs::read_dir(path)?
+        .flatten()
+        .filter(|entry| show_hidden || !entry.file_name().to_string_lossy().starts_with('.'))
+        .map(|entry| {
+            // Follow symlinks so a linked folder opens as a folder. A dangling
+            // link or a file that just vanished still gets a line of its own.
+            let metadata = std::fs::metadata(entry.path()).or_else(|_| entry.metadata());
+            FileEntry {
+                name: entry.file_name().to_string_lossy().into_owned(),
+                path: entry.path().to_string_lossy().into_owned(),
+                is_dir: metadata.as_ref().is_ok_and(|m| m.is_dir()),
+                size: metadata.as_ref().map(|m| m.len()).unwrap_or(0),
+                modified: metadata
+                    .ok()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|age| age.as_secs()),
+            }
+        })
+        .collect())
 }
 
 #[tauri::command]
-pub async fn list_directory(path: String) -> Result<Vec<serde_json::Value>, String> {
-    use std::fs;
+pub async fn list_directory(
+    path: String,
+    show_hidden: Option<bool>,
+) -> Result<Vec<FileEntry>, String> {
     let path = validate_user_filesystem_path(&path, true)?;
-    let entries = fs::read_dir(&path).map_err(|e| e.to_string())?;
-    let show_hidden = env_flag("MUTHUR_SHOW_HIDDEN_FILES");
-
-    let mut results = Vec::new();
-    for entry in entries.flatten() {
-        if !show_hidden && is_hidden_file_name(&entry.file_name()) {
-            continue;
+    let show_hidden = show_hidden.unwrap_or(false) || env_flag("MUTHUR_SHOW_HIDDEN_FILES");
+    read_entries(&path, show_hidden).map_err(|e| match e.kind() {
+        std::io::ErrorKind::PermissionDenied => {
+            format!("You do not have permission to open {}", path.display())
         }
+        _ => e.to_string(),
+    })
+}
 
-        let metadata = entry.metadata().map_err(|e| e.to_string())?;
-        results.push(serde_json::json!({
-            "name": entry.file_name().to_string_lossy(),
-            "path": entry.path().to_string_lossy(),
-            "is_dir": metadata.is_dir(),
-            "size": metadata.len(),
-            "modified": metadata.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok().map(|d| d.as_secs()))
-        }));
-    }
-    Ok(results)
+/// Who is at the console: for the greeting and the file manager's home folder.
+#[derive(Serialize)]
+pub struct SessionInfo {
+    user: String,
+    home: String,
 }
 
 #[tauri::command]
-pub async fn get_current_dir() -> Result<String, String> {
-    std::env::current_dir()
-        .map_err(|e| e.to_string())?
-        .to_str()
-        .ok_or_else(|| "Invalid UTF-8 in path".to_string())
-        .map(|s| s.to_string())
+pub fn get_session_info() -> SessionInfo {
+    let env = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
+    let home = env("HOME").unwrap_or_else(|| "/".to_string());
+    let user = env("USER").or_else(|| env("LOGNAME")).or_else(|| {
+        Path::new(&home)
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+    });
+    SessionInfo {
+        user: user.unwrap_or_else(|| "operator".to_string()),
+        home,
+    }
 }
 
 #[tauri::command]
@@ -106,61 +141,9 @@ pub async fn detect_editor() -> String {
     "nano".to_string()
 }
 
-#[tauri::command]
-pub async fn open_file_external(path: String) -> Result<(), String> {
-    let path = validate_user_filesystem_path(&path, false)?;
-    let path = path.to_string_lossy().to_string();
-    let editor = detect_editor().await;
-    let terminals = [
-        "konsole",
-        "gnome-terminal",
-        "xfce4-terminal",
-        "alacritty",
-        "xterm",
-    ];
-    let mut terminal_cmd = "xterm";
-
-    for t in terminals {
-        if std::process::Command::new("which")
-            .arg(t)
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false)
-        {
-            terminal_cmd = t;
-            break;
-        }
-    }
-
-    let result = match terminal_cmd {
-        "konsole" => std::process::Command::new("konsole")
-            .arg("-e")
-            .arg(&editor)
-            .arg(&path)
-            .spawn(),
-        "gnome-terminal" => std::process::Command::new("gnome-terminal")
-            .arg("--")
-            .arg(&editor)
-            .arg(&path)
-            .spawn(),
-        "alacritty" => std::process::Command::new("alacritty")
-            .arg("-e")
-            .arg(&editor)
-            .arg(&path)
-            .spawn(),
-        _ => std::process::Command::new(terminal_cmd)
-            .arg("-e")
-            .arg(&editor)
-            .arg(&path)
-            .spawn(),
-    };
-
-    result.map(|_| ()).map_err(|e| e.to_string())
-}
-
 #[cfg(test)]
 mod tests {
-    use super::validate_user_filesystem_path;
+    use super::{read_entries, validate_user_filesystem_path};
 
     // The file explorer must stay inside home / app / offline-pack folders
     // unless MUTHUR_ALLOW_FULL_FS is set. Tests run with HOME and the crate
@@ -208,5 +191,32 @@ mod tests {
     fn missing_paths_report_cannot_access() {
         let err = validate_user_filesystem_path("/definitely/not/here/muthur", true).unwrap_err();
         assert!(err.starts_with("Cannot access"), "{err}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn linked_folders_are_folders_and_broken_links_do_not_hide_the_rest() {
+        let dir = std::env::temp_dir().join(format!("muthur-files-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("real")).unwrap();
+        std::fs::write(dir.join(".secret"), "x").unwrap();
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("linked")).unwrap();
+        std::os::unix::fs::symlink(dir.join("missing"), dir.join("dangling")).unwrap();
+
+        let mut visible: Vec<(String, bool)> = read_entries(&dir, false)
+            .unwrap()
+            .into_iter()
+            .map(|entry| (entry.name, entry.is_dir))
+            .collect();
+        visible.sort();
+        let all = read_entries(&dir, true).unwrap().len();
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(
+            visible,
+            [("dangling", false), ("linked", true), ("real", true)]
+                .map(|(name, is_dir)| (name.to_string(), is_dir))
+        );
+        assert_eq!(all, 4, "hidden files are listed on request");
     }
 }

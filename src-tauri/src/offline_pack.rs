@@ -164,8 +164,11 @@ fn has_file_extension(path: &Path, extensions: &[&str], depth: usize) -> bool {
     false
 }
 
+/// `summary` skips the pack size and the map databases: the keyboard panel asks
+/// every minute, and a full scan reads gigabytes once maps are installed.
 #[tauri::command]
-pub async fn get_offline_pack_status() -> Result<serde_json::Value, String> {
+pub async fn get_offline_pack_status(summary: Option<bool>) -> Result<serde_json::Value, String> {
+    let summary = summary.unwrap_or(false);
     let pack_dir = offline_pack_dir();
     let manifest_path = pack_dir.join("manifest.json");
     let manifest = read_json_file(&manifest_path);
@@ -184,21 +187,15 @@ pub async fn get_offline_pack_status() -> Result<serde_json::Value, String> {
 
     let mut maps = Vec::new();
     let maps_dir = pack_dir.join("maps");
-    if maps_dir.exists() {
+    if !summary && maps_dir.exists() {
         collect_mbtiles(&maps_dir, &mut maps);
     }
-    let wiki_dir = pack_dir.join("wiki");
-    let docs_dir = pack_dir.join("docs");
-    let wiki_available = manifest
-        .get("wiki")
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false)
-        || has_file_extension(&wiki_dir, &["zim", "jsonl", "json", "md", "txt"], 0);
-    let docs_available = manifest
-        .get("docs")
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false)
-        || has_file_extension(&docs_dir, &["md", "txt", "pdf"], 0);
+    let flag = |name: &str| {
+        manifest
+            .get(name)
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false)
+    };
 
     Ok(serde_json::json!({
         "exists": exists,
@@ -208,16 +205,97 @@ pub async fn get_offline_pack_status() -> Result<serde_json::Value, String> {
         "currentVersion": OFFLINE_PACK_VERSION,
         "version": version,
         "updatedAt": manifest.get("updatedAt").cloned().unwrap_or(serde_json::Value::Null),
-        "sizeBytes": if exists { path_size(&pack_dir) } else { 0 },
+        "sizeBytes": if exists && !summary { path_size(&pack_dir) } else { 0 },
         "modules": {
-            "ai": manifest.get("ai").and_then(|value| value.as_bool()).unwrap_or(false),
-            "wiki": wiki_available,
-            "maps": manifest.get("maps").and_then(|value| value.as_bool()).unwrap_or(false),
-            "docs": docs_available
+            "ai": flag("ai"),
+            // What is on disk decides: files can be copied in or deleted by hand.
+            "wiki": has_file_extension(&pack_dir.join("wiki"), &["zim"], 0),
+            "maps": has_file_extension(&maps_dir, &["mbtiles"], 0),
+            "docs": flag("docs")
         },
         "aiModel": manifest.get("aiModel").and_then(|value| value.as_str()).unwrap_or("llama3.2"),
         "wikiPack": manifest.get("wikiPack").and_then(|value| value.as_str()).unwrap_or("wikipedia_en_simple_all"),
         "mapRegion": manifest.get("mapRegion").and_then(|value| value.as_str()).unwrap_or("world-low"),
         "maps": maps
     }))
+}
+
+/// Turns a map position into the lookup for one tile, or `None` outside the map.
+/// MBTiles counts rows from the south, web maps from the north.
+fn tile_query(zoom: u32, x: u32, y: u32) -> Option<String> {
+    let size = 1u32.checked_shl(zoom).filter(|_| zoom <= 22)?;
+    if x >= size || y >= size {
+        return None;
+    }
+    let row = size - 1 - y;
+    Some(format!(
+        "select hex(tile_data) from tiles where zoom_level={zoom} and tile_column={x} and tile_row={row} limit 1;"
+    ))
+}
+
+fn decode_hex(hex: &str) -> Option<Vec<u8>> {
+    if !hex.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..hex.len())
+        .step_by(2)
+        .map(|i| {
+            hex.get(i..i + 2)
+                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+        })
+        .collect()
+}
+
+/// One image tile of an installed map as raw bytes; empty when the map has no
+/// tile there.
+#[tauri::command]
+pub async fn read_map_tile(
+    path: String,
+    zoom: u32,
+    x: u32,
+    y: u32,
+) -> Result<tauri::ipc::Response, String> {
+    let maps_dir = offline_pack_dir()
+        .join("maps")
+        .canonicalize()
+        .map_err(|_| "No maps are installed".to_string())?;
+    let file = PathBuf::from(&path)
+        .canonicalize()
+        .map_err(|e| e.to_string())?;
+    if !file.starts_with(&maps_dir) {
+        return Err("Only maps from the offline pack can be opened".to_string());
+    }
+    let bytes = tile_query(zoom, x, y)
+        .and_then(|query| sqlite3_query(&file, &query))
+        .and_then(|hex| decode_hex(&hex))
+        .unwrap_or_default();
+    if bytes.starts_with(&[0x1f, 0x8b]) {
+        return Err("This is a vector map. Install a raster (PNG or JPEG) MBTiles file.".into());
+    }
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{decode_hex, tile_query};
+
+    #[test]
+    fn tile_rows_are_flipped_and_kept_inside_the_map() {
+        let query = tile_query(3, 4, 2).unwrap();
+        assert!(
+            query.contains("zoom_level=3 and tile_column=4 and tile_row=5"),
+            "{query}"
+        );
+        assert_eq!(tile_query(3, 8, 0), None);
+        assert_eq!(tile_query(3, 0, 8), None);
+        assert_eq!(tile_query(40, 0, 0), None);
+    }
+
+    #[test]
+    fn tile_bytes_survive_the_hex_round_trip() {
+        assert_eq!(decode_hex("89504E47"), Some(vec![0x89, b'P', b'N', b'G']));
+        assert_eq!(decode_hex(""), Some(vec![]));
+        assert_eq!(decode_hex("ABC"), None);
+        assert_eq!(decode_hex("zz"), None);
+    }
 }
