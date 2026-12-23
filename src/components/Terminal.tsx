@@ -4,17 +4,40 @@ import OperationsDeck from './OperationsDeck';
 import SetupCard from './SetupCard';
 import BrowserTab from './terminal/BrowserTab';
 import GameTab from './terminal/GameTab';
+import PaneDividers from './terminal/PaneDividers';
 import { createTabStore } from './terminal/savedTabs';
 import { openShell, type ShellHandle } from './terminal/shell';
+import TabBar, { TabBarButton } from './terminal/TabBar';
 import { playSound } from '../audio';
 import { toQueuedCommand } from '../commandSafety';
-import { tabsToOpen, type OpenTabs, type SavedTab } from '../core/openTabs';
+import { foldersOf, tabsToOpen, type OpenTabs, type SavedShellTab, type SavedTab } from '../core/openTabs';
+import {
+  MAX_PANES, arrange, leaves, mapLeaves, neighbour, removePane, resizeSplit, splitPane, takesOver,
+  type Direction, type Pane, type Rect, type Side,
+} from '../core/panes';
 import { useShortcuts } from '../hooks/useShortcuts';
 import type { InterfaceSettings, LayoutPresetId } from '../theme';
 import { GAME_REGISTRY, type GameId } from './games';
 
+interface ShellTab {
+  id: string;
+  name: string;
+  type: 'shell';
+  /** Layout of the tab; its leaves are shell ids. */
+  panes: Pane;
+  /** The shell that has the keyboard while the tab is on screen. */
+  activePane: string;
+}
+
+interface OpenShell {
+  shell: ShellHandle;
+  /** Where it was started, until it reports its folder. */
+  folder: string;
+  runsProgram: boolean;
+}
+
 type Session =
-  | { id: string; name: string; type: 'shell'; shell: ShellHandle; folder: string; runsProgram: boolean }
+  | ShellTab
   | { id: string; name: string; type: 'browser'; address?: string }
   | { id: string; name: string; type: 'settings' }
   | { id: string; name: string; type: 'game'; gameId: GameId };
@@ -26,6 +49,9 @@ interface ShellOptions {
   /** Opens the tab without switching to it. */
   background?: boolean;
 }
+
+/** A pane is not split below this size, in pixels: about 20 columns, 5 rows. */
+const MIN_PANE = { row: 170, column: 100 };
 
 /** A shell that ends sooner than this probably failed to start. */
 const FAILED_START_MS = 1500;
@@ -72,17 +98,35 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
   const activeIdRef = useRef<string | null>(null);
   // Tabs in the order they were last looked at, to go back to on close.
   const visitedRef = useRef<string[]>([]);
+  const shellsRef = useRef(new Map<string, OpenShell>());
+  // A held key repeats faster than a shell starts.
+  const splittingRef = useRef(false);
   const webAddressesRef = useRef(new Map<string, string>());
   const [restored, setRestored] = useState(false);
+
+  /** The folder a shell is in, or was started in until it reports one. */
+  const folderOf = (id: string) => {
+    const open = shellsRef.current.get(id);
+    return open?.shell.cwd() || open?.folder || '';
+  };
+
+  const describeShellTab = (tab: ShellTab): SavedShellTab | null => {
+    // Programs are not started again, so their panes are left out.
+    let panes: Pane | null = tab.panes;
+    for (const id of leaves(tab.panes)) if (panes && shellsRef.current.get(id)?.runsProgram) panes = removePane(panes, id);
+    if (!panes) return null;
+    const activePane = Math.max(0, leaves(panes).indexOf(tab.activePane));
+    const folder = folderOf(leaves(panes)[activePane]);
+    return typeof panes === 'string' ? { type: 'shell', folder } : { type: 'shell', folder, panes: mapLeaves(panes, folderOf), activePane };
+  };
 
   const describeTabs = (): OpenTabs => {
     const kept = new Map<string, SavedTab>();
     for (const session of sessionsRef.current) {
-      if (session.type === 'shell' && !session.runsProgram) {
-        kept.set(session.id, { type: 'shell', folder: session.shell.cwd() || session.folder });
-      } else if (session.type === 'browser') {
-        kept.set(session.id, { type: 'web', address: webAddressesRef.current.get(session.id) ?? '' });
-      }
+      const saved = session.type === 'shell' ? describeShellTab(session)
+        : session.type === 'browser' ? { type: 'web' as const, address: webAddressesRef.current.get(session.id) ?? '' }
+        : null;
+      if (saved) kept.set(session.id, saved);
     }
     // Settings and games are not kept, so go back to the tab seen before them.
     const active = [...visitedRef.current].reverse().find((id) => kept.has(id));
@@ -108,9 +152,24 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
     updateSessions(sessionsRef.current, id);
   }, [updateSessions]);
 
+  const updateShellTab = useCallback((id: string, change: (tab: ShellTab) => ShellTab) => {
+    updateSessions(
+      sessionsRef.current.map((session) => (session.id === id && session.type === 'shell' ? change(session) : session)),
+      activeIdRef.current,
+    );
+  }, [updateSessions]);
+
+  const activeTab = () => sessionsRef.current.find((session) => session.id === activeIdRef.current);
   const activeShell = () => {
-    const session = sessionsRef.current.find((item) => item.id === activeIdRef.current);
-    return session?.type === 'shell' ? session.shell : null;
+    const tab = activeTab();
+    return tab?.type === 'shell' ? shellsRef.current.get(tab.activePane)?.shell ?? null : null;
+  };
+  const tabOf = (shellId: string) =>
+    sessionsRef.current.find((session): session is ShellTab => session.type === 'shell' && leaves(session.panes).includes(shellId));
+
+  const endShell = (id: string) => {
+    shellsRef.current.get(id)?.shell.dispose();
+    shellsRef.current.delete(id);
   };
 
   const closeSession = useCallback((id: string) => {
@@ -118,7 +177,7 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
     const position = current.findIndex((session) => session.id === id);
     if (position < 0) return;
     const closing = current[position];
-    if (closing.type === 'shell') closing.shell.dispose();
+    if (closing.type === 'shell') leaves(closing.panes).forEach(endShell);
     webAddressesRef.current.delete(id);
 
     const remaining = current.filter((session) => session.id !== id);
@@ -131,41 +190,126 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
     if (!remaining.length) void startShell();
   }, [updateSessions]);
 
-  // `command` replaces the shell, so the tab closes when the program does.
-  // Without a folder, a new tab opens where the current one is.
-  const startShell = useCallback(async ({ command, title, folder = activeShell()?.cwd() ?? '', background }: ShellOptions = {}) => {
+  /** Closes one shell; its tab goes with the last one. */
+  const closeShell = useCallback((id: string) => {
+    const tab = tabOf(id);
+    const panes = tab && removePane(tab.panes, id);
+    if (!tab) return;
+    if (!panes) {
+      closeSession(tab.id);
+      return;
+    }
+    const heir = takesOver(tab.panes, id) ?? leaves(panes)[0];
+    endShell(id);
+    updateShellTab(tab.id, (now) => ({ ...now, panes, activePane: now.activePane === id ? heir : now.activePane }));
+  }, [closeSession, updateShellTab]);
+
+  /** Starts a shell without showing it anywhere yet. Null when that failed. */
+  const createShell = useCallback(async (folder: string, runsProgram = false, rect?: Rect): Promise<ShellHandle | null> => {
     const host = hostRef.current;
-    if (!host) return;
+    if (!host) return null;
     const startedAt = Date.now();
     setStartError('');
     try {
       const shell: ShellHandle = await openShell(host, {
         onCwd: (cwd) => {
           tabStore.changed();
-          if (activeIdRef.current === shell.id) window.dispatchEvent(new CustomEvent('cwd-change', { detail: cwd }));
+          if (activeShell()?.id === shell.id) window.dispatchEvent(new CustomEvent('cwd-change', { detail: cwd }));
         },
         onExit: (code) => {
           const replace = () => {
-            closeSession(shell.id);
+            closeShell(shell.id);
             // Leaving the last shell gives a new one instead of no terminal.
             const { current } = sessionsRef;
             if (current.length && !current.some((session) => session.type === 'shell')) void startShell();
           };
-          if (command || Date.now() - startedAt > FAILED_START_MS) replace();
+          if (runsProgram || Date.now() - startedAt > FAILED_START_MS) replace();
           // Restarting at once would loop forever on a broken shell setup.
           else shell.offerRestart(`[Shell ended with code ${code}. Press Enter to start a new one]`, replace);
         },
-      }, folder);
-      const name = title ?? `TERM-${++tabNumber.current}`;
-      addSession({ id: shell.id, name, type: 'shell', shell, folder, runsProgram: Boolean(command) }, background);
-      await shell.start();
-      if (command) await invoke('write_to_terminal', { sessionId: shell.id, data: `exec ${command}\r` });
+        onFocus: () => {
+          const tab = tabOf(shell.id);
+          if (tab && tab.activePane !== shell.id) updateShellTab(tab.id, (now) => ({ ...now, activePane: shell.id }));
+        },
+      }, { folder, rect });
+      shellsRef.current.set(shell.id, { shell, folder, runsProgram });
+      return shell;
     } catch (error) {
       console.error('Failed to start a shell:', error);
       setStartError(String(error));
       playSound('error', 0.12);
+      return null;
     }
-  }, [addSession, closeSession, tabStore]);
+  }, [closeShell, tabStore, updateShellTab]);
+
+  /** Opens a tab with the shells of a saved one: same layout, same folders. */
+  const openShellTab = useCallback(async (saved: SavedShellTab, { command, title, background }: ShellOptions = {}) => {
+    const folders = foldersOf(saved);
+    const place = (index: number) => `#${index}`;
+    let panes: Pane | null = mapLeaves(saved.panes ?? saved.folder, (_, index) => place(index));
+    let activePane = place(saved.activePane ?? 0);
+    const opened: ShellHandle[] = [];
+    for (const [index, folder] of folders.entries()) {
+      if (!panes) break;
+      const shell = await createShell(folder, Boolean(command), arrange(panes).rects.get(place(index)));
+      if (!shell) {
+        panes = removePane(panes, place(index));
+        continue;
+      }
+      opened.push(shell);
+      panes = mapLeaves(panes, (leaf) => (leaf === place(index) ? shell.id : leaf));
+      if (activePane === place(index)) activePane = shell.id;
+    }
+    if (!panes) return;
+    if (!shellsRef.current.has(activePane)) [activePane] = leaves(panes);
+
+    const number = ++tabNumber.current;
+    addSession({ id: `shells-${number}`, name: title ?? `TERM-${number}`, type: 'shell', panes, activePane }, background);
+    try {
+      for (const shell of opened) await shell.start();
+      if (command) await invoke('write_to_terminal', { sessionId: opened[0].id, data: `exec ${command}\r` });
+    } catch (error) {
+      console.error('Failed to use a shell:', error);
+      playSound('error', 0.12);
+    }
+  }, [addSession, createShell]);
+
+  // `command` replaces the shell, so the tab closes when the program does.
+  // Without a folder, a new tab opens where the current one is.
+  const startShell = useCallback(({ folder = folderOf(activeShell()?.id ?? ''), ...options }: ShellOptions = {}) =>
+    openShellTab({ type: 'shell', folder }, options), [openShellTab]);
+
+  const splitShell = useCallback(async (direction: Direction) => {
+    const tab = activeTab();
+    const current = activeShell();
+    if (tab?.type !== 'shell' || !current || splittingRef.current) return;
+    const { width, height } = current.element.getBoundingClientRect();
+    const half = direction === 'row' ? width / 2 : height / 2;
+    if (half < MIN_PANE[direction] || leaves(tab.panes).length >= MAX_PANES) {
+      playSound('denied', 0.12);
+      return;
+    }
+    const preview = splitPane(tab.panes, current.id, 'new', direction);
+    splittingRef.current = true;
+    const shell = await createShell(folderOf(current.id), false, arrange(preview).rects.get('new'));
+    splittingRef.current = false;
+    if (!shell) return;
+    // The pane or the whole tab may have been closed in the meantime.
+    const now = tabOf(current.id);
+    if (!now) {
+      endShell(shell.id);
+      return;
+    }
+    updateShellTab(now.id, () => ({ ...now, panes: splitPane(now.panes, current.id, shell.id, direction), activePane: shell.id }));
+    playSound('panels', 0.08);
+    await shell.start().catch((error) => console.error('Failed to use a shell:', error));
+  }, [createShell, updateShellTab]);
+
+  const movePane = (side: Side) => {
+    const tab = activeTab();
+    const next = tab?.type === 'shell' && neighbour(tab.panes, tab.activePane, side);
+    if (tab && next) updateShellTab(tab.id, (now) => ({ ...now, activePane: next }));
+  };
 
   const addBrowser = useCallback((address?: string, background?: boolean) => {
     const name = `WEB-${++tabNumber.current}`;
@@ -198,7 +342,7 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
       // is shown, so the file manager does not visit every folder.
       for (const [index, tab] of tabs.entries()) {
         const background = index !== active;
-        if (tab.type === 'shell') await startShell({ folder: tab.folder, background });
+        if (tab.type === 'shell') await openShellTab(tab, { background });
         else addBrowser(tab.address, background);
         if (stopped) return;
       }
@@ -211,11 +355,11 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
     return () => {
       stopped = true;
       tabStore.stop();
-      sessionsRef.current.forEach((session) => session.type === 'shell' && session.shell.dispose());
+      [...shellsRef.current.keys()].forEach(endShell);
       sessionsRef.current = [];
     };
     // Only at start: changing the setting later must not reopen anything.
-  }, [startShell, addBrowser, updateSessions, tabStore]);
+  }, [openShellTab, addBrowser, updateSessions, tabStore]);
 
   useEffect(() => tabStore.setEnabled(restoreTabs), [restoreTabs, tabStore]);
   useEffect(() => tabStore.changed(), [sessions, activeId, tabStore]);
@@ -237,21 +381,27 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
   useLayoutEffect(() => {
     for (const session of sessions) {
       if (session.type !== 'shell') continue;
-      if (session.id === activeId) {
-        session.shell.show();
-        session.shell.focus();
-        const cwd = session.shell.cwd();
-        if (cwd) window.dispatchEvent(new CustomEvent('cwd-change', { detail: cwd }));
-      } else {
-        session.shell.hide();
+      const { rects } = arrange(session.panes);
+      for (const [id, rect] of rects) {
+        const shell = shellsRef.current.get(id)?.shell;
+        if (session.id !== activeId) {
+          shell?.hide();
+          continue;
+        }
+        shell?.place(rect);
+        shell?.mark(rects.size < 2 ? null : id === session.activePane ? 'active' : 'other');
+        shell?.show();
       }
     }
+    const shell = activeShell();
+    shell?.focus();
+    if (shell?.cwd()) window.dispatchEvent(new CustomEvent('cwd-change', { detail: shell.cwd() }));
   }, [sessions, activeId]);
 
   useEffect(() => {
     const listeners: Array<[string, (event: Event) => void]> = [
       ['muthur-theme-change', () => {
-        sessionsRef.current.forEach((session) => session.type === 'shell' && session.shell.applyTheme());
+        shellsRef.current.forEach(({ shell }) => shell.applyTheme());
       }],
       ['virtual-key', (event) => {
         const shell = activeShell();
@@ -264,6 +414,7 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
         else if (type === 'browser') openBrowser();
         else openSettings();
       }],
+      ['split-pane', (event) => void splitShell((event as CustomEvent).detail === 'column' ? 'column' : 'row')],
       ['open-web', (event) => openBrowser((event as CustomEvent).detail)],
       ['open-file', async (event) => {
         const path = (event as CustomEvent).detail;
@@ -292,11 +443,11 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
       ['terminal-command', (event) => {
         const detail = (event as CustomEvent).detail;
         const command = toQueuedCommand(typeof detail === 'string' ? detail : detail?.command ?? '');
-        const target = sessionsRef.current.find((session) => session.type === 'shell' && session.id === activeIdRef.current)
-          ?? sessionsRef.current.find((session) => session.type === 'shell');
-        if (!command || !target) return;
+        const current = activeTab();
+        const target = current?.type === 'shell' ? current : sessionsRef.current.find((session) => session.type === 'shell');
+        if (!command || target?.type !== 'shell') return;
         switchTo(target.id);
-        void invoke('write_to_terminal', { sessionId: target.id, data: command }).catch(() => {});
+        void invoke('write_to_terminal', { sessionId: target.activePane, data: command }).catch(() => {});
       }],
       // Clicking a panel must not take the keyboard away from the shell.
       ['mouseup', (event) => {
@@ -310,7 +461,7 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
     ];
     listeners.forEach(([name, handler]) => window.addEventListener(name, handler));
     return () => listeners.forEach(([name, handler]) => window.removeEventListener(name, handler));
-  }, [addSession, openBrowser, openSettings, startShell, switchTo]);
+  }, [addSession, openBrowser, openSettings, splitShell, startShell, switchTo]);
 
   const cycle = (offset: number) => {
     const list = sessionsRef.current;
@@ -321,7 +472,17 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
 
   useShortcuts({
     'new-shell': () => void startShell(),
-    'close-tab': () => activeIdRef.current && closeSession(activeIdRef.current),
+    'close-tab': () => {
+      const tab = activeTab();
+      if (tab?.type === 'shell') closeShell(tab.activePane);
+      else if (tab) closeSession(tab.id);
+    },
+    'split-right': () => void splitShell('row'),
+    'split-down': () => void splitShell('column'),
+    'pane-left': () => movePane('left'),
+    'pane-right': () => movePane('right'),
+    'pane-up': () => movePane('up'),
+    'pane-down': () => movePane('down'),
     'next-tab': () => cycle(1),
     'previous-tab': () => cycle(-1),
     copy: () => {
@@ -340,33 +501,30 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
     },
   });
 
+  const shownTab = sessions.find((session) => session.id === activeId);
+
   return (
     <div className="h-full flex flex-col">
-      <div className="flex items-center px-2 py-1.5 border-b border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.15)] shrink-0 gap-2 bg-[rgba(5,8,13,0.82)]">
-        <div role="tablist" aria-label="Sessions" className="flex items-center pl-2 pr-2 min-w-0 overflow-x-auto scrollbar-none">
-          {sessions.map((session) => (
-            <div
-              key={session.id}
-              role="tab"
-              aria-selected={activeId === session.id}
-              className={`edex-tab font-mono ${activeId === session.id ? 'edex-tab-active' : ''}`}
-            >
-              <button type="button" onClick={() => switchTo(session.id)}>{session.name}</button>
-              <button type="button" aria-label={`Close ${session.name}`} className="edex-tab-close" onClick={() => closeSession(session.id)}>
-                x
-              </button>
-            </div>
-          ))}
-        </div>
-        <div className="flex gap-1 ml-auto shrink-0">
-          <TabBarButton label="+ SHELL" onClick={() => void startShell()} />
-          <TabBarButton label="+ WEB" onClick={() => openBrowser()} />
-          <TabBarButton label="+ SETTINGS" onClick={openSettings} />
-        </div>
-      </div>
+      <TabBar
+        tabs={sessions}
+        activeId={activeId}
+        canSplit={shownTab?.type === 'shell'}
+        onSelect={switchTo}
+        onClose={closeSession}
+        onSplit={(direction) => void splitShell(direction)}
+        onNewShell={() => void startShell()}
+        onNewWeb={() => openBrowser()}
+        onSettings={openSettings}
+      />
 
       <div className="flex-1 min-h-0 relative overflow-hidden">
         <div ref={hostRef} className="absolute inset-0" />
+        {shownTab?.type === 'shell' && (
+          <PaneDividers
+            panes={shownTab.panes}
+            onResize={(path, ratio) => updateShellTab(shownTab.id, (now) => ({ ...now, panes: resizeSplit(now.panes, path, ratio) }))}
+          />
+        )}
         {startError && !sessions.length && (
           <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center font-mono text-sm">
             <span className="status-danger tracking-widest">THE SHELL COULD NOT START</span>
@@ -399,17 +557,5 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
         ))}
       </div>
     </div>
-  );
-}
-
-function TabBarButton({ label, onClick }: { label: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="px-3 py-1.5 text-[11px] border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.25)] text-muthur-secondary hover:text-muthur-primary hover:bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.1)] transition-colors font-mono tracking-wider"
-    >
-      {label}
-    </button>
   );
 }

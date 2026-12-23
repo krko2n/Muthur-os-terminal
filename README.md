@@ -88,7 +88,7 @@ On first launch a **SETTINGS** tab opens next to the shell. Pick a colour scheme
 
 ## Features
 
-- **Terminal** - full Linux shell with tabs, 256 colours and WebGL rendering
+- **Terminal** - full Linux shell with tabs, split panes, true colour, copy and paste, and Unicode
 - **First-boot setup tab** - configure the look and sound in a tab, with live preview
 - **Themes with status colours** - 19 colour schemes plus a custom editor; in every one, green means OK, orange means worth a look, red means danger
 - **System monitor** - CPU graph, memory grid, storage, processes and network, each coloured by load
@@ -172,7 +172,9 @@ Any existing `/etc/greetd/config.toml` is backed up first. To undo the boot setu
 | Keys | Action |
 |---|---|
 | `Ctrl+Shift+T` | New terminal tab |
-| `Ctrl+Shift+W` | Close the current tab |
+| `Ctrl+Shift+W` | Close the current pane, or the tab when it is not split |
+| `Ctrl+Shift+D` / `Ctrl+Shift+S` | Split the shell to the right / downwards |
+| `Ctrl+Shift+Arrows` | Move between split panes |
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
 | `F1` | Command palette: find any action, theme or game |
 | `Esc` | Close the command palette |
@@ -191,7 +193,9 @@ The buttons above the terminal open new tabs:
 
 Click a tab to switch to it, or its **x** to close it.
 
-After a restart your shells and web tabs come back: each shell as a new one in the same folder, each web page when you look at its tab. Programs, editors and games are not started again. Only folders and web addresses are stored, on this computer; output and commands are not. To turn it off and delete the list, open **+ SETTINGS > SYSTEM > REOPEN TABS AT START**. If MUTHUR fails to start twice in a row, it opens one plain shell instead.
+The two small buttons next to them split the shell, to the right or downwards. The new shell opens in the same folder. Click a pane to type there, drag the line between panes to resize them, or double-click it to make them equal. A tab holds up to eight shells, as long as they stay big enough to read.
+
+After a restart your shells and web tabs come back: each shell as a new one in the same folder and the same split, each web page when you look at its tab. Programs, editors and games are not started again. Only folders and web addresses are stored, on this computer; output and commands are not. To turn it off and delete the list, open **+ SETTINGS > SYSTEM > REOPEN TABS AT START**. If MUTHUR fails to start twice in a row, it opens one plain shell instead.
 
 ### Panels
 
@@ -572,8 +576,8 @@ MIT - see [LICENSE](LICENSE).
 ---
 
 <!-- MUTHUR-STATS:START -->
-![Lines of Code](https://img.shields.io/badge/lines%20of%20code-29%2C104-c9d1d9?style=flat-square&labelColor=161b22)
-![Project Files](https://img.shields.io/badge/project%20files-234-c9d1d9?style=flat-square&labelColor=161b22)
+![Lines of Code](https://img.shields.io/badge/lines%20of%20code-29%2C920-c9d1d9?style=flat-square&labelColor=161b22)
+![Project Files](https://img.shields.io/badge/project%20files-238-c9d1d9?style=flat-square&labelColor=161b22)
 <!-- MUTHUR-STATS:END -->
 
 </div>

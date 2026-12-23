@@ -57,7 +57,7 @@ const palette = (page) => page.getByRole('dialog', { name: 'Command palette' });
 const typed = async (page) => (await calls(page, 'write_to_terminal')).map(({ data }) => data).join('');
 
 // Every test has its own page, so they can share the machine.
-describe('interface', { concurrency: 4 }, () => {
+describe('interface', { concurrency: 6 }, () => {
   test('keys typed into the shell reach it and light up on the keyboard panel', async () => {
     const page = await open();
     await page.keyboard.down('a');
@@ -93,6 +93,9 @@ describe('interface', { concurrency: 4 }, () => {
 
   test('going back to the shell gives it the keyboard', async () => {
     const page = await open({ settings: { firstRunComplete: false } });
+    await page.getByRole('button', { name: 'SAVE AND ENTER' }).waitFor();
+    await page.keyboard.type('hidden');
+    assert.equal(await typed(page), '', 'the setup screen lets keys through to the hidden shell');
     await page.getByRole('button', { name: 'SAVE AND ENTER' }).click();
     await page.keyboard.type('ls');
     await page.waitForFunction(() => window.__calls.filter(([name]) => name === 'write_to_terminal').length === 2);
@@ -117,6 +120,177 @@ describe('interface', { concurrency: 4 }, () => {
     await page.close();
   });
 
+  // Shells in the order they were started, with what was typed into each.
+  const shells = (page) => page.evaluate(() => window.__calls.filter(([name]) => name === 'attach_terminal_session').map(([, { sessionId }]) => ({
+    id: sessionId,
+    typed: window.__calls.filter(([name, args]) => name === 'write_to_terminal' && args.sessionId === sessionId).map(([, args]) => args.data).join(''),
+  })));
+  // The visible panes from left to right, top to bottom, as shares of the tab.
+  const visiblePanes = (page) => page.locator('.terminal-container').evaluateAll((all) => all
+    .filter((element) => element.offsetParent)
+    .map((element) => {
+      const tab = element.parentElement.getBoundingClientRect();
+      const { left, top, width, height } = element.getBoundingClientRect();
+      const share = (value) => Math.round(value * 100);
+      return { left: share((left - tab.left) / tab.width), top: share((top - tab.top) / tab.height), width: share(width / tab.width), height: share(height / tab.height), active: element.dataset.pane === 'active' };
+    })
+    .sort((a, b) => a.left - b.left || a.top - b.top));
+  const split = async (page, keys) => {
+    const before = (await visiblePanes(page)).length;
+    await page.keyboard.press(keys);
+    await page.waitForFunction((count) => [...document.querySelectorAll('.terminal-container')].filter((element) => element.offsetParent).length === count, before + 1);
+  };
+
+  test('a split opens a shell in the same folder and gives it the keyboard', async () => {
+    const page = await open();
+    await moveShell(page, '/srv');
+    await split(page, 'Control+Shift+D');
+    await split(page, 'Control+Shift+S');
+    assert.deepEqual(await visiblePanes(page), [
+      { left: 0, top: 0, width: 50, height: 100, active: false },
+      { left: 50, top: 0, width: 50, height: 50, active: false },
+      { left: 50, top: 50, width: 50, height: 50, active: true },
+    ]);
+    assert.deepEqual((await calls(page, 'create_terminal_session')).slice(1).map(({ cwd }) => cwd), ['/srv', '/srv']);
+    assert.deepEqual(await tabNames(page), ['TERM-1'], 'a split is not a new tab');
+
+    await page.keyboard.type('three');
+    await page.keyboard.press('Control+Shift+ArrowLeft');
+    await page.keyboard.type('one');
+    await page.keyboard.press('Control+Shift+ArrowRight');
+    await page.keyboard.type('two');
+    assert.deepEqual((await shells(page)).map(({ typed: text }) => text), ['one', 'two', 'three']);
+    assert.deepEqual(page.failures, []);
+    await page.close();
+  });
+
+  test('a new pane starts with its own size, not the size of the whole tab', async () => {
+    const page = await open();
+    await page.waitForTimeout(200);
+    const [{ cols: full }] = await calls(page, 'resize_terminal');
+    await split(page, 'Control+Shift+D');
+    await page.waitForTimeout(300);
+    const [first, second] = await shells(page);
+    const sizes = (await calls(page, 'resize_terminal')).filter(({ sessionId }) => sessionId === second.id).map(({ cols }) => cols);
+    assert.ok(sizes.every((cols) => cols > 20 && cols <= full / 2 + 1), `second pane was ${sizes} of ${full} columns`);
+    const last = (await calls(page, 'resize_terminal')).filter(({ sessionId }) => sessionId === first.id).at(-1);
+    assert.ok(last.cols <= full / 2 + 1, 'the first pane was not told about its new size');
+    await page.close();
+  });
+
+  test('closing a pane keeps the other shell with its text, and closing the last one the tab', async () => {
+    const page = await open();
+    await page.getByRole('button', { name: '+ SHELL' }).click();
+    await page.getByRole('tab', { name: 'TERM-2' }).waitFor();
+    await split(page, 'Control+Shift+D');
+    const [, second, third] = await shells(page);
+    await page.evaluate((id) => window.__emit(`terminal-output-${id}`, 'KEEP-THIS'), second.id);
+    await page.keyboard.press('Control+Shift+W');
+    assert.deepEqual(await visiblePanes(page), [{ left: 0, top: 0, width: 100, height: 100, active: false }]);
+    assert.deepEqual(await calls(page, 'close_terminal_session'), [{ sessionId: third.id }]);
+    await page.locator('.xterm-rows', { hasText: 'KEEP-THIS' }).waitFor();
+    await page.keyboard.type('x');
+    assert.equal((await shells(page))[1].typed, 'x', 'the remaining shell has no keyboard');
+    await page.keyboard.press('Control+Shift+W');
+    assert.deepEqual(await tabNames(page), ['TERM-1']);
+    await page.close();
+  });
+
+  test('typing exit closes only that pane', async () => {
+    const page = await open();
+    await split(page, 'Control+Shift+S');
+    await page.waitForTimeout(1600);
+    const [first] = await shells(page);
+    await page.evaluate((id) => window.__emit(`terminal-closed-${id}`, 0), first.id);
+    await page.waitForTimeout(200);
+    assert.deepEqual(await visiblePanes(page), [{ left: 0, top: 0, width: 100, height: 100, active: false }]);
+    assert.deepEqual(await tabNames(page), ['TERM-1']);
+    assert.equal((await shells(page)).length, 2, 'a new shell was started although one was left');
+    await page.close();
+  });
+
+  test('a click into a pane moves the keyboard and the file manager there', async () => {
+    const page = await open();
+    await split(page, 'Control+Shift+D');
+    await moveShell(page, '/var/log');
+    await page.waitForTimeout(100);
+    const [first] = await shells(page);
+    await page.evaluate((id) => window.__emit(`terminal-cwd-${id}`, '/srv'), first.id);
+    await page.waitForTimeout(100);
+    assert.equal((await calls(page, 'list_directory')).at(-1).path, '/var/log', 'a background pane moved the file manager');
+    await page.locator('.terminal-container').first().click();
+    await page.waitForTimeout(200);
+    assert.deepEqual((await visiblePanes(page)).map(({ active }) => active), [true, false]);
+    assert.equal((await calls(page, 'list_directory')).at(-1).path, '/srv');
+    await page.keyboard.type('x');
+    assert.equal((await shells(page))[0].typed, 'x');
+    await page.close();
+  });
+
+  test('dragging the line between panes resizes them, a double click evens them out', async () => {
+    const page = await open();
+    await page.getByRole('button', { name: 'Split right' }).click();
+    // The panels grow into place at start; measuring earlier misses the target.
+    await page.waitForFunction(() => new DOMMatrix(getComputedStyle(document.querySelector('.panel-reveal .terminal-container').closest('.panel-reveal')).transform).a === 1);
+    const line = page.getByRole('separator', { name: 'Resize panes' });
+    const box = await line.boundingBox();
+    const tab = await page.locator('.terminal-container').first().evaluate((element) => element.parentElement.getBoundingClientRect().toJSON());
+    const listings = (await calls(page, 'list_directory')).length;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(tab.left + tab.width * 0.3, box.y + box.height / 2, { steps: 5 });
+    await page.mouse.up();
+    assert.deepEqual((await visiblePanes(page)).map(({ width }) => width), [30, 70]);
+    assert.equal((await calls(page, 'list_directory')).length, listings, 'the file manager reloaded while dragging');
+    await page.keyboard.type('x');
+    assert.equal((await shells(page))[1].typed, 'x', 'dragging took the keyboard away');
+    await line.dblclick();
+    assert.deepEqual((await visiblePanes(page)).map(({ width }) => width), [50, 50]);
+    await page.close();
+  });
+
+  test('panes stop splitting before they get unusable', async () => {
+    const page = await open();
+    for (let i = 0; i < 6; i += 1) {
+      await page.keyboard.press('Control+Shift+D');
+      await page.waitForTimeout(150);
+    }
+    const count = (await visiblePanes(page)).length;
+    assert.ok(count >= 3 && count < 7, `${count} panes side by side`);
+    for (const { cols } of (await calls(page, 'resize_terminal'))) assert.ok(cols >= 15, `a pane is ${cols} columns wide`);
+    await page.close();
+  });
+
+  test('a held key splits once per shell, not once per repeat', async () => {
+    const page = await open({ override: "create_terminal_session: async () => { await new Promise((done) => setTimeout(done, 400)); window.__n = (window.__n ?? 0) + 1; return `slow-${window.__n}`; }" });
+    await page.keyboard.down('Control');
+    await page.keyboard.down('Shift');
+    for (let i = 0; i < 12; i += 1) await page.keyboard.down('D');
+    for (const key of ['D', 'Shift', 'Control']) await page.keyboard.up(key);
+    await page.waitForTimeout(1500);
+    assert.equal((await visiblePanes(page)).length, 2);
+    await page.close();
+  });
+
+  test('a split tab comes back after a restart with its layout and folders', async () => {
+    const page = await open({ override: "detect_editor: () => 'nano'" });
+    await moveShell(page, '/srv');
+    await split(page, 'Control+Shift+D');
+    await moveShell(page, '/var/log');
+    await split(page, 'Control+Shift+S');
+    await moveShell(page, '/opt');
+    await page.keyboard.press('Control+Shift+ArrowUp');
+    await savedTabs(page);
+    const before = await visiblePanes(page);
+    await restart(page);
+    assert.deepEqual(await visiblePanes(page), before);
+    assert.deepEqual((await calls(page, 'create_terminal_session')).map(({ cwd }) => cwd), ['/srv', '/var/log', '/opt']);
+    assert.deepEqual(await tabNames(page), ['TERM-1']);
+    await page.keyboard.type('x');
+    assert.deepEqual((await shells(page)).map(({ typed: text }) => text), ['', 'x', '']);
+    await page.close();
+  });
+
   // Waits longer than the pause before open tabs are stored.
   const savedTabs = async (page) => {
     await page.waitForTimeout(1300);
@@ -129,8 +303,10 @@ describe('interface', { concurrency: 4 }, () => {
   };
   const tabNames = (page) => page.locator('[aria-label="Sessions"] [role=tab]').evaluateAll((all) => all.map((tab) => tab.innerText.split(/\s/)[0]));
   const moveShell = async (page, folder) => {
+    // Its prompt comes after the folder it was started in; an earlier move
+    // would be overwritten by that.
+    await page.locator('.terminal-container').last().locator('.xterm-rows', { hasText: 'tester:~$' }).waitFor({ state: 'attached' });
     const { sessionId } = (await calls(page, 'attach_terminal_session')).at(-1);
-    await page.waitForTimeout(50);
     await page.evaluate(([id, path]) => window.__emit(`terminal-cwd-${id}`, path), [sessionId, folder]);
   };
 

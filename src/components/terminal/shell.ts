@@ -5,6 +5,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import '@xterm/xterm/css/xterm.css';
 import { playSound } from '../../audio';
+import { WHOLE_TAB, type Rect } from '../../core/panes';
 
 export interface ShellHandle {
   id: string;
@@ -13,6 +14,10 @@ export interface ShellHandle {
   start(): Promise<void>;
   /** Folder the shell is in, once it reported one. */
   cwd(): string;
+  /** Moves the shell to its part of the tab. */
+  place(rect: Rect): void;
+  /** Marks the pane with the keyboard; null when the tab is not split. */
+  mark(state: 'active' | 'other' | null): void;
   show(): void;
   hide(): void;
   focus(): void;
@@ -27,6 +32,8 @@ export interface ShellHandle {
 export interface ShellEvents {
   onCwd(cwd: string): void;
   onExit(code: number): void;
+  /** The user clicked into this shell or moved the keyboard there. */
+  onFocus(): void;
 }
 
 interface RenderProfile {
@@ -91,8 +98,18 @@ async function useWebglRenderer(terminal: XTerm) {
   }
 }
 
+function placeElement(element: HTMLElement, rect: Rect) {
+  for (const side of ['left', 'top', 'width', 'height'] as const) element.style[side] = `${rect[side] * 100}%`;
+}
+
+interface ShellPlace {
+  folder?: string;
+  /** Where the shell will be, so that it starts with the right size. */
+  rect?: Rect;
+}
+
 /** Starts a shell inside `host`. Nothing is printed before `start()`. */
-export async function openShell(host: HTMLElement, events: ShellEvents, folder?: string): Promise<ShellHandle> {
+export async function openShell(host: HTMLElement, events: ShellEvents, { folder, rect = WHOLE_TAB }: ShellPlace = {}): Promise<ShellHandle> {
   const id = await invoke<string>('create_terminal_session', { cwd: folder ?? null });
 
   const terminal = new XTerm({
@@ -105,7 +122,8 @@ export async function openShell(host: HTMLElement, events: ShellEvents, folder?:
   terminal.loadAddon(fitAddon);
 
   const element = document.createElement('div');
-  element.className = 'terminal-container w-full h-full';
+  element.className = 'terminal-container absolute';
+  placeElement(element, rect);
   host.appendChild(element);
   terminal.open(element);
   await useWebglRenderer(terminal);
@@ -159,6 +177,8 @@ export async function openShell(host: HTMLElement, events: ShellEvents, folder?:
     element.dataset.fullScreen = String(buffer.type === 'alternate');
   });
 
+  element.addEventListener('focusin', () => events.onFocus());
+
   const resizeObserver = new ResizeObserver(fit);
   resizeObserver.observe(element);
   fit();
@@ -168,11 +188,19 @@ export async function openShell(host: HTMLElement, events: ShellEvents, folder?:
     element,
     start: () => invoke('attach_terminal_session', { sessionId: id }),
     cwd: () => cwd,
+    place: (next) => placeElement(element, next),
+    mark(state) {
+      if (state) element.dataset.pane = state;
+      else delete element.dataset.pane;
+    },
     show() {
       element.style.display = '';
       fit();
     },
     hide() {
+      // WebKitGTK keeps typing into a shell that is hidden right after it got
+      // the focus, so let go of the keyboard first.
+      terminal.blur();
       element.style.display = 'none';
     },
     focus: () => terminal.focus(),

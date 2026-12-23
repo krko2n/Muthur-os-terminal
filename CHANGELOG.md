@@ -10,6 +10,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 ## [Unreleased]
 
 ### Added
+- Split panes: `Ctrl+Shift+D` splits the shell to the right and `Ctrl+Shift+S` downwards, `Ctrl+Shift+Arrows` move between the panes, and the line between them can be dragged. Splits come back after a restart.
 - Tabs come back after a restart: shells in their folders, web pages when you look at them, in the same order. Programs are not started again. Can be turned off under Settings > System.
 - Copy and paste in the terminal (`Ctrl+Shift+C`, `Ctrl+Shift+V`), true-color support, and one list of all shortcuts in Settings.
 - Globe with live data: earthquakes of the last 24 hours (USGS) and the position of the space station. It replaces a feed that had started to require an account; since then the globe had shown five invented events.
@@ -50,6 +51,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 - Shells in background tabs were squeezed to 8 columns, which scrambled whatever ran in them.
 - `F1` and `Ctrl+Tab` did nothing while the terminal had the focus, and after setup or a tab change typing went nowhere until you clicked.
 - `Ctrl+Shift+Tab` did nothing in the desktop app: Linux reports Shift+Tab as a key of its own.
+- Letters typed on the first setup screen went into the hidden shell behind it.
 - Leaving a fullscreen game wiped every open shell.
 - `exit` left a dead tab and a zombie process. The tab now closes, and the last shell is replaced by a new one.
 - The first prompt could get lost when the shell started faster than the window.
@@ -71,7 +73,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 - The interactive installer enabled greetd even when another display manager (LightDM, GDM, SDDM) already owned the screen.
 
 ### Planned
-- Split panes
+- Choice of edition in the ISO installer
 
 ---
 

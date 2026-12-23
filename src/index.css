@@ -329,6 +329,40 @@ body.muthur-cinematic .custom-cursor {
   padding: 8px;
 }
 
+button:focus-visible {
+  outline: 1px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.terminal-container[data-pane='active'] {
+  outline: 1px solid rgba(var(--color-r), var(--color-g), var(--color-b), 0.55);
+  outline-offset: -1px;
+}
+body:not(.muthur-performance) .terminal-container[data-pane='other'] {
+  opacity: 0.72;
+}
+
+/* The line between split shells: 1px to see, 9px to grab. */
+.pane-divider {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+}
+.pane-divider::after {
+  content: '';
+  position: absolute;
+  background: rgba(var(--color-r), var(--color-g), var(--color-b), 0.25);
+  transition: background-color 80ms linear;
+}
+.pane-divider:hover::after,
+.pane-divider:active::after {
+  background: var(--color-accent);
+}
+.pane-divider-vertical { width: 9px; margin-left: -4px; }
+.pane-divider-vertical::after { top: 0; bottom: 0; left: 4px; width: 1px; }
+.pane-divider-horizontal { height: 9px; margin-top: -4px; }
+.pane-divider-horizontal::after { left: 0; right: 0; top: 4px; height: 1px; }
+
 .xterm-viewport {
   background-color: transparent !important;
 }

@@ -4,13 +4,14 @@ const { loadTs } = require('../helpers/load-ts.cjs');
 
 const { SHORTCUTS, matchShortcut } = loadTs('src/core/shortcuts.ts');
 
-const elsewhere = { inTerminal: false, fullScreenProgram: false };
-const atPrompt = { inTerminal: true, fullScreenProgram: false };
-const inVim = { inTerminal: true, fullScreenProgram: true };
+const elsewhere = { inTerminal: false, fullScreenProgram: false, splitView: false };
+const atPrompt = { inTerminal: true, fullScreenProgram: false, splitView: false };
+const inVim = { inTerminal: true, fullScreenProgram: true, splitView: false };
+const inSplit = { inTerminal: true, fullScreenProgram: false, splitView: true };
 
 function press(keys) {
   const parts = keys.split('+');
-  const key = parts.pop();
+  const key = parts.pop().replace('Arrows', 'ArrowLeft');
   return {
     // Browsers report the upper-case letter while Shift is held.
     key: key.length === 1 && !parts.includes('Shift') ? key.toLowerCase() : key,
@@ -23,7 +24,7 @@ function press(keys) {
 
 test('every documented shortcut triggers its action from the shell prompt', () => {
   for (const { keys, action } of SHORTCUTS) {
-    assert.equal(matchShortcut(press(keys), atPrompt), action, keys);
+    assert.equal(matchShortcut(press(keys), inSplit), action, keys);
   }
 });
 
@@ -44,4 +45,11 @@ test('Ctrl+Shift+Tab works in WebKitGTK, which has no name for Shift+Tab', () =>
   const event = { ...press('Ctrl+Shift+Tab'), key: 'Unidentified', code: 'Tab' };
   assert.equal(matchShortcut(event, atPrompt), 'previous-tab');
   assert.equal(matchShortcut({ ...event, ctrlKey: false }, atPrompt), null, 'Shift+Tab belongs to the shell');
+});
+
+test('Ctrl+Shift+arrows move between panes only when there are several', () => {
+  const actions = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].map((key) => matchShortcut(press(`Ctrl+Shift+${key}`), inSplit));
+  assert.deepEqual(actions, ['pane-left', 'pane-right', 'pane-up', 'pane-down']);
+  assert.equal(matchShortcut(press('Ctrl+Shift+ArrowLeft'), atPrompt), null, 'editors select words with it');
+  assert.equal(matchShortcut(press('Ctrl+ArrowLeft'), inSplit), null, 'shells jump over words with it');
 });

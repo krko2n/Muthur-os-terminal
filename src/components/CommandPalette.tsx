@@ -38,6 +38,8 @@ function PaletteWindow({ settings, onClose, onSettingsChange, onOpenShutdown }: 
 
   const commands = useMemo<Command[]>(() => [
     { id: 'shell', title: 'New shell tab', body: 'Ctrl+Shift+T', run: () => send('open-tab', 'shell') },
+    { id: 'split-right', title: 'Split shell to the right', body: 'Ctrl+Shift+D', run: () => send('split-pane', 'row') },
+    { id: 'split-down', title: 'Split shell downwards', body: 'Ctrl+Shift+S', run: () => send('split-pane', 'column') },
     { id: 'web', title: 'New web tab', body: 'text browser', run: () => send('open-tab', 'browser') },
     { id: 'settings', title: 'Open settings', body: 'style, layout, offline pack, games', run: () => send('open-tab', 'settings') },
     { id: 'setup', title: 'Open first-run setup', body: 'theme, typeface, layout and sound in one page', run: () => onSettingsChange({ firstRunComplete: false }) },

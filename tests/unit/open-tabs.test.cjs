@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadTs } = require('../helpers/load-ts.cjs');
 
-const { MAX_SAVED_TABS, parseSavedTabs, tabsToOpen } = loadTs('src/core/openTabs.ts');
+const { MAX_SAVED_SHELLS, MAX_SAVED_TABS, foldersOf, parseSavedTabs, tabsToOpen } = loadTs('src/core/openTabs.ts');
 
 const shell = (folder) => ({ type: 'shell', folder });
 const web = (address) => ({ type: 'web', address });
@@ -54,4 +54,33 @@ test('starting from a folder opens a shell there, once', () => {
   assert.deepEqual(tabsToOpen(saved(tabs, 1), '/work'), { tabs: [...tabs, shell('/work')], active: 2 });
   assert.deepEqual(tabsToOpen(saved(tabs, 1), '/home/a'), { tabs, active: 0 });
   assert.deepEqual(tabsToOpen(null, '/work'), { tabs: [shell('/work')], active: 0 });
+});
+
+const row = (first, second, ratio = 0.5) => ({ direction: 'row', ratio, first, second });
+
+test('a split tab keeps its layout and the pane that had the keyboard', () => {
+  const tab = { ...shell('/b'), panes: row('/a', { ...row('/b', '/c', 0.3), direction: 'column' }), activePane: 1 };
+  assert.deepEqual(parseSavedTabs(JSON.stringify(saved([tab]))).tabs, [tab]);
+});
+
+test('a damaged layout falls back to one shell or a usable split', () => {
+  const read = (tab) => parseSavedTabs(JSON.stringify(saved([{ ...shell('/a'), ...tab }]))).tabs[0];
+  for (const panes of [5, null, {}, 'text', { direction: 'diagonal', first: '/a', second: '/b' }]) assert.deepEqual(read({ panes }), shell('/a'));
+  assert.deepEqual(read({ panes: row('/a', 7, 'wide'), activePane: 9 }), { ...shell('/a'), panes: row('/a', ''), activePane: 1 });
+  let deep = '/x';
+  for (let i = 0; i < 300; i += 1) deep = row('/x', deep);
+  assert.deepEqual(read({ panes: deep }), shell('/a'), 'hundreds of panes');
+});
+
+test('splits count towards the limit of shells', () => {
+  const four = { ...shell('/'), panes: row(row('/', '/'), row('/', '/')), activePane: 0 };
+  const { tabs } = parseSavedTabs(JSON.stringify(saved(Array(20).fill(four))));
+  assert.equal(tabs.flatMap(foldersOf).length, MAX_SAVED_SHELLS);
+});
+
+test('starting from a folder that is open in a split goes to that pane', () => {
+  const tab = { ...shell('/a'), panes: row('/a', '/work'), activePane: 0 };
+  assert.deepEqual(tabsToOpen(saved([web('https://a.test'), tab]), '/work'), {
+    tabs: [web('https://a.test'), { ...tab, folder: '/work', activePane: 1 }], active: 1,
+  });
 });
