@@ -2,11 +2,16 @@
 
 Auto-generated from git log.
 
+c84a686 fix(uninstall): switch greetd off when it was only there for MUTHUR
+63fb61a docs: auto-update generated docs [skip ci]
 2bbf1cb feat(terminal): tabs come back after a restart
 cf301e8 fix(shortcuts): Ctrl+Shift+Tab in the desktop app
+f0bb75d Restore uninstall README section lost in merge
 319d965 docs: auto-update generated docs [skip ci]
 6fcaf19 docs(readme): screenshots of the current interface
 5a5b599 fix(setup): mark the selected theme and keep its name readable
+091e767 Update README code stats
+e3104d8 Undo boot setup on uninstall
 87d8808 docs: auto-update generated docs [skip ci]
 4b9e991 docs: auto-update generated docs [skip ci]
 4cdab2a docs: auto-update generated docs [skip ci]
@@ -47,8 +52,3 @@ c0b3005 fix(distro): require grub for the UEFI boot mode
 a9d422f feat(distro): MUTHUR OS live ISO, Bare Core preset
 9758b00 perf(gui): load three.js only with the globe
 4a415ec feat(packaging): install content packs; split CLI and desktop packages
-1b5ed33 feat(cli): doctor, config validate, package, permissions and wiki commands
-11a80ca docs: rewrite README with screenshots, quick start and current features
-af4da4b docs: auto-update generated docs [skip ci]
-22baae7 chore: refresh README code stats
-0929b5d docs(readme): fix stats badges after merge
