@@ -9,8 +9,15 @@ const HOME = 'muthur://manual';
 const BAR_BUTTON =
   'px-3 py-1.5 text-sm border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.3)] text-muthur-primary hover:bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.1)] disabled:opacity-25 rounded-sm font-mono tracking-wider';
 
+interface BrowserTabProps {
+  active: boolean;
+  bookmarks: Bookmark[];
+  address?: string;
+  onAddress: (url: string) => void;
+}
+
 /** One web tab: its own address bar, page and history. */
-export default function BrowserTab({ bookmarks, address = '' }: { bookmarks: Bookmark[]; address?: string }) {
+export default function BrowserTab({ active, bookmarks, address = '', onAddress }: BrowserTabProps) {
   const [history, setHistory] = useState(() => [resolveAddress(address, HOME)]);
   const [index, setIndex] = useState(0);
   const [reloads, setReloads] = useState(0);
@@ -18,6 +25,17 @@ export default function BrowserTab({ bookmarks, address = '' }: { bookmarks: Boo
   const [draft, setDraft] = useState(history[0] === HOME ? '' : history[0]);
   const url = history[index];
   const addressRef = useRef<HTMLInputElement>(null);
+  // A reopened tab loads its page when it is looked at, so starting MUTHUR
+  // does not contact every site that was open.
+  const [seen, setSeen] = useState(active);
+
+  useEffect(() => {
+    if (active) setSeen(true);
+  }, [active]);
+
+  useEffect(() => {
+    onAddress(url);
+  }, [url]);
 
   // Ready to type at once in a new tab.
   useEffect(() => {
@@ -80,7 +98,7 @@ export default function BrowserTab({ bookmarks, address = '' }: { bookmarks: Boo
           </button>
         ))}
       </div>
-      <NativeBrowserView key={reloads} url={url} onNavigate={navigate} />
+      {seen && <NativeBrowserView key={reloads} url={url} onNavigate={navigate} />}
     </div>
   );
 }

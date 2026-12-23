@@ -117,6 +117,146 @@ describe('interface', { concurrency: 4 }, () => {
     await page.close();
   });
 
+  // Waits longer than the pause before open tabs are stored.
+  const savedTabs = async (page) => {
+    await page.waitForTimeout(1300);
+    return page.evaluate(() => JSON.parse(localStorage.getItem('muthur-open-tabs')));
+  };
+  const restart = async (page) => {
+    await page.reload();
+    await page.getByRole('tab').first().waitFor({ timeout: 30_000 });
+    await page.waitForTimeout(500);
+  };
+  const tabNames = (page) => page.locator('[aria-label="Sessions"] [role=tab]').evaluateAll((all) => all.map((tab) => tab.innerText.split(/\s/)[0]));
+  const moveShell = async (page, folder) => {
+    const { sessionId } = (await calls(page, 'attach_terminal_session')).at(-1);
+    await page.waitForTimeout(50);
+    await page.evaluate(([id, path]) => window.__emit(`terminal-cwd-${id}`, path), [sessionId, folder]);
+  };
+
+  test('after a restart the shells are in their folders and web tabs wait to be looked at', async () => {
+    const page = await open();
+    await moveShell(page, '/srv');
+    await page.getByRole('button', { name: '+ WEB' }).click();
+    await page.getByRole('textbox', { name: 'Address' }).fill('one.test');
+    await page.getByRole('textbox', { name: 'Address' }).press('Enter');
+    await page.getByRole('button', { name: '+ SHELL' }).click();
+    await page.getByRole('tab', { name: 'TERM-3' }).waitFor();
+    await moveShell(page, '/var/log');
+    await page.getByRole('button', { name: 'TERM-1', exact: true }).click();
+    await page.getByRole('button', { name: '+ SETTINGS' }).click();
+    await savedTabs(page);
+
+    await restart(page);
+    assert.deepEqual(await tabNames(page), ['TERM-1', 'WEB-2', 'TERM-3']);
+    assert.match(await activeTab(page), /TERM-1/);
+    assert.deepEqual((await calls(page, 'create_terminal_session')).map(({ cwd }) => cwd), ['/srv', '/var/log']);
+    assert.deepEqual(await calls(page, 'fetch_url_structured'), [], 'a page was loaded before anyone looked at it');
+    assert.equal(await typed(page), '', 'something was typed into a shell');
+    for (const { cols } of await calls(page, 'resize_terminal')) assert.ok(cols > 40, `a shell started ${cols} columns wide`);
+    await page.keyboard.type('x');
+    assert.equal(await typed(page), 'x', 'the shell on screen has no keyboard');
+
+    await page.getByRole('button', { name: 'WEB-2', exact: true }).click();
+    await page.getByRole('button', { name: 'Next page' }).waitFor();
+    assert.deepEqual(await calls(page, 'fetch_url_structured'), [{ url: 'https://one.test' }]);
+    assert.deepEqual(page.failures, []);
+    await page.close();
+  });
+
+  test('an editor is not started again after a restart', async () => {
+    const page = await open({ override: "detect_editor: () => 'nano'" });
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('open-file', { detail: '/home/tester/notes.md' })));
+    await page.getByRole('tab', { name: 'EDIT:notes.md' }).waitFor();
+    assert.equal((await savedTabs(page)).tabs.length, 1);
+    await restart(page);
+    assert.deepEqual(await tabNames(page), ['TERM-1']);
+    assert.equal(await typed(page), '');
+    await page.close();
+  });
+
+  test('a shutdown that ends the shells first does not lose the tabs', async () => {
+    const page = await open();
+    await page.getByRole('button', { name: '+ SHELL' }).click();
+    await page.getByRole('tab', { name: 'TERM-2' }).waitFor();
+    await page.waitForTimeout(1600);
+    await page.evaluate(() => {
+      for (const [name, args] of window.__calls) if (name === 'attach_terminal_session') window.__emit(`terminal-closed-${args.sessionId}`, 129);
+    });
+    await page.waitForTimeout(300);
+    await restart(page);
+    assert.deepEqual(await tabNames(page), ['TERM-1', 'TERM-2']);
+    await page.close();
+  });
+
+  test('closing the tab on screen after a restart shows another one', async () => {
+    const page = await open();
+    await page.getByRole('button', { name: '+ SHELL' }).click();
+    await page.getByRole('button', { name: '+ SHELL' }).click();
+    await page.getByRole('tab', { name: 'TERM-3' }).waitFor();
+    await page.getByRole('button', { name: 'TERM-2', exact: true }).click();
+    await savedTabs(page);
+    await restart(page);
+    await page.getByRole('button', { name: 'Close TERM-2' }).click();
+    assert.match(await activeTab(page), /TERM-1/);
+    assert.ok(await page.locator('.xterm-screen').first().isVisible(), 'the screen is empty');
+    await page.close();
+  });
+
+  test('a shell opens even when nothing can be stored', async () => {
+    const page = await open();
+    await savedTabs(page);
+    await page.addInitScript(() => {
+      const { setItem } = Storage.prototype;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'muthur-open-tabs') throw new DOMException('full', 'QuotaExceededError');
+        setItem.call(this, key, value);
+      };
+    });
+    await page.reload();
+    await page.getByRole('tab', { name: 'TERM-1' }).waitFor({ timeout: 12_000 });
+    await page.waitForTimeout(1300);
+    assert.deepEqual(page.failures, []);
+    await page.close();
+  });
+
+  test('saved tabs that break the start twice are left out', async () => {
+    const page = await open();
+    const tabs = [{ type: 'shell', folder: '/a' }, { type: 'shell', folder: '/b' }];
+    await page.waitForTimeout(1300);
+    await page.evaluate((value) => localStorage.setItem('muthur-open-tabs', JSON.stringify(value)), { tabs, active: 0, starts: 0 });
+    await restart(page);
+    assert.equal((await tabNames(page)).length, 2);
+    await restart(page);
+    assert.equal((await tabNames(page)).length, 2, 'one short run is not a failure yet');
+    await restart(page);
+    assert.deepEqual(await tabNames(page), ['TERM-1']);
+    await page.close();
+  });
+
+  test('turning tab restore off deletes the list and keeps it off', async () => {
+    const page = await open();
+    await page.getByRole('button', { name: '+ SHELL' }).click();
+    assert.equal((await savedTabs(page)).tabs.length, 2);
+    await page.getByRole('button', { name: '+ SETTINGS' }).click();
+    await page.getByRole('tab', { name: 'SYSTEM' }).click();
+    await page.getByRole('button', { name: /^REOPEN TABS AT START/ }).click();
+    await moveShell(page, '/srv');
+    assert.equal(await savedTabs(page), null);
+    await page.close();
+  });
+
+  test('starting from a folder opens a shell there next to the saved tabs', async () => {
+    const page = await open({ override: "get_session_info: () => ({ user: 'tester', home: '/home/tester', launchFolder: '/work' })" });
+    assert.equal((await calls(page, 'create_terminal_session'))[0].cwd, '/work');
+    await moveShell(page, '/srv');
+    await savedTabs(page);
+    await restart(page);
+    assert.deepEqual((await calls(page, 'create_terminal_session')).map(({ cwd }) => cwd), ['/srv', '/work']);
+    assert.match(await activeTab(page), /TERM-2/);
+    await page.close();
+  });
+
   test('leaving the last shell starts a new one', async () => {
     const page = await open();
     await page.waitForTimeout(1600);

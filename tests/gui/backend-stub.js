@@ -13,7 +13,7 @@
 
   const commands = {
     get_render_profile: () => ({ safeRender: false, terminalWebgl: false }),
-    get_session_info: () => ({ user: 'tester', home }),
+    get_session_info: () => ({ user: 'tester', home, launchFolder: null }),
     get_system_stats: () => ({
       cpu_usage: 12, memory_used: 4e9, memory_total: 16e9, uptime: 3600, battery: null,
       processes: [{ pid: 1, name: 'systemd', cpu_usage: 0, memory: 1 }],

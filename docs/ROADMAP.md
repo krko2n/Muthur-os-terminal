@@ -1,6 +1,6 @@
 # Muthur Roadmap
 
-Status as of 2026-12-22. Current version: 0.1.1.
+Status as of 2026-12-23. Current version: 0.1.1.
 
 The desktop GUI (Tauri + React) is feature-complete for its first scope. The
 terminal-only CLI, offline packages, and Arch distro work are early. Each phase
@@ -65,7 +65,9 @@ Goal: `muthur` works from a TTY after install, with no display server.
 - [x] Rust unit tests for the PTY (with real shells), page parsing, system
   stats, offline pack and power actions. ASCII rendering is still untested.
 - [x] Configurable themes.
-- Session persistence, split panes.
+- [x] Tabs come back after a restart (folders and web addresses, not running
+  programs).
+- Split panes.
 
 ## Phase 5: Offline content packs
 
