@@ -144,6 +144,19 @@ jobs:
             else
               muthur --version | grep -F "$MUTHUR_VERSION"
               muthur wiki search water | grep -i boil
+            fi
+            # Start it on a virtual screen. Still running after 20 seconds means
+            # that nothing it needs is missing; timeout reports that as 124.
+            apt-get install -y -qq xvfb dbus-x11 > /dev/null
+            useradd -m tester
+            Xvfb :9 -screen 0 1600x900x24 > /dev/null 2>&1 &
+            sleep 2
+            status=0
+            su tester -c "DISPLAY=:9 timeout 20 dbus-run-session -- muthur-os-terminal" > /tmp/app.log 2>&1 || status=$?
+            if [ "$status" != 124 ]; then
+              echo "The app ended with status $status"
+              cat /tmp/app.log
+              exit 1
             fi'
           echo "::endgroup::"
         done

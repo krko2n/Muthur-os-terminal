@@ -82,6 +82,7 @@ package_muthur-os-terminal-git() {
     'muthur-cli-git'
     'webkit2gtk-4.1'
     'gtk3'
+    'ca-certificates'
     'gst-plugins-base'  # WebKit media/audio; the boot sound aborts WebKit without it
     'gst-plugins-good'  # provides autoaudiosink
   )

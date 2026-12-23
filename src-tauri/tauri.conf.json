@@ -33,7 +33,7 @@
         }
       },
       "deb": {
-        "depends": ["gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good"],
+        "depends": ["gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "ca-certificates"],
         "recommends": ["nodejs (>= 18)"],
         "section": "utils",
         "desktopTemplate": "../packaging/muthur.desktop.hbs",

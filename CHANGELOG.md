@@ -73,6 +73,7 @@ that only looked finished in 0.1.1 now work, first of all the terminal itself.
 - Disks were listed once per btrfs subvolume, and a volume without a size crashed the system panel.
 - 12 of the 13 national keyboard layouts had broken or misplaced characters. The chosen layout and the web bookmarks were forgotten at every start.
 - The offline pack recorded modules as installed that were never downloaded, and an update could run the Ollama installer without asking.
+- MUTHUR did not start on a system without a certificate list, although it needs no network.
 - A crash outside a panel left a black screen; it now offers a restart.
 - The first-boot setup did not mark the selected theme, and its name was unreadable while the pointer was on it.
 - Commands the GUI types into the terminal can no longer carry a line break or control character, so they always wait for your Enter. The AI risk warning no longer promises a confirmation step that does not exist: MUTHUR never runs AI suggestions.

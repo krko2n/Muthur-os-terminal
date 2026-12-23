@@ -393,6 +393,19 @@ pub fn build_offline_wiki_context(query: &str, limit: usize) -> Option<String> {
     Some(context)
 }
 
+/// `Client::new()` ends the whole app on a system without a certificate list.
+/// The local AI is reached over plain http and needs none, so go on without;
+/// only an https address in the configuration will then report an error.
+fn http_client() -> Client {
+    Client::builder().build().unwrap_or_else(|error| {
+        eprintln!("No certificates for secure connections: {error}");
+        Client::builder()
+            .tls_certs_only(std::iter::empty())
+            .build()
+            .expect("a client without certificates needs nothing from the system")
+    })
+}
+
 pub struct OllamaClient {
     base_url: String,
     client: Client,
@@ -406,7 +419,7 @@ impl OllamaClient {
 
         OllamaClient {
             base_url: base,
-            client: Client::new(),
+            client: http_client(),
             model,
         }
     }
@@ -614,6 +627,34 @@ mod tests {
                 .find(|(k, _)| *k == key)
                 .map(|(_, v)| v.to_string())
         }
+    }
+
+    // The certificate list is read from the environment, which all tests
+    // share, so this one runs itself again in a process of its own.
+    #[test]
+    fn muthur_starts_without_a_certificate_list() {
+        if std::env::var("SSL_CERT_DIR").as_deref() == Ok("/nonexistent") {
+            assert!(
+                reqwest::Client::builder().build().is_err(),
+                "certificates were found, so this proves nothing"
+            );
+            super::OllamaClient::new("http://localhost:11434");
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "ai::tests::muthur_starts_without_a_certificate_list",
+            ])
+            .env("SSL_CERT_FILE", "/dev/null")
+            .env("SSL_CERT_DIR", "/nonexistent")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
     }
 
     #[test]
