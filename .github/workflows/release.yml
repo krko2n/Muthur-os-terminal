@@ -56,7 +56,8 @@ jobs:
           libegl1-mesa-dev \
           x11-apps \
           xvfb \
-          xorg-dev
+          xorg-dev \
+          squashfs-tools
 
     - name: Setup Rust
       uses: dtolnay/rust-toolchain@stable
@@ -117,6 +118,7 @@ jobs:
         cp bundle/deb/*.deb "$GITHUB_WORKSPACE/release-artifacts/muthur-os-terminal_${VERSION}_amd64.deb"
         cp bundle/appimage/*.AppImage "$GITHUB_WORKSPACE/release-artifacts/muthur-os-terminal_${VERSION}_amd64.AppImage"
         cd "$GITHUB_WORKSPACE/release-artifacts"
+        ../scripts/fix-appimage.sh "muthur-os-terminal_${VERSION}_amd64.AppImage"
         sha256sum -- *.deb *.AppImage > SHA256SUMS
         cat SHA256SUMS
         ls -lh
@@ -126,11 +128,25 @@ jobs:
       env:
         VERSION: ${{ steps.version.outputs.version }}
       run: |
-        sudo apt-get install -y "./release-artifacts/muthur-os-terminal_${VERSION}_amd64.deb"
-        muthur --version | grep -F "$VERSION"
-        muthur wiki search water | grep -i boil
-        test -x /usr/bin/muthur-os-terminal
-        test -x /usr/bin/kys
+        # Clean systems: this machine has libraries and a Node.js that users may
+        # not have. Ubuntu 22.04 has Node.js 12, which the launcher must explain.
+        for image in debian:12 ubuntu:24.04 ubuntu:22.04; do
+          echo "::group::$image"
+          docker run --rm -e MUTHUR_VERSION="$VERSION" -v "$PWD/release-artifacts:/packages:ro" "$image" sh -ec '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq "/packages/muthur-os-terminal_${MUTHUR_VERSION}_amd64.deb" > /dev/null
+            ! ldd /usr/bin/muthur-os-terminal | grep "not found"
+            test -x /usr/bin/kys
+            . /etc/os-release
+            if [ "$VERSION_ID" = 22.04 ]; then
+              muthur --version 2>&1 | grep -F "Node.js 18 or newer"
+            else
+              muthur --version | grep -F "$MUTHUR_VERSION"
+              muthur wiki search water | grep -i boil
+            fi'
+          echo "::endgroup::"
+        done
 
     - name: Upload release artifacts
       uses: actions/upload-artifact@v4

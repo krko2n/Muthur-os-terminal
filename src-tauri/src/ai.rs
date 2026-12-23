@@ -7,7 +7,6 @@ use std::collections::HashSet;
 use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 #[derive(Debug, Serialize)]
 struct OllamaRequest {
@@ -256,7 +255,11 @@ fn search_zim_with_kiwix(
     collect_zim_files(wiki_dir, 0, &mut zim_files);
 
     for zim in zim_files {
-        let Ok(output) = Command::new("kiwix-search").arg(&zim).arg(query).output() else {
+        let Ok(output) = crate::appimage::system_command("kiwix-search")
+            .arg(&zim)
+            .arg(query)
+            .output()
+        else {
             return;
         };
 

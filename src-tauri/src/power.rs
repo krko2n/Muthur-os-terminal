@@ -1,6 +1,6 @@
 //! Shut down, restart, or leave MUTHUR from the power screen.
 
-use std::process::Command;
+use crate::appimage::system_command;
 
 /// systemd first: only elogind's loginctl knows these verbs.
 const TOOLS: [&str; 2] = ["systemctl", "loginctl"];
@@ -16,7 +16,7 @@ fn verb(action: &str) -> Option<&'static str> {
 /// The first tool that exists decides; its error message goes to the user.
 fn run_first(tools: &[&str], verb: &str) -> Result<(), String> {
     for tool in tools {
-        match Command::new(tool).arg(verb).output() {
+        match system_command(tool).arg(verb).output() {
             Ok(output) if output.status.success() => return Ok(()),
             Ok(output) => {
                 return Err(format!(

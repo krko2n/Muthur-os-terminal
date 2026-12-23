@@ -58,7 +58,7 @@ fn read_json_file(path: &Path) -> serde_json::Value {
 }
 
 fn sqlite3_query(path: &Path, query: &str) -> Option<String> {
-    let output = std::process::Command::new("sqlite3")
+    let output = crate::appimage::system_command("sqlite3")
         .arg("-readonly")
         .arg(path)
         .arg(query)

@@ -3,18 +3,20 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { spawnSync } = require('node:child_process');
 const { ROOT } = require('../helpers/load-ts.cjs');
 
 const { releaseNotes } = require('../../scripts/release-notes.cjs');
 const { PLACES, setVersion } = require('../../scripts/set-version.cjs');
 
-const CHANGELOG = '# Changelog\n\n## [Unreleased]\n\nlater\n\n---\n\n## [1.2.0] - 2027-01-02\n\n### Added\n- new thing\n\n---\n\n## [1.1.0] - 2026-01-01\n\nold thing\n';
+const CHANGELOG = '# Changelog\n\n## [Unreleased]\n\nlater\n\n---\n\n## [1.2.0] - 2027-01-02\n\nIn short.\n\n### Added\n- new thing\n\n---\n\n## [1.1.0] - 2026-01-01\n\nold thing\n';
 
 test('release notes hold the section of that version and nothing else', () => {
   const notes = releaseNotes(CHANGELOG, '1.2.0', { final: true });
   assert.match(notes, /new thing/);
   assert.doesNotMatch(notes, /later|old thing/);
-  assert.match(notes, /muthur-os-terminal_1\.2\.0_amd64\.deb/);
+  const order = ['In short.', '## Install', 'muthur-os-terminal_1.2.0_amd64.deb', '## All changes', 'new thing'].map((text) => notes.indexOf(text));
+  assert.ok(order.every((place, index) => place >= 0 && place > (order[index - 1] ?? -1)), `summary, install, changes: ${order}`);
 });
 
 test('a release without notes or without a date is refused', () => {
@@ -55,5 +57,27 @@ test('every file of the packages exists, and commands can be run', () => {
     const file = path.join(ROOT, 'src-tauri', source);
     assert.ok(fs.existsSync(file), `${target}: ${source} is missing`);
     if (target.startsWith('/usr/bin/')) assert.ok(fs.statSync(file).mode & 0o111, `${target} is not executable`);
+  }
+});
+
+test('the muthur launcher explains a missing or old Node.js instead of crashing', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'muthur-node-'));
+  const run = (version) => {
+    if (version) fs.writeFileSync(path.join(dir, 'node'), `#!/bin/sh\n[ "$1" = --version ] && echo ${version} || echo "ran: $*"\n`, { mode: 0o755 });
+    return spawnSync('/bin/sh', [path.join(ROOT, 'packaging/bin/muthur'), 'wiki', 'search', 'water'], { encoding: 'utf8', env: { PATH: dir } });
+  };
+  try {
+    for (const [version, shown] of [[null, 'none'], ['v12.22.9', 'v12.22.9'], ['v8.0.0', 'v8.0.0']]) {
+      const { status, stderr } = run(version);
+      assert.equal(status, 1);
+      assert.match(stderr, new RegExp(`need Node.js 18 or newer. This system has ${shown}`));
+    }
+    for (const version of ['v18.0.0', 'v24.1.0']) {
+      const { status, stdout, stderr } = run(version);
+      assert.equal(status, 0, stderr);
+      assert.match(stdout, /ran: .*muthur-cli\.cjs wiki search water/);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

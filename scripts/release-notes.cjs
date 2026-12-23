@@ -19,7 +19,11 @@ function releaseNotes(changelog, version, { final = false } = {}) {
   const { heading, body } = changelogSection(changelog, version);
   if (!body) throw new Error(`The changelog section for ${version} is empty`);
   if (final && !/ - \d{4}-\d{2}-\d{2}$/.test(heading)) throw new Error(`Set the release date in CHANGELOG.md: ${heading}`);
-  return `${body}
+  // The summary first, then how to get it, then the long list.
+  const list = body.search(/^### /m);
+  const summary = list < 0 ? body : body.slice(0, list).trim();
+  const changes = list < 0 ? '' : `\n## All changes\n\n${body.slice(list)}\n`;
+  return `${summary}
 
 ## Install
 
@@ -44,14 +48,14 @@ chmod +x muthur-os-terminal_${version}_amd64.AppImage
 ./muthur-os-terminal_${version}_amd64.AppImage
 \`\`\`
 
-The AppImage has the desktop app and its offline notes, but not the \`muthur\` terminal commands.
+The AppImage has the desktop app and its offline notes, but not the \`muthur\` terminal commands. Those need Node.js 18 or newer, which Ubuntu 22.04 does not have; the app itself works there.
 
 **Check a download** with \`SHA256SUMS\` in the same folder:
 
 \`\`\`bash
 sha256sum --check --ignore-missing SHA256SUMS
 \`\`\`
-`;
+${changes}`;
 }
 
 if (require.main === module) {

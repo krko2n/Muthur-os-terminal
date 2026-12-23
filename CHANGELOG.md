@@ -16,7 +16,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 
 ## [0.2.0] - not released yet
 
-The first release since May. MUTHUR now remembers your tabs, splits the terminal,
+The first release with ready-made packages. MUTHUR now remembers your tabs, splits the terminal,
 shows live data on the globe, and can be installed as a live system. Many things
 that only looked finished in 0.1.1 now work, first of all the terminal itself.
 

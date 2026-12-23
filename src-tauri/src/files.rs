@@ -13,7 +13,7 @@ fn allowed_filesystem_roots() -> Vec<PathBuf> {
     }
 
     // A login manager starts the app in "/", which would allow everything.
-    if let Ok(current) = std::env::current_dir() {
+    if let Some(current) = crate::appimage::launch_dir() {
         if current != Path::new("/") {
             roots.push(current);
         }
@@ -141,7 +141,7 @@ pub async fn detect_editor() -> String {
     }
     let candidates = ["micro", "nano", "vim", "vi"];
     for cmd in candidates {
-        if std::process::Command::new("which")
+        if crate::appimage::system_command("which")
             .arg(cmd)
             .output()
             .map(|o| o.status.success())

@@ -5,8 +5,11 @@
 if [ "$#" -eq 0 ] && [ -x /usr/bin/muthur-os-terminal ] && { [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]; }; then
   exec /usr/bin/muthur-os-terminal
 fi
-if ! command -v node >/dev/null 2>&1; then
-  echo "The muthur commands need Node.js. Install the package 'nodejs' and try again." >&2
+node_version="$(node --version 2>/dev/null)"
+node_major="${node_version#v}"
+if [ "${node_major%%.*}" -lt 18 ] 2>/dev/null || [ -z "$node_version" ]; then
+  echo "The muthur commands need Node.js 18 or newer. This system has ${node_version:-none}." >&2
+  echo "The desktop app works without it: muthur-os-terminal" >&2
   exit 1
 fi
 exec node /usr/lib/muthur/muthur-cli.cjs "$@"

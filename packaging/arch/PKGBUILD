@@ -49,7 +49,7 @@ check() {
 
 package_muthur-cli-git() {
   pkgdesc="MUTHUR terminal-only CLI, offline content packs and tools (no GUI required)"
-  depends=('nodejs')
+  depends=('nodejs>=18')
   optdepends=('muthur-os-terminal-git: the MUTHUR desktop app'
               'curl: download voluntary offline packs with muthur-offline-pack'
               'kiwix-tools: search an offline Wikipedia archive')
