@@ -39,3 +39,9 @@ test('the palette can be opened from anywhere', () => {
   assert.equal(matchShortcut(press('Ctrl+K'), elsewhere), 'palette');
   assert.equal(matchShortcut(press('Ctrl+Shift+K'), inVim), 'palette');
 });
+
+test('Ctrl+Shift+Tab works in WebKitGTK, which has no name for Shift+Tab', () => {
+  const event = { ...press('Ctrl+Shift+Tab'), key: 'Unidentified', code: 'Tab' };
+  assert.equal(matchShortcut(event, atPrompt), 'previous-tab');
+  assert.equal(matchShortcut({ ...event, ctrlKey: false }, atPrompt), null, 'Shift+Tab belongs to the shell');
+});

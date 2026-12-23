@@ -37,6 +37,8 @@ export interface KeyPress {
   shiftKey: boolean;
   altKey: boolean;
   metaKey: boolean;
+  /** Physical key. */
+  code?: string;
 }
 
 export interface KeyContext {
@@ -65,7 +67,9 @@ export function matchShortcut(press: KeyPress, context: KeyContext): ShortcutAct
   if (press.altKey || press.metaKey) return null;
   const key = press.key.length === 1 ? press.key.toLowerCase() : press.key;
 
-  if (press.ctrlKey && key === 'Tab') return press.shiftKey ? 'previous-tab' : 'next-tab';
+  // Shift+Tab is a key of its own on Linux (ISO_Left_Tab), and WebKitGTK does
+  // not name it Tab.
+  if (press.ctrlKey && (key === 'Tab' || press.code === 'Tab')) return press.shiftKey ? 'previous-tab' : 'next-tab';
   if (press.ctrlKey && press.shiftKey) return CTRL_SHIFT_KEYS[key] ?? null;
   if (key === 'F1' && !press.ctrlKey && !press.shiftKey) return context.fullScreenProgram ? null : 'palette';
   if (press.ctrlKey && key === 'k') return context.inTerminal ? null : 'palette';
