@@ -2,6 +2,9 @@
 
 Auto-generated from git log.
 
+2bbf1cb feat(terminal): tabs come back after a restart
+cf301e8 fix(shortcuts): Ctrl+Shift+Tab in the desktop app
+319d965 docs: auto-update generated docs [skip ci]
 6fcaf19 docs(readme): screenshots of the current interface
 5a5b599 fix(setup): mark the selected theme and keep its name readable
 87d8808 docs: auto-update generated docs [skip ci]
@@ -49,6 +52,3 @@ a9d422f feat(distro): MUTHUR OS live ISO, Bare Core preset
 af4da4b docs: auto-update generated docs [skip ci]
 22baae7 chore: refresh README code stats
 0929b5d docs(readme): fix stats badges after merge
-23b4906 docs: auto-update generated docs [skip ci]
-9ecf7d6 feat: eDEX-style setup tab, keyboard, sounds, status themes and boot-to-MUTHUR
-0fda4d7 fix(deps): update Rust crates with cargo audit advisories
