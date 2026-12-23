@@ -445,10 +445,11 @@ make uninstall       # stop MUTHUR starting at boot, then remove the commands, c
 
 `make uninstall` asks before removing anything and offers to delete crash reports in `~/.config/xKOR_3RR0R`.
 
-Before it removes the commands, it undoes the boot setup, so the machine does not boot into commands that are gone. It runs the installed `muthur-ui disable` when there is one, then checks the result itself:
+Before it removes the commands, it undoes the boot setup, so the machine does not boot into commands that are gone:
 
-- `~/.config/autostart/muthur-autostart.desktop` is removed.
-- If `/etc/greetd/config.toml` still starts MUTHUR, it is restored from `/etc/greetd/config.toml.muthur-backup` and greetd keeps serving the login it served before. Without a backup greetd had no other session, so the file is removed and greetd is disabled; seatd is disabled too unless another Wayland session is installed. A custom-prefix uninstall leaves greetd alone while `/usr/bin/muthur-session` from a `/usr/local` install remains.
+- The autostart entry `~/.config/autostart/muthur-autostart.desktop` is removed.
+- If greetd starts MUTHUR, `/etc/greetd/config.toml` is restored from `/etc/greetd/config.toml.muthur-backup`. A greeter you had set up yourself keeps running. If greetd was only there for MUTHUR, it is disabled together with seatd, and you get the normal text login back.
+- Removing a custom-prefix install leaves greetd alone while a `/usr/local` install still uses it.
 
 It looks in the folder the installer recorded in `~/.config/muthur/install-prefix`, then `MUTHUR_PREFIX`, then `/usr/local`, and uses sudo only outside your home folder. A default `/usr/local` install also loses its boot session files in `/usr`. If you used `--prefix` and the record is missing, name the folder yourself:
 
@@ -571,8 +572,8 @@ MIT - see [LICENSE](LICENSE).
 ---
 
 <!-- MUTHUR-STATS:START -->
-![Lines of Code](https://img.shields.io/badge/lines%20of%20code-28%2C964-c9d1d9?style=flat-square&labelColor=161b22)
-![Project Files](https://img.shields.io/badge/project%20files-233-c9d1d9?style=flat-square&labelColor=161b22)
+![Lines of Code](https://img.shields.io/badge/lines%20of%20code-29%2C104-c9d1d9?style=flat-square&labelColor=161b22)
+![Project Files](https://img.shields.io/badge/project%20files-234-c9d1d9?style=flat-square&labelColor=161b22)
 <!-- MUTHUR-STATS:END -->
 
 </div>

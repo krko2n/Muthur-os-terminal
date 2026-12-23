@@ -193,25 +193,33 @@ disable_unit() {
     fi
 }
 
-revert_greetd_boot() {
-    if [ -f "$GREETD_BACKUP" ]; then
-        # greetd ran something before MUTHUR: hand it back and keep greetd
-        # and seatd enabled for that session.
+# True when greetd serves a login somebody chose. The greetd package ships a
+# config of its own (agreety with a bare /bin/sh); finding only that means
+# greetd was installed for MUTHUR.
+greetd_has_own_login() {
+    [ -f "$GREETD_CONFIG" ] || return 1
+    grep -q '^\[initial_session\]' "$GREETD_CONFIG" && return 0
+    ! grep -Eq '^command *= *"([^ "]*/)?agreety --cmd (/usr)?/bin/(ba)?sh"' "$GREETD_CONFIG"
+}
+
+revert_greetd_config() {
+    # A second install without an earlier config backs up MUTHUR's own file;
+    # restoring that would boot into commands that are gone.
+    if [ -f "$GREETD_BACKUP" ] && ! grep -qs 'muthur-session' "$GREETD_BACKUP"; then
         maybe_sudo cp "$GREETD_BACKUP" "$GREETD_CONFIG"
         maybe_sudo rm -f "$GREETD_BACKUP"
         echo -e "${GREEN}[OK]${NC} Restored $GREETD_CONFIG from $GREETD_BACKUP"
-        return 0
-    fi
-    if ! grep -qs "$GREETD_MARKER" "$GREETD_CONFIG"; then
+    elif grep -qs "$GREETD_MARKER" "$GREETD_CONFIG"; then
+        maybe_sudo rm -f "$GREETD_CONFIG" "$GREETD_BACKUP"
+        echo -e "${GREEN}[OK]${NC} Removed $GREETD_CONFIG (there was none before MUTHUR)"
+    else
         echo -e "${YELLOW}[!!]${NC} $GREETD_CONFIG starts MUTHUR but has no backup and was not"
         echo "     written by the installer. Edit it by hand before rebooting."
-        return 0
     fi
-    # No backup: there was no greetd config before the install, so greetd
-    # served only MUTHUR. Remove the config and stop greetd starting at boot;
-    # tty1 falls back to the normal text login.
-    maybe_sudo rm -f "$GREETD_CONFIG"
-    echo -e "${GREEN}[OK]${NC} Removed $GREETD_CONFIG (no other greetd session configured)"
+}
+
+# Without greetd, tty1 falls back to the normal text login.
+disable_greetd() {
     disable_unit greetd.service
     if other_wayland_sessions; then
         echo -e "${YELLOW}[KEEP]${NC} seatd stays enabled: other Wayland sessions are installed"
@@ -242,9 +250,12 @@ undo_boot_setup() {
         echo -e "${GREEN}[OK]${NC} Removed $AUTOSTART_FILE"
     fi
     if should_revert_greetd; then
-        revert_greetd_boot
+        revert_greetd_config
     elif [ "$revert_greetd" = "false" ] && greetd_points_at_muthur; then
         echo -e "${YELLOW}[KEEP]${NC} $GREETD_CONFIG still starts $SYSTEM_BIN/muthur-session (kept by the /usr/local install)"
+    fi
+    if [ "$revert_greetd" = "true" ] && ! greetd_has_own_login; then
+        disable_greetd
     fi
     if [ ! -f "$AUTOSTART_FILE" ] && ! greetd_points_at_muthur; then
         echo -e "${GREEN}[OK]${NC} MUTHUR no longer starts at boot"
@@ -276,8 +287,7 @@ echo "  - Boot setup (runs '$INSTALL_DIR/muthur-ui disable' when present):"
 echo "      autostart entry: ~/.config/autostart/muthur-autostart.desktop"
 echo "      greetd autologin into MUTHUR in $GREETD_CONFIG (sudo):"
 echo "        restored from $GREETD_BACKUP when it exists;"
-echo "        without a backup the file is removed and greetd and seatd are"
-echo "        disabled, unless another session uses them"
+echo "        greetd and seatd are disabled unless you use them for another login"
 echo "  - Config directory (asked separately): ~/.config/xKOR_3RR0R/"
 echo ""
 read -p "Are you sure you want to uninstall? (y/N) " -n 1 -r
