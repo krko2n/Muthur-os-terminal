@@ -390,16 +390,19 @@ valgrind --tool=massif ./target/release/muthur-os-terminal
 
 ## Roadmap
 
-### v0.2.0 (Next Release)
-- [ ] Plugin system for custom widgets
-- [ ] Themes (light mode, different color schemes)
-- [ ] Configurable keybindings
-- [ ] Session persistence (save/restore tabs)
+The current plan is in [docs/ROADMAP.md](docs/ROADMAP.md). This is the older wish
+list, with what is done.
 
-### v0.3.0
+### v0.2.0
+- [ ] Plugin system for custom widgets
+- [x] Themes (different color schemes; no light mode)
+- [ ] Configurable keybindings
+- [x] Session persistence (save/restore tabs)
+- [x] Split panes within tabs
+- [x] Browser panel implementation
+
+### Later
 - [ ] SSH client integration
-- [ ] Split panes within tabs
-- [ ] Browser panel implementation
 - [ ] Custom terminal themes
 
 ### v1.0.0

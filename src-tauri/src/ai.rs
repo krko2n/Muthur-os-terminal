@@ -294,6 +294,10 @@ pub fn content_pack_roots(get_env: impl Fn(&str) -> Option<String>) -> Vec<PathB
     }
     roots.push(PathBuf::from("/usr/local/share/muthur/packs"));
     roots.push(PathBuf::from("/usr/share/muthur/packs"));
+    // An AppImage carries its packs in the folder it is mounted at.
+    if let Some(mount) = non_empty("APPDIR") {
+        roots.push(PathBuf::from(mount).join("usr/share/muthur/packs"));
+    }
     roots
 }
 
@@ -615,12 +619,14 @@ mod tests {
             ("MUTHUR_PACKS_DIR", "/opt/packs"),
             ("XDG_DATA_HOME", "/data"),
             ("HOME", "/home/u"),
+            ("APPDIR", "/tmp/.mount_muthur"),
         ]));
         let expected: Vec<PathBuf> = [
             "/opt/packs",
             "/data/muthur/packs",
             "/usr/local/share/muthur/packs",
             "/usr/share/muthur/packs",
+            "/tmp/.mount_muthur/usr/share/muthur/packs",
         ]
         .iter()
         .map(PathBuf::from)

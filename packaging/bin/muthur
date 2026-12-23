@@ -1,0 +1,12 @@
+#!/bin/sh
+# Launcher of the Arch and Debian packages. 'muthur <command>' runs the
+# terminal CLI; plain 'muthur' opens the desktop app when it is installed and a
+# display is there, and otherwise shows the CLI help.
+if [ "$#" -eq 0 ] && [ -x /usr/bin/muthur-os-terminal ] && { [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]; }; then
+  exec /usr/bin/muthur-os-terminal
+fi
+if ! command -v node >/dev/null 2>&1; then
+  echo "The muthur commands need Node.js. Install the package 'nodejs' and try again." >&2
+  exit 1
+fi
+exec node /usr/lib/muthur/muthur-cli.cjs "$@"

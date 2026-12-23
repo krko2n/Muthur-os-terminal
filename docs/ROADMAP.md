@@ -1,6 +1,6 @@
 # Muthur Roadmap
 
-Status as of 2026-12-23. Current version: 0.1.1.
+Status as of 2026-12-23. Current version: 0.2.0 (prepared, not released yet).
 
 The desktop GUI (Tauri + React) is feature-complete for its first scope. The
 terminal-only CLI, offline packages, and Arch distro work are early. Each phase
@@ -91,4 +91,7 @@ Goal: `muthur` works from a TTY after install, with no display server.
 
 ## Phase 7: Release 0.2.0
 
-- Version bump, changelog, release artifacts (AppImage, deb, Arch package).
+- [x] Version, changelog, release notes and checked packages (`.deb`, AppImage).
+- [x] Release workflow: a tag creates a draft, publishing stays a manual step.
+- Try the packages on real hardware, then tag `v0.2.0` (see `RELEASE.md`).
+- Prebuilt Arch package.

@@ -28,6 +28,8 @@ const checks = [
     requireMatch('src-tauri/Cargo.toml', /^\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/m, 'Cargo package version'),
   ],
   ['src-tauri/tauri.conf.json', json('src-tauri/tauri.conf.json').version],
+  ['src-tauri/Cargo.lock', requireMatch('src-tauri/Cargo.lock', /name = "muthur-os-terminal"\s*version = "([^"]+)"/, 'Cargo.lock version')],
+  ['packaging/arch/PKGBUILD', requireMatch('packaging/arch/PKGBUILD', /^pkgver=(\S+)/m, 'Arch package version')],
   ['scripts/install.sh', requireMatch('scripts/install.sh', /^VERSION="([^"]+)"/m, 'installer version')],
 ];
 

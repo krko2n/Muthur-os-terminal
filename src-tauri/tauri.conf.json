@@ -1,17 +1,22 @@
 {
   "$schema": "https://schema.tauri.app/config/2.0",
   "productName": "MUTHUR OS Terminal",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "identifier": "com.github.krko2n.muthuros.terminal",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:5173",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "npm run build && npm run build:cli",
     "frontendDist": "../dist"
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["deb", "appimage"],
+    "category": "Utility",
+    "homepage": "https://github.com/krko2n/Muthur-os-terminal",
+    "license": "MIT",
+    "shortDescription": "Science-fiction terminal with system panels, inspired by eDEX-UI",
+    "longDescription": "A real terminal in a cockpit: tabs and split panes, live system panels, a globe with earthquakes, a file manager, an on-screen keyboard and offline notes. The muthur commands also work without the desktop app. AI is optional and local.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -21,19 +26,30 @@
     ],
     "linux": {
       "appimage": {
-        "bundleMediaFramework": false
+        "bundleMediaFramework": true,
+        "files": {
+          "/usr/share/muthur/packs/muthur-manual": "../packs/muthur-manual",
+          "/usr/share/muthur/packs/survival-pack": "../packs/survival-pack"
+        }
       },
       "deb": {
-        "depends": []
+        "depends": ["gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good"],
+        "recommends": ["nodejs"],
+        "section": "utils",
+        "desktopTemplate": "../packaging/muthur.desktop.hbs",
+        "files": {
+          "/usr/bin/muthur": "../packaging/bin/muthur",
+          "/usr/bin/muthur-ui": "../packaging/bin/muthur-ui",
+          "/usr/bin/muthur-session": "../packaging/muthur-session",
+          "/usr/bin/muthur-offline-pack": "../scripts/muthur-offline-pack.sh",
+          "/usr/bin/kys": "../packaging/bin/kys",
+          "/usr/lib/muthur/muthur-cli.cjs": "../dist-cli/muthur.cjs",
+          "/usr/share/wayland-sessions/muthur.desktop": "../packaging/muthur-session.desktop",
+          "/usr/share/muthur/packs/muthur-manual": "../packs/muthur-manual",
+          "/usr/share/muthur/packs/survival-pack": "../packs/survival-pack",
+          "/usr/share/muthur/packs/example-terminal-game": "../games/example-terminal-game"
+        }
       }
-    },
-    "macOS": {
-      "minimumSystemVersion": "10.13"
-    },
-    "windows": {
-      "certificateThumbprint": null,
-      "digestAlgorithm": "sha256",
-      "timestampUrl": ""
     }
   },
   "app": {
