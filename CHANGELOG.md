@@ -9,8 +9,20 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 
 ## [Unreleased]
 
+### Planned
+- Choice of edition in the ISO installer
+
+---
+
+## [0.2.0] - not released yet
+
+The first release with ready-made packages. MUTHUR now remembers your tabs, splits the terminal,
+shows live data on the globe, and can be installed as a live system. Many things
+that only looked finished in 0.1.1 now work, first of all the terminal itself.
+
 ### Added
 - Split panes: `Ctrl+Shift+D` splits the shell to the right and `Ctrl+Shift+S` downwards, `Ctrl+Shift+Arrows` move between the panes, and the line between them can be dragged. Splits come back after a restart.
+- Debian and Ubuntu package with everything the installer sets up, and an AppImage that needs no installation.
 - Tabs come back after a restart: shells in their folders, web pages when you look at them, in the same order. Programs are not started again. Can be turned off under Settings > System.
 - Copy and paste in the terminal (`Ctrl+Shift+C`, `Ctrl+Shift+V`), true-color support, and one list of all shortcuts in Settings.
 - Globe with live data: earthquakes of the last 24 hours (USGS) and the position of the space station. It replaces a feed that had started to require an account; since then the globe had shown five invented events.
@@ -43,7 +55,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 - README rewritten: screenshots, a three-command quick start, start-at-boot and theme status-colour tables, the terminal-only CLI, current tab and globe names, and troubleshooting for blank windows and the boot session. Outdated labels and the manual uninstall list were replaced with `make uninstall`.
 
 ### Fixed
-- Uninstalling no longer leaves the machine booting into MUTHUR commands that are gone: `scripts/uninstall.sh` removes the autostart entry and reverts the greetd autologin (from `/etc/greetd/config.toml.muthur-backup`) before removing the commands.
+- Uninstalling no longer leaves the machine booting into MUTHUR commands that are gone: `scripts/uninstall.sh` removes the autostart entry, brings back a greeter you had before, and otherwise switches greetd off so the normal text login returns.
 - The terminal had no colours and no visible cursor in installed builds: the security policy blocked the styles it needs.
 - Typing lagged by seconds in virtual machines. 56 characters took 11 seconds to arrive, now under one.
 - `kys` failed on every systemd distribution: it called `loginctl poweroff`, which does not exist there.
@@ -61,6 +73,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 - Disks were listed once per btrfs subvolume, and a volume without a size crashed the system panel.
 - 12 of the 13 national keyboard layouts had broken or misplaced characters. The chosen layout and the web bookmarks were forgotten at every start.
 - The offline pack recorded modules as installed that were never downloaded, and an update could run the Ollama installer without asking.
+- MUTHUR did not start on a system without a certificate list, although it needs no network.
 - A crash outside a panel left a black screen; it now offers a restart.
 - The first-boot setup did not mark the selected theme, and its name was unreadable while the pointer was on it.
 - Commands the GUI types into the terminal can no longer carry a line break or control character, so they always wait for your Enter. The AI risk warning no longer promises a confirmation step that does not exist: MUTHUR never runs AI suggestions.
@@ -71,9 +84,6 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 - The SETTINGS tab could show the shell instead of its content: React reused the node the terminal is attached to.
 - The fullscreen boot session (greetd + cage) exited immediately on virtual machines and machines without a GPU render node ("Unable to create the wlroots renderer"); it now falls back to software rendering like the launcher, and logs to ~/.local/state/muthur/session.log instead of the runtime directory that is wiped on logout.
 - The interactive installer enabled greetd even when another display manager (LightDM, GDM, SDDM) already owned the screen.
-
-### Planned
-- Choice of edition in the ISO installer
 
 ---
 

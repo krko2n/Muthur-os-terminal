@@ -1,15 +1,15 @@
 name: Release - Build and Publish
 
+# A tag builds the packages and creates a DRAFT release: nothing is public until
+# someone presses Publish on GitHub. Started by hand it only builds the packages.
 on:
   push:
     tags:
       - 'v*.*.*'
   workflow_dispatch:
-    inputs:
-      version:
-        description: 'Release version (e.g., v1.0.0)'
-        required: true
-        type: string
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -26,14 +26,18 @@ jobs:
 
     - name: Determine version
       id: version
+      env:
+        TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
       run: |
-        if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-          VERSION="${{ inputs.version }}"
-        else
-          VERSION="${GITHUB_REF#refs/tags/}"
+        node scripts/version-check.cjs
+        VERSION="$(node -p "require('./package.json').version")"
+        if [ -n "$TAG" ] && [ "$TAG" != "v$VERSION" ]; then
+          echo "ERROR: tag $TAG does not match version $VERSION"
+          exit 1
         fi
-        echo "version=$VERSION" >> $GITHUB_OUTPUT
-        echo "Building version: $VERSION"
+        # On a tag the changelog needs the release date.
+        node scripts/release-notes.cjs "$VERSION" ${TAG:+--final} > release-notes.md
+        echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
     - name: Install system dependencies
       run: |
@@ -52,7 +56,8 @@ jobs:
           libegl1-mesa-dev \
           x11-apps \
           xvfb \
-          xorg-dev
+          xorg-dev \
+          squashfs-tools
 
     - name: Setup Rust
       uses: dtolnay/rust-toolchain@stable
@@ -97,206 +102,99 @@ jobs:
     - name: Install NPM dependencies
       run: npm ci --legacy-peer-deps
 
-    - name: Build frontend
+    - name: Run tests
+      run: npm test
+
+    - name: Build packages
+      run: npx tauri build
+
+    - name: Collect packages
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
       run: |
-        echo "Building frontend..."
-        npm run build
-        echo "Frontend build complete"
-
-    - name: Verify frontend build
-      run: |
-        if [ ! -d dist ]; then
-          echo "ERROR: Frontend build failed"
-          exit 1
-        fi
-        echo "Frontend dist/ size:"
-        du -sh dist/
-
-    - name: Build Tauri bundles
-      run: |
-        echo "Building Tauri bundles..."
-        xvfb-run --auto-servernum --server-args="-screen 0 1024x768x24" npm run tauri build
-        echo "Tauri build complete"
-
-    - name: Verify build artifacts
-      id: artifacts
-      run: |
-        echo "Checking for build artifacts..."
-
-        # Find binary
-        BINARY_PATH="src-tauri/target/release/muthur-os-terminal"
-        if [ ! -f "$BINARY_PATH" ]; then
-          echo "ERROR: Binary not found at $BINARY_PATH"
-          ls -la src-tauri/target/release/ || true
-          exit 1
-        fi
-        echo "binary_path=$BINARY_PATH" >> $GITHUB_OUTPUT
-
-        # Find AppImage
-        APPIMAGE_PATH=$(find src-tauri/target/release/bundle/appimage -name "*.AppImage" -type f | head -1)
-        if [ -z "$APPIMAGE_PATH" ]; then
-          echo "ERROR: AppImage not found"
-          ls -la src-tauri/target/release/bundle/ || true
-          exit 1
-        fi
-        echo "appimage_path=$APPIMAGE_PATH" >> $GITHUB_OUTPUT
-
-        # Find Deb package
-        DEB_PATH=$(find src-tauri/target/release/bundle/deb -name "*.deb" -type f | head -1)
-        if [ -z "$DEB_PATH" ]; then
-          echo "ERROR: Deb package not found"
-          ls -la src-tauri/target/release/bundle/ || true
-          exit 1
-        fi
-        echo "deb_path=$DEB_PATH" >> $GITHUB_OUTPUT
-
-        echo "All artifacts found:"
-        echo "  Binary: $BINARY_PATH"
-        echo "  AppImage: $APPIMAGE_PATH"
-        echo "  Deb: $DEB_PATH"
-
-        # Show sizes
-        ls -lh "$BINARY_PATH"
-        ls -lh "$APPIMAGE_PATH"
-        ls -lh "$DEB_PATH"
-
-    - name: Make binary executable
-      run: chmod +x src-tauri/target/release/muthur-os-terminal
-
-    - name: Generate checksums
-      run: |
-        cd src-tauri/target/release/
-        sha256sum muthur-os-terminal > SHA256SUMS
-        cd bundle/appimage/
-        sha256sum *.AppImage >> ../../../../SHA256SUMS
-        cd ../deb/
-        sha256sum *.deb >> ../../../../SHA256SUMS
-        cd ../../../../
-        echo "Checksums generated:"
+        mkdir release-artifacts
+        cd src-tauri/target/release
+        # Tauri names the files after the product, with spaces in them.
+        cp bundle/deb/*.deb "$GITHUB_WORKSPACE/release-artifacts/muthur-os-terminal_${VERSION}_amd64.deb"
+        cp bundle/appimage/*.AppImage "$GITHUB_WORKSPACE/release-artifacts/muthur-os-terminal_${VERSION}_amd64.AppImage"
+        cd "$GITHUB_WORKSPACE/release-artifacts"
+        ../scripts/fix-appimage.sh "muthur-os-terminal_${VERSION}_amd64.AppImage"
+        sha256sum -- *.deb *.AppImage > SHA256SUMS
         cat SHA256SUMS
+        ls -lh
+        cp ../release-notes.md .
 
-    - name: Prepare release artifacts
+    - name: Check the Debian package
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
       run: |
-        mkdir -p release-artifacts
-        cp src-tauri/target/release/muthur-os-terminal release-artifacts/
-        cp src-tauri/target/release/bundle/appimage/*.AppImage release-artifacts/
-        cp src-tauri/target/release/bundle/deb/*.deb release-artifacts/
-        cp src-tauri/target/release/SHA256SUMS release-artifacts/
-
-        echo "Release artifacts prepared:"
-        ls -lh release-artifacts/
+        # Clean systems: this machine has libraries and a Node.js that users may
+        # not have. Ubuntu 22.04 has Node.js 12, which the launcher must explain.
+        for image in debian:12 ubuntu:24.04 ubuntu:22.04; do
+          echo "::group::$image"
+          docker run --rm -e MUTHUR_VERSION="$VERSION" -v "$PWD/release-artifacts:/packages:ro" "$image" sh -ec '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -qq
+            apt-get install -y -qq "/packages/muthur-os-terminal_${MUTHUR_VERSION}_amd64.deb" > /dev/null
+            ! ldd /usr/bin/muthur-os-terminal | grep "not found"
+            test -x /usr/bin/kys
+            . /etc/os-release
+            if [ "$VERSION_ID" = 22.04 ]; then
+              muthur --version 2>&1 | grep -F "Node.js 18 or newer"
+            else
+              muthur --version | grep -F "$MUTHUR_VERSION"
+              muthur wiki search water | grep -i boil
+            fi
+            # Start it on a virtual screen. Still running after 20 seconds means
+            # that nothing it needs is missing; timeout reports that as 124.
+            apt-get install -y -qq xvfb dbus-x11 > /dev/null
+            useradd -m tester
+            Xvfb :9 -screen 0 1600x900x24 > /dev/null 2>&1 &
+            sleep 2
+            status=0
+            su tester -c "DISPLAY=:9 timeout 20 dbus-run-session -- muthur-os-terminal" > /tmp/app.log 2>&1 || status=$?
+            if [ "$status" != 124 ]; then
+              echo "The app ended with status $status"
+              cat /tmp/app.log
+              exit 1
+            fi'
+          echo "::endgroup::"
+        done
 
     - name: Upload release artifacts
       uses: actions/upload-artifact@v4
       with:
-        name: muthur-linux-release-${{ steps.version.outputs.version }}
+        name: muthur-linux-${{ steps.version.outputs.version }}
         path: release-artifacts/*
         if-no-files-found: error
 
     outputs:
       version: ${{ steps.version.outputs.version }}
-      binary_path: ${{ steps.artifacts.outputs.binary_path }}
-      appimage_path: ${{ steps.artifacts.outputs.appimage_path }}
-      deb_path: ${{ steps.artifacts.outputs.deb_path }}
 
-  create-release:
-    name: Create GitHub Release
+  draft-release:
+    name: Create draft release
     needs: build-linux
     runs-on: ubuntu-22.04
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+    permissions:
+      contents: write
 
     steps:
-    - uses: actions/checkout@v5
-
-    - name: Download artifacts
+    - name: Download packages
       uses: actions/download-artifact@v4
       with:
-        name: muthur-linux-release-${{ needs.build-linux.outputs.version }}
+        name: muthur-linux-${{ needs.build-linux.outputs.version }}
         path: release-artifacts/
 
-    - name: Create release notes
-      id: release_notes
-      run: |
-        VERSION="${{ needs.build-linux.outputs.version }}"
-        cat > release-notes.md << EOF
-        # MUTHUR OS Terminal $VERSION
-
-        ## Installation
-
-        ### AppImage (Recommended - Universal Linux)
-        \`\`\`bash
-        # Download the AppImage
-        wget https://github.com/krko2n/Muthur-os-terminal/releases/download/$VERSION/muthur-os-terminal_*_amd64.AppImage
-
-        # Make it executable
-        chmod +x muthur-os-terminal_*_amd64.AppImage
-
-        # Run it
-        ./muthur-os-terminal_*_amd64.AppImage
-        \`\`\`
-
-        ### Debian/Ubuntu (.deb package)
-        \`\`\`bash
-        # Download and install
-        wget https://github.com/krko2n/Muthur-os-terminal/releases/download/$VERSION/muthur-os-terminal_*_amd64.deb
-        sudo dpkg -i muthur-os-terminal_*_amd64.deb
-
-        # If dependencies are missing:
-        sudo apt install -f
-        \`\`\`
-
-        ### Binary (Advanced users)
-        \`\`\`bash
-        # Download binary
-        wget https://github.com/krko2n/Muthur-os-terminal/releases/download/$VERSION/muthur-os-terminal
-
-        # Make it executable
-        chmod +x muthur-os-terminal
-
-        # Run it
-        ./muthur-os-terminal
-        \`\`\`
-
-        ## Verify Download
-        \`\`\`bash
-        # Download checksums
-        wget https://github.com/krko2n/Muthur-os-terminal/releases/download/$VERSION/SHA256SUMS
-
-        # Verify (pick the file you downloaded)
-        sha256sum -c SHA256SUMS
-        \`\`\`
-
-        ## Requirements
-        - Linux (tested on Arch, Ubuntu 22.04+, Debian, Fedora)
-        - WebKitGTK 4.1
-        - OpenGL/Mesa graphics drivers
-        - Ollama (optional, for AI features)
-
-        ## Known Issues
-        - WebGL may fail on some systems due to upstream WebKit bug (Issue #6559)
-        - Wayland users: may experience minor display quirks (use X11 if issues occur)
-
-        ## What's New
-        EOF
-
-        # Append auto-generated notes if available
-        if [ -f VERSION_HISTORY.md ]; then
-          echo "" >> release-notes.md
-          echo "See [VERSION_HISTORY.md](VERSION_HISTORY.md) for detailed changes." >> release-notes.md
-        fi
-
-    - name: Create GitHub Release
-      uses: softprops/action-gh-release@v2
-      with:
-        files: release-artifacts/*
-        body_path: release-notes.md
-        draft: false
-        prerelease: ${{ contains(needs.build-linux.outputs.version, 'alpha') || contains(needs.build-linux.outputs.version, 'beta') || contains(needs.build-linux.outputs.version, 'rc') }}
-        generate_release_notes: true
+    - name: Create draft
       env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-    - name: Release created
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        TAG: ${{ github.ref_name }}
       run: |
-        echo "Release ${{ needs.build-linux.outputs.version }} created successfully"
-        echo "View at: https://github.com/${{ github.repository }}/releases/tag/${{ needs.build-linux.outputs.version }}"
+        case "$TAG" in *-*) PRERELEASE=--prerelease ;; *) PRERELEASE= ;; esac
+        gh release create "$TAG" --draft $PRERELEASE --verify-tag \
+          --title "MUTHUR OS Terminal $TAG" \
+          --notes-file release-artifacts/release-notes.md \
+          release-artifacts/*.deb release-artifacts/*.AppImage release-artifacts/SHA256SUMS
+        echo "Draft created. Review and publish it at https://github.com/$GH_REPO/releases"

@@ -10,7 +10,7 @@
 
 pkgbase=muthur-os-terminal-git
 pkgname=('muthur-cli-git' 'muthur-os-terminal-git')
-pkgver=0.1.1
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="Cinematic terminal inspired by MU/TH/UR 6000 and eDEX-UI, with a terminal-only CLI"
 arch=('x86_64')
@@ -49,7 +49,7 @@ check() {
 
 package_muthur-cli-git() {
   pkgdesc="MUTHUR terminal-only CLI, offline content packs and tools (no GUI required)"
-  depends=('nodejs')
+  depends=('nodejs>=18')
   optdepends=('muthur-os-terminal-git: the MUTHUR desktop app'
               'curl: download voluntary offline packs with muthur-offline-pack'
               'kiwix-tools: search an offline Wikipedia archive')
@@ -59,18 +59,7 @@ package_muthur-cli-git() {
 
   install -Dm755 dist-cli/muthur.cjs "$pkgdir/usr/lib/muthur/muthur-cli.cjs"
 
-  # 'muthur <command>' runs the CLI; plain 'muthur' opens the desktop app when
-  # it is installed, and otherwise shows the CLI help.
-  install -dm755 "$pkgdir/usr/bin"
-  cat > "$pkgdir/usr/bin/muthur" <<'EOF'
-#!/bin/sh
-if [ "$#" -eq 0 ] && [ -x /usr/bin/muthur-os-terminal ] && { [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]; }; then
-  exec /usr/bin/muthur-os-terminal
-fi
-exec node /usr/lib/muthur/muthur-cli.cjs "$@"
-EOF
-  chmod 755 "$pkgdir/usr/bin/muthur"
-
+  install -Dm755 packaging/bin/muthur "$pkgdir/usr/bin/muthur"
   install -Dm755 packaging/bin/kys "$pkgdir/usr/bin/kys"
   install -Dm755 scripts/muthur-offline-pack.sh "$pkgdir/usr/bin/muthur-offline-pack"
 
@@ -93,6 +82,7 @@ package_muthur-os-terminal-git() {
     'muthur-cli-git'
     'webkit2gtk-4.1'
     'gtk3'
+    'ca-certificates'
     'gst-plugins-base'  # WebKit media/audio; the boot sound aborts WebKit without it
     'gst-plugins-good'  # provides autoaudiosink
   )

@@ -80,6 +80,12 @@ impl PtyManager {
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
         cmd.env("TERM_PROGRAM", "MUTHUR");
+        for (name, value) in crate::appimage::env_changes() {
+            match value {
+                Some(value) => cmd.env(name, value),
+                None => cmd.env_remove(name),
+            }
+        }
         // Rendering switches meant for our own window must not leak into
         // programs the user starts (LIBGL_ALWAYS_SOFTWARE slows every GL app).
         for (name, original) in crate::render_profile::overridden_env() {
@@ -282,9 +288,7 @@ fn process_cwd(_pid: u32) -> Option<String> {
 /// The folder MUTHUR was started from; `None` (home) when a login manager or
 /// service started it in `/`.
 pub fn starting_dir() -> Option<PathBuf> {
-    std::env::current_dir()
-        .ok()
-        .filter(|dir| dir != Path::new("/"))
+    crate::appimage::launch_dir().filter(|dir| dir != Path::new("/"))
 }
 
 fn user_shell() -> String {

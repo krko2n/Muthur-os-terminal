@@ -29,7 +29,7 @@ SCRIPT_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || ec
 
 # ─── Configuration ──────────────────────────────────────────────────────────
 
-VERSION="0.1.1"
+VERSION="0.2.0"
 PREFIX="${MUTHUR_PREFIX:-/usr/local}"
 INSTALL_DIR=""
 SYSTEM_BIN="/usr/bin"

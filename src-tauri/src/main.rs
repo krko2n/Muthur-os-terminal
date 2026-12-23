@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod ai;
+mod appimage;
 mod ascii_image;
 mod browser;
 mod crash;
