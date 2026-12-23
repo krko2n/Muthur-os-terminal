@@ -117,6 +117,13 @@ assertIncludes('scripts/uninstall.sh', 'Are you sure you want to uninstall? (y/N
 assertIncludes('scripts/uninstall.sh', 'maybe_sudo', 'uninstaller uses sudo only when needed');
 assertIncludes('README.md', 'uninstall.sh --prefix', 'README documentation for uninstall --prefix');
 
+// What the uninstaller does with the boot setup is tested in
+// tests/unit/uninstall-boot.test.cjs. Here: names the scripts must share.
+assertIncludes('packaging/bin/muthur-ui', 'GREETD_BACKUP="/etc/greetd/config.toml.muthur-backup"', 'muthur-ui and the uninstaller share the greetd backup path');
+assertIncludes('scripts/uninstall.sh', 'GREETD_BACKUP="/etc/greetd/config.toml.muthur-backup"', 'uninstaller knows the greetd backup');
+assertIncludes('README.md', 'muthur-autostart.desktop', 'README documents that uninstall removes the autostart entry');
+assertIncludes('README.md', 'config.toml.muthur-backup', 'README documents the greetd restore on uninstall');
+
 if (install.indexOf('preflight') > install.indexOf('install_deps')) {
   throw new Error('scripts/install.sh: preflight must run before dependency installation');
 }

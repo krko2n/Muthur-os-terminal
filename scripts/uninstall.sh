@@ -24,6 +24,11 @@ CONFIG_DIR="$HOME/.config/muthur"
 PREFIX_RECORD="$CONFIG_DIR/install-prefix"
 DATA_DIR="$HOME/.config/xKOR_3RR0R"
 DESKTOP_FILE="$HOME/.local/share/applications/muthur.desktop"
+# Boot setup written by install.sh (setup_boot_session) or muthur-ui enable.
+AUTOSTART_FILE="$HOME/.config/autostart/muthur-autostart.desktop"
+GREETD_CONFIG="/etc/greetd/config.toml"
+GREETD_BACKUP="/etc/greetd/config.toml.muthur-backup"
+GREETD_MARKER="Written by the MUTHUR installer"
 
 # Commands install.sh places under <prefix>/bin.
 COMMANDS="muthur muthur-bin muthur-cli muthur-ui muthur-offline-pack kys"
@@ -153,6 +158,110 @@ remove_install_file() {
     fi
 }
 
+# True while greetd would log someone into the MUTHUR session.
+greetd_points_at_muthur() {
+    [ -f "$GREETD_CONFIG" ] && grep -qs 'muthur-session' "$GREETD_CONFIG"
+}
+
+# The greetd autologin runs $SYSTEM_BIN/muthur-session. Revert it when this
+# uninstall removes that script (default prefix) or it is already gone; a
+# custom-prefix uninstall must not take the boot session from a /usr/local
+# install that stays.
+should_revert_greetd() {
+    greetd_points_at_muthur || return 1
+    [ "$SYSTEM_ASSETS" = "true" ] && return 0
+    [ ! -x "$SYSTEM_BIN/muthur-session" ]
+}
+
+# Any Wayland session other than MUTHUR may need seatd for its seat.
+other_wayland_sessions() {
+    local entry
+    for entry in "$SESSION_DIR"/*.desktop; do
+        [ -e "$entry" ] || continue
+        [ "$(basename "$entry")" = "muthur.desktop" ] && continue
+        return 0
+    done
+    return 1
+}
+
+disable_unit() {
+    command -v systemctl &>/dev/null || return 0
+    if maybe_sudo systemctl disable "$1" 2>/dev/null; then
+        echo -e "${GREEN}[OK]${NC} Disabled $1"
+    else
+        echo -e "${YELLOW}[!!]${NC} Could not disable $1; run: sudo systemctl disable $1"
+    fi
+}
+
+# True when greetd serves a login somebody chose. The greetd package ships a
+# config of its own (agreety with a bare /bin/sh); finding only that means
+# greetd was installed for MUTHUR.
+greetd_has_own_login() {
+    [ -f "$GREETD_CONFIG" ] || return 1
+    grep -q '^\[initial_session\]' "$GREETD_CONFIG" && return 0
+    ! grep -Eq '^command *= *"([^ "]*/)?agreety --cmd (/usr)?/bin/(ba)?sh"' "$GREETD_CONFIG"
+}
+
+revert_greetd_config() {
+    # A second install without an earlier config backs up MUTHUR's own file;
+    # restoring that would boot into commands that are gone.
+    if [ -f "$GREETD_BACKUP" ] && ! grep -qs 'muthur-session' "$GREETD_BACKUP"; then
+        maybe_sudo cp "$GREETD_BACKUP" "$GREETD_CONFIG"
+        maybe_sudo rm -f "$GREETD_BACKUP"
+        echo -e "${GREEN}[OK]${NC} Restored $GREETD_CONFIG from $GREETD_BACKUP"
+    elif grep -qs "$GREETD_MARKER" "$GREETD_CONFIG"; then
+        maybe_sudo rm -f "$GREETD_CONFIG" "$GREETD_BACKUP"
+        echo -e "${GREEN}[OK]${NC} Removed $GREETD_CONFIG (there was none before MUTHUR)"
+    else
+        echo -e "${YELLOW}[!!]${NC} $GREETD_CONFIG starts MUTHUR but has no backup and was not"
+        echo "     written by the installer. Edit it by hand before rebooting."
+    fi
+}
+
+# Without greetd, tty1 falls back to the normal text login.
+disable_greetd() {
+    disable_unit greetd.service
+    if other_wayland_sessions; then
+        echo -e "${YELLOW}[KEEP]${NC} seatd stays enabled: other Wayland sessions are installed"
+    else
+        disable_unit seatd.service
+    fi
+}
+
+# Runs before the commands are removed, so muthur-ui is still there.
+undo_boot_setup() {
+    local ui="$INSTALL_DIR/muthur-ui"
+    local revert_greetd="false"
+    should_revert_greetd && revert_greetd="true"
+
+    # muthur-ui disable reverts both boot modes, but while greetd is running
+    # it restores the backup even if the config no longer starts MUTHUR, so
+    # only hand over to it when that cannot overwrite someone else's config.
+    if [ -x "$ui" ] && { [ "$revert_greetd" = "true" ] || ! systemctl is-active --quiet greetd 2>/dev/null; }; then
+        echo -e "${YELLOW}Running $ui disable...${NC}"
+        "$ui" disable || echo -e "${YELLOW}[!!]${NC} muthur-ui disable failed; reverting directly"
+    fi
+
+    # Check the result either way: muthur-ui only reverts greetd while greetd
+    # is running (not between install and the next reboot), and without a
+    # backup it leaves the default session pointing at muthur-session.
+    if [ -f "$AUTOSTART_FILE" ]; then
+        rm -f "$AUTOSTART_FILE"
+        echo -e "${GREEN}[OK]${NC} Removed $AUTOSTART_FILE"
+    fi
+    if should_revert_greetd; then
+        revert_greetd_config
+    elif [ "$revert_greetd" = "false" ] && greetd_points_at_muthur; then
+        echo -e "${YELLOW}[KEEP]${NC} $GREETD_CONFIG still starts $SYSTEM_BIN/muthur-session (kept by the /usr/local install)"
+    fi
+    if [ "$revert_greetd" = "true" ] && ! greetd_has_own_login; then
+        disable_greetd
+    fi
+    if [ ! -f "$AUTOSTART_FILE" ] && ! greetd_points_at_muthur; then
+        echo -e "${GREEN}[OK]${NC} MUTHUR no longer starts at boot"
+    fi
+}
+
 if [ "$EUID" -eq 0 ]; then
     if is_disposable_env; then
         echo -e "${YELLOW}[!!]${NC} Running as root in a disposable environment."
@@ -174,6 +283,11 @@ if [ "$SYSTEM_ASSETS" = "true" ]; then
     echo "  - Session files: $SYSTEM_BIN/muthur-session, $SESSION_DIR/muthur.desktop"
 fi
 echo "  - Desktop entry: ~/.local/share/applications/muthur.desktop"
+echo "  - Boot setup (runs '$INSTALL_DIR/muthur-ui disable' when present):"
+echo "      autostart entry: ~/.config/autostart/muthur-autostart.desktop"
+echo "      greetd autologin into MUTHUR in $GREETD_CONFIG (sudo):"
+echo "        restored from $GREETD_BACKUP when it exists;"
+echo "        greetd and seatd are disabled unless you use them for another login"
 echo "  - Config directory (asked separately): ~/.config/xKOR_3RR0R/"
 echo ""
 read -p "Are you sure you want to uninstall? (y/N) " -n 1 -r
@@ -182,6 +296,9 @@ if [[ ! $REPLY =~ ^[Yy]$ ]]; then
     echo "Uninstall cancelled"
     exit 0
 fi
+
+# Undo the boot setup first: it points at the commands removed below
+undo_boot_setup
 
 # Remove commands under the install prefix
 removed_any="false"
