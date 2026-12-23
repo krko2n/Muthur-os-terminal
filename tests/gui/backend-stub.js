@@ -4,6 +4,7 @@
 (() => {
   const callbacks = new Map();
   const listeners = new Map();
+  const folders = new Map();
   let nextId = 1;
   const emit = (event, payload) => {
     for (const [id, name] of listeners) if (name === event) callbacks.get(id)?.({ event, id, payload });
@@ -24,9 +25,13 @@
     get_offline_pack_status: () => ({ status: 'missing', path: `${home}/offline`, sizeBytes: 0, modules: {}, maps: [] }),
     get_ai_status: () => ({ online: false, model: 'none' }),
     list_directory: () => [entry('Documents', true), entry('notes.md')],
-    create_terminal_session: () => `shell-${nextId++}`,
+    create_terminal_session: ({ cwd }) => {
+      const id = `shell-${nextId++}`;
+      folders.set(id, cwd || home);
+      return id;
+    },
     attach_terminal_session: ({ sessionId }) => {
-      setTimeout(() => emit(`terminal-cwd-${sessionId}`, home), 10);
+      setTimeout(() => emit(`terminal-cwd-${sessionId}`, folders.get(sessionId) ?? home), 10);
       setTimeout(() => emit(`terminal-output-${sessionId}`, 'tester:~$ '), 20);
     },
     fetch_json: () => { throw new Error('offline'); },

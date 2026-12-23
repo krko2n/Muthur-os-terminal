@@ -67,7 +67,7 @@ Goal: `muthur` works from a TTY after install, with no display server.
 - [x] Configurable themes.
 - [x] Tabs come back after a restart (folders and web addresses, not running
   programs).
-- Split panes.
+- [x] Split panes, saved with the tabs.
 
 ## Phase 5: Offline content packs
 

@@ -3,7 +3,11 @@ import { matchShortcut, type KeyContext, type ShortcutAction } from '../core/sho
 
 function keyContext(): KeyContext {
   const shell = document.activeElement?.closest<HTMLElement>('.terminal-container');
-  return { inTerminal: Boolean(shell), fullScreenProgram: shell?.dataset.fullScreen === 'true' };
+  return {
+    inTerminal: Boolean(shell),
+    fullScreenProgram: shell?.dataset.fullScreen === 'true',
+    splitView: Boolean(shell?.dataset.pane),
+  };
 }
 
 /**

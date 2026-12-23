@@ -7,6 +7,12 @@ export type ShortcutAction =
   | 'close-tab'
   | 'next-tab'
   | 'previous-tab'
+  | 'split-right'
+  | 'split-down'
+  | 'pane-left'
+  | 'pane-right'
+  | 'pane-up'
+  | 'pane-down'
   | 'copy'
   | 'paste'
   | 'palette'
@@ -22,9 +28,12 @@ export interface Shortcut {
 export const SHORTCUTS: readonly Shortcut[] = [
   { action: 'palette', keys: 'F1', label: 'Command palette' },
   { action: 'new-shell', keys: 'Ctrl+Shift+T', label: 'New shell tab' },
-  { action: 'close-tab', keys: 'Ctrl+Shift+W', label: 'Close tab' },
+  { action: 'close-tab', keys: 'Ctrl+Shift+W', label: 'Close pane or tab' },
   { action: 'next-tab', keys: 'Ctrl+Tab', label: 'Next tab' },
   { action: 'previous-tab', keys: 'Ctrl+Shift+Tab', label: 'Previous tab' },
+  { action: 'split-right', keys: 'Ctrl+Shift+D', label: 'Split the shell to the right' },
+  { action: 'split-down', keys: 'Ctrl+Shift+S', label: 'Split the shell downwards' },
+  { action: 'pane-left', keys: 'Ctrl+Shift+Arrows', label: 'Move between split panes' },
   { action: 'copy', keys: 'Ctrl+Shift+C', label: 'Copy terminal selection' },
   { action: 'paste', keys: 'Ctrl+Shift+V', label: 'Paste into terminal' },
   { action: 'file-view', keys: 'Ctrl+Shift+L', label: 'File manager list / grid' },
@@ -46,16 +55,27 @@ export interface KeyContext {
   inTerminal: boolean;
   /** That shell is showing a full-screen program (vim, htop, less). */
   fullScreenProgram: boolean;
+  /** That shell shares its tab with others. */
+  splitView: boolean;
 }
 
 const CTRL_SHIFT_KEYS: Record<string, ShortcutAction> = {
   t: 'new-shell',
   w: 'close-tab',
+  d: 'split-right',
+  s: 'split-down',
   c: 'copy',
   v: 'paste',
   l: 'file-view',
   p: 'privacy',
   k: 'palette',
+};
+
+const PANE_KEYS: Record<string, ShortcutAction> = {
+  ArrowLeft: 'pane-left',
+  ArrowRight: 'pane-right',
+  ArrowUp: 'pane-up',
+  ArrowDown: 'pane-down',
 };
 
 /**
@@ -70,7 +90,11 @@ export function matchShortcut(press: KeyPress, context: KeyContext): ShortcutAct
   // Shift+Tab is a key of its own on Linux (ISO_Left_Tab), and WebKitGTK does
   // not name it Tab.
   if (press.ctrlKey && (key === 'Tab' || press.code === 'Tab')) return press.shiftKey ? 'previous-tab' : 'next-tab';
-  if (press.ctrlKey && press.shiftKey) return CTRL_SHIFT_KEYS[key] ?? null;
+  if (press.ctrlKey && press.shiftKey) {
+    // Editors use these to select words, so they are only taken in a split.
+    if (key in PANE_KEYS) return context.splitView ? PANE_KEYS[key] : null;
+    return CTRL_SHIFT_KEYS[key] ?? null;
+  }
   if (key === 'F1' && !press.ctrlKey && !press.shiftKey) return context.fullScreenProgram ? null : 'palette';
   if (press.ctrlKey && key === 'k') return context.inTerminal ? null : 'palette';
   return null;
