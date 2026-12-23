@@ -191,6 +191,8 @@ The buttons above the terminal open new tabs:
 
 Click a tab to switch to it, or its **x** to close it.
 
+After a restart your shells and web tabs come back: each shell as a new one in the same folder, each web page when you look at its tab. Programs, editors and games are not started again. Only folders and web addresses are stored, on this computer; output and commands are not. To turn it off and delete the list, open **+ SETTINGS > SYSTEM > REOPEN TABS AT START**. If MUTHUR fails to start twice in a row, it opens one plain shell instead.
+
 ### Panels
 
 | Panel | What it shows |
@@ -569,8 +571,8 @@ MIT - see [LICENSE](LICENSE).
 ---
 
 <!-- MUTHUR-STATS:START -->
-![Lines of Code](https://img.shields.io/badge/lines%20of%20code-28%2C484-c9d1d9?style=flat-square&labelColor=161b22)
-![Project Files](https://img.shields.io/badge/project%20files-230-c9d1d9?style=flat-square&labelColor=161b22)
+![Lines of Code](https://img.shields.io/badge/lines%20of%20code-28%2C964-c9d1d9?style=flat-square&labelColor=161b22)
+![Project Files](https://img.shields.io/badge/project%20files-233-c9d1d9?style=flat-square&labelColor=161b22)
 <!-- MUTHUR-STATS:END -->
 
 </div>

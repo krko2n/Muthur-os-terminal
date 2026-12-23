@@ -281,7 +281,7 @@ fn process_cwd(_pid: u32) -> Option<String> {
 
 /// The folder MUTHUR was started from; `None` (home) when a login manager or
 /// service started it in `/`.
-fn starting_dir() -> Option<PathBuf> {
+pub fn starting_dir() -> Option<PathBuf> {
     std::env::current_dir()
         .ok()
         .filter(|dir| dir != Path::new("/"))

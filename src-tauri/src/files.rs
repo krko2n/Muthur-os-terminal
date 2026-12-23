@@ -100,9 +100,12 @@ pub async fn list_directory(
 
 /// Who is at the console: for the greeting and the file manager's home folder.
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionInfo {
     user: String,
     home: String,
+    /// Set when MUTHUR was started from a certain folder in a terminal.
+    launch_folder: Option<String>,
 }
 
 #[tauri::command]
@@ -116,8 +119,17 @@ pub fn get_session_info() -> SessionInfo {
     });
     SessionInfo {
         user: user.unwrap_or_else(|| "operator".to_string()),
+        launch_folder: launch_folder(crate::pty::starting_dir(), &home),
         home,
     }
+}
+
+/// App menus and login sessions start programs in the home folder, so only
+/// another folder says something about what the user wants.
+fn launch_folder(started_in: Option<PathBuf>, home: &str) -> Option<String> {
+    started_in
+        .filter(|dir| dir != Path::new(home))
+        .and_then(|dir| dir.to_str().map(str::to_string))
 }
 
 #[tauri::command]
@@ -143,7 +155,19 @@ pub async fn detect_editor() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{read_entries, validate_user_filesystem_path};
+    use super::{launch_folder, read_entries, validate_user_filesystem_path};
+
+    #[test]
+    fn only_a_deliberate_start_folder_is_reported() {
+        let from = |dir: &str| launch_folder(Some(dir.into()), "/home/user");
+        assert_eq!(
+            from("/home/user/project").as_deref(),
+            Some("/home/user/project")
+        );
+        assert_eq!(from("/home/user"), None, "app menus start programs at home");
+        assert_eq!(from("/home/user/"), None);
+        assert_eq!(launch_folder(None, "/home/user"), None);
+    }
 
     // The file explorer must stay inside home / app / offline-pack folders
     // unless MUTHUR_ALLOW_FULL_FS is set. Tests run with HOME and the crate

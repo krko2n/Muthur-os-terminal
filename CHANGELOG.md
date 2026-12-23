@@ -10,6 +10,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 ## [Unreleased]
 
 ### Added
+- Tabs come back after a restart: shells in their folders, web pages when you look at them, in the same order. Programs are not started again. Can be turned off under Settings > System.
 - Copy and paste in the terminal (`Ctrl+Shift+C`, `Ctrl+Shift+V`), true-color support, and one list of all shortcuts in Settings.
 - Globe with live data: earthquakes of the last 24 hours (USGS) and the position of the space station. It replaces a feed that had started to require an account; since then the globe had shown five invented events.
 - Offline map in Settings: the world outline always works, installed MBTiles maps are drawn on top.
@@ -48,6 +49,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 - Box drawing, accents and other multi-byte characters were garbled in larger output.
 - Shells in background tabs were squeezed to 8 columns, which scrambled whatever ran in them.
 - `F1` and `Ctrl+Tab` did nothing while the terminal had the focus, and after setup or a tab change typing went nowhere until you clicked.
+- `Ctrl+Shift+Tab` did nothing in the desktop app: Linux reports Shift+Tab as a key of its own.
 - Leaving a fullscreen game wiped every open shell.
 - `exit` left a dead tab and a zombie process. The tab now closes, and the last shell is replaced by a new one.
 - The first prompt could get lost when the shell started faster than the window.
@@ -69,7 +71,6 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 - The interactive installer enabled greetd even when another display manager (LightDM, GDM, SDDM) already owned the screen.
 
 ### Planned
-- Session persistence
 - Split panes
 
 ---

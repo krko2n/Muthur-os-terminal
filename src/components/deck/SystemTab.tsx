@@ -4,7 +4,7 @@ import {
   BOOT_PRESETS, KEYBOARD_PRESETS, TERMINAL_PROFILES, exportInterfaceSettings, importInterfaceSettings, type InterfaceSettings,
 } from '../../theme';
 import { KeyboardIcon, StorageIcon, TerminalIcon } from '../SystemIcons';
-import { Button, Choice, INPUT, Note, Section } from './ui';
+import { Button, Choice, INPUT, Note, Section, Switch } from './ui';
 
 interface SystemTabProps {
   settings: InterfaceSettings;
@@ -52,6 +52,14 @@ export default function SystemTab({ settings, onSettingsChange, onReplaceSetting
               <Choice key={preset.id} title={preset.label} body={preset.description} active={settings.bootPreset === preset.id} onClick={() => onSettingsChange({ bootPreset: preset.id })} />
             ))}
           </div>
+        </Section>
+        <Section title="OPEN TABS">
+          <Switch
+            on={settings.restoreTabs}
+            title="REOPEN TABS AT START"
+            body="Shells in their folders and web pages in their tabs. Programs are not started again. OFF also deletes the saved list."
+            onClick={() => onSettingsChange({ restoreTabs: !settings.restoreTabs })}
+          />
         </Section>
         <Section icon={<KeyboardIcon size={14} />} title="KEYBOARD PANEL">
           <div className="grid grid-cols-2 gap-[0.5em]">
