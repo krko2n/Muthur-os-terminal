@@ -94,6 +94,8 @@ export interface InterfaceSettings {
   performanceMode: boolean;
   cinematicMode: boolean;
   firstRunComplete: boolean;
+  /** Open the tabs of the last run again at start. */
+  restoreTabs: boolean;
   layout: LayoutSettings;
   customTheme: CustomThemeSettings;
   offlinePack: OfflinePackSettings;
@@ -590,6 +592,7 @@ export const DEFAULT_SETTINGS: InterfaceSettings = {
   performanceMode: false,
   cinematicMode: false,
   firstRunComplete: false,
+  restoreTabs: true,
   layout: { ...LAYOUT_PRESETS[0].layout },
   customTheme: {
     enabled: false,
@@ -739,6 +742,7 @@ export function loadInterfaceSettings(): InterfaceSettings {
       performanceMode: typeof parsed.performanceMode === 'boolean' ? parsed.performanceMode : DEFAULT_SETTINGS.performanceMode,
       cinematicMode: typeof parsed.cinematicMode === 'boolean' ? parsed.cinematicMode : DEFAULT_SETTINGS.cinematicMode,
       firstRunComplete: typeof parsed.firstRunComplete === 'boolean' ? parsed.firstRunComplete : DEFAULT_SETTINGS.firstRunComplete,
+      restoreTabs: typeof parsed.restoreTabs === 'boolean' ? parsed.restoreTabs : DEFAULT_SETTINGS.restoreTabs,
       layout: normalizeLayout(parsed.layout),
       customTheme: normalizeCustomTheme(parsed.customTheme),
       offlinePack: normalizeOfflinePack(parsed.offlinePack),

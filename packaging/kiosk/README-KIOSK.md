@@ -30,6 +30,10 @@ sudo systemctl mask ctrl-alt-del.target
 sudo reboot
 ```
 
+If different people use the kiosk, open **+ SETTINGS > SYSTEM** once and turn off
+**REOPEN TABS AT START**. Otherwise the next person sees the folders and web
+pages that were open before the restart.
+
 ## Restricted Shortcuts (After Hardening)
 
 | Shortcut | Normal Function | Kiosk Status |

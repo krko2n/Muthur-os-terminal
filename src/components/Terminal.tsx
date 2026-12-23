@@ -4,15 +4,17 @@ import OperationsDeck from './OperationsDeck';
 import SetupCard from './SetupCard';
 import BrowserTab from './terminal/BrowserTab';
 import GameTab from './terminal/GameTab';
+import { createTabStore } from './terminal/savedTabs';
 import { openShell, type ShellHandle } from './terminal/shell';
 import { playSound } from '../audio';
 import { toQueuedCommand } from '../commandSafety';
+import { tabsToOpen, type OpenTabs, type SavedTab } from '../core/openTabs';
 import { useShortcuts } from '../hooks/useShortcuts';
 import type { InterfaceSettings, LayoutPresetId } from '../theme';
 import { GAME_REGISTRY, type GameId } from './games';
 
 type Session =
-  | { id: string; name: string; type: 'shell'; shell: ShellHandle }
+  | { id: string; name: string; type: 'shell'; shell: ShellHandle; folder: string; runsProgram: boolean }
   | { id: string; name: string; type: 'browser'; address?: string }
   | { id: string; name: string; type: 'settings' }
   | { id: string; name: string; type: 'game'; gameId: GameId };
@@ -21,6 +23,8 @@ interface ShellOptions {
   command?: string;
   title?: string;
   folder?: string;
+  /** Opens the tab without switching to it. */
+  background?: boolean;
 }
 
 /** A shell that ends sooner than this probably failed to start. */
@@ -68,6 +72,23 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
   const activeIdRef = useRef<string | null>(null);
   // Tabs in the order they were last looked at, to go back to on close.
   const visitedRef = useRef<string[]>([]);
+  const webAddressesRef = useRef(new Map<string, string>());
+  const [restored, setRestored] = useState(false);
+
+  const describeTabs = (): OpenTabs => {
+    const kept = new Map<string, SavedTab>();
+    for (const session of sessionsRef.current) {
+      if (session.type === 'shell' && !session.runsProgram) {
+        kept.set(session.id, { type: 'shell', folder: session.shell.cwd() || session.folder });
+      } else if (session.type === 'browser') {
+        kept.set(session.id, { type: 'web', address: webAddressesRef.current.get(session.id) ?? '' });
+      }
+    }
+    // Settings and games are not kept, so go back to the tab seen before them.
+    const active = [...visitedRef.current].reverse().find((id) => kept.has(id));
+    return { tabs: [...kept.values()], active: Math.max(0, [...kept.keys()].indexOf(active ?? '')) };
+  };
+  const [tabStore] = useState(() => createTabStore(describeTabs));
 
   const updateSessions = useCallback((next: Session[], active: string | null) => {
     visitedRef.current = [...visitedRef.current.filter((id) => id !== active), ...(active ? [active] : [])];
@@ -77,8 +98,8 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
     setActiveId(active);
   }, []);
 
-  const addSession = useCallback((session: Session) => {
-    updateSessions([...sessionsRef.current, session], session.id);
+  const addSession = useCallback((session: Session, background = false) => {
+    updateSessions([...sessionsRef.current, session], background ? activeIdRef.current : session.id);
   }, [updateSessions]);
 
   const switchTo = useCallback((id: string) => {
@@ -94,20 +115,25 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
 
   const closeSession = useCallback((id: string) => {
     const current = sessionsRef.current;
-    const closing = current.find((session) => session.id === id);
-    if (!closing) return;
+    const position = current.findIndex((session) => session.id === id);
+    if (position < 0) return;
+    const closing = current[position];
     if (closing.type === 'shell') closing.shell.dispose();
+    webAddressesRef.current.delete(id);
 
     const remaining = current.filter((session) => session.id !== id);
     visitedRef.current = visitedRef.current.filter((visited) => visited !== id);
-    const active = activeIdRef.current === id ? visitedRef.current.at(-1) ?? null : activeIdRef.current;
+    // Tabs reopened at start may not have been looked at yet: then take the
+    // neighbour.
+    const next = visitedRef.current.at(-1) ?? remaining[Math.max(0, position - 1)]?.id ?? null;
+    const active = activeIdRef.current === id ? next : activeIdRef.current;
     updateSessions(remaining, active);
     if (!remaining.length) void startShell();
   }, [updateSessions]);
 
   // `command` replaces the shell, so the tab closes when the program does.
   // Without a folder, a new tab opens where the current one is.
-  const startShell = useCallback(async ({ command, title, folder = activeShell()?.cwd() }: ShellOptions = {}) => {
+  const startShell = useCallback(async ({ command, title, folder = activeShell()?.cwd() ?? '', background }: ShellOptions = {}) => {
     const host = hostRef.current;
     if (!host) return;
     const startedAt = Date.now();
@@ -115,6 +141,7 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
     try {
       const shell: ShellHandle = await openShell(host, {
         onCwd: (cwd) => {
+          tabStore.changed();
           if (activeIdRef.current === shell.id) window.dispatchEvent(new CustomEvent('cwd-change', { detail: cwd }));
         },
         onExit: (code) => {
@@ -130,7 +157,7 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
         },
       }, folder);
       const name = title ?? `TERM-${++tabNumber.current}`;
-      addSession({ id: shell.id, name, type: 'shell', shell });
+      addSession({ id: shell.id, name, type: 'shell', shell, folder, runsProgram: Boolean(command) }, background);
       await shell.start();
       if (command) await invoke('write_to_terminal', { sessionId: shell.id, data: `exec ${command}\r` });
     } catch (error) {
@@ -138,12 +165,17 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
       setStartError(String(error));
       playSound('error', 0.12);
     }
-  }, [addSession, closeSession]);
+  }, [addSession, closeSession, tabStore]);
+
+  const addBrowser = useCallback((address?: string, background?: boolean) => {
+    const name = `WEB-${++tabNumber.current}`;
+    addSession({ id: `browser-${name}`, name, type: 'browser', address }, background);
+  }, [addSession]);
 
   const openBrowser = useCallback((address?: string) => {
-    addSession({ id: `browser-${Date.now()}`, name: `WEB-${++tabNumber.current}`, type: 'browser', address });
+    addBrowser(address);
     playSound('scan', 0.08);
-  }, [addSession]);
+  }, [addBrowser]);
 
   const openSettings = useCallback(() => {
     const existing = sessionsRef.current.find((session) => session.type === 'settings');
@@ -155,19 +187,44 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
     playSound('scan', 0.08);
   }, [addSession, switchTo]);
 
+  const restoreTabs = settings.restoreTabs;
   useEffect(() => {
-    void startShell();
+    let stopped = false;
+    const openTabs = async () => {
+      const info = await invoke<{ launchFolder: string | null }>('get_session_info').catch(() => null);
+      if (stopped) return;
+      const { tabs, active } = tabsToOpen(restoreTabs ? tabStore.begin() : null, info?.launchFolder ?? '');
+      // One after the other keeps the order. Only the tab that was on screen
+      // is shown, so the file manager does not visit every folder.
+      for (const [index, tab] of tabs.entries()) {
+        const background = index !== active;
+        if (tab.type === 'shell') await startShell({ folder: tab.folder, background });
+        else addBrowser(tab.address, background);
+        if (stopped) return;
+      }
+      const [first] = sessionsRef.current;
+      if (first && !activeIdRef.current) updateSessions(sessionsRef.current, first.id);
+      setRestored(true);
+      tabStore.ready();
+    };
+    void openTabs();
     return () => {
+      stopped = true;
+      tabStore.stop();
       sessionsRef.current.forEach((session) => session.type === 'shell' && session.shell.dispose());
       sessionsRef.current = [];
     };
-  }, [startShell]);
+    // Only at start: changing the setting later must not reopen anything.
+  }, [startShell, addBrowser, updateSessions, tabStore]);
+
+  useEffect(() => tabStore.setEnabled(restoreTabs), [restoreTabs, tabStore]);
+  useEffect(() => tabStore.changed(), [sessions, activeId, tabStore]);
 
   // First boot, or "First-run setup" from the palette or settings.
   const hasShell = sessions.some((session) => session.type === 'shell');
   useEffect(() => {
-    if (hasShell && !settings.firstRunComplete) openSettings();
-  }, [hasShell, settings.firstRunComplete, openSettings]);
+    if (restored && hasShell && !settings.firstRunComplete) openSettings();
+  }, [restored, hasShell, settings.firstRunComplete, openSettings]);
 
   const finishSetup = () => {
     onSettingsChange({ firstRunComplete: true });
@@ -320,7 +377,17 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
         {/* Every tab stays mounted, so pages, games and forms keep their state. */}
         {sessions.map((session) => session.type !== 'shell' && (
           <div key={session.id} className={`absolute inset-0 ${session.id === activeId ? '' : 'hidden'}`}>
-            {session.type === 'browser' && <BrowserTab bookmarks={settings.bookmarks} address={session.address} />}
+            {session.type === 'browser' && (
+              <BrowserTab
+                active={session.id === activeId}
+                bookmarks={settings.bookmarks}
+                address={session.address}
+                onAddress={(url) => {
+                  webAddressesRef.current.set(session.id, url);
+                  tabStore.changed();
+                }}
+              />
+            )}
             {session.type === 'game' && (
               <GameTab active={session.id === activeId} gameId={session.gameId} name={session.name} onClose={() => closeSession(session.id)} />
             )}
