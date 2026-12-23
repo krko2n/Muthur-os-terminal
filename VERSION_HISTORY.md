@@ -2,6 +2,8 @@
 
 Auto-generated from git log.
 
+df5c748 feat(terminal): split panes
+bcd314b docs: auto-update generated docs [skip ci]
 c84a686 fix(uninstall): switch greetd off when it was only there for MUTHUR
 63fb61a docs: auto-update generated docs [skip ci]
 2bbf1cb feat(terminal): tabs come back after a restart
@@ -50,5 +52,3 @@ e409291 fix(session): launch the packaged binary in the fullscreen session
 c0b3005 fix(distro): require grub for the UEFI boot mode
 767b60c fix(ai): desktop wiki reads installed packs; no truncate panic
 a9d422f feat(distro): MUTHUR OS live ISO, Bare Core preset
-9758b00 perf(gui): load three.js only with the globe
-4a415ec feat(packaging): install content packs; split CLI and desktop packages
