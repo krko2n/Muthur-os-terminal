@@ -2,6 +2,10 @@
 
 Auto-generated from git log.
 
+934ef0e fix(ai): start on systems without a certificate list
+11bfc3e fix(packaging): AppImage and Debian package on clean systems
+f962ebf chore(release): prepare 0.2.0 and make the release pipeline work
+473a58c docs: auto-update generated docs [skip ci]
 df5c748 feat(terminal): split panes
 bcd314b docs: auto-update generated docs [skip ci]
 c84a686 fix(uninstall): switch greetd off when it was only there for MUTHUR
@@ -48,7 +52,3 @@ c842b30 fix(deps): serde_json 1.0.157 and unyanked pin-project-lite
 867199e fix(deps): clear new cross-spawn critical advisory (lockfile only)
 905ad1b feat(distro): Terminal + Session preset (boots into the MUTHUR desktop)
 e409291 fix(session): launch the packaged binary in the fullscreen session
-9147ae4 docs: terminal-only commands in README; distro plan status
-c0b3005 fix(distro): require grub for the UEFI boot mode
-767b60c fix(ai): desktop wiki reads installed packs; no truncate panic
-a9d422f feat(distro): MUTHUR OS live ISO, Bare Core preset
