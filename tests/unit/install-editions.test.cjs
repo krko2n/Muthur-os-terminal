@@ -56,13 +56,13 @@ choose_edition; echo "=$EDITION"`, options);
       return status === 0 ? stdout.match(/=(\w+)\n$/)[1] : stderr.trim();
     },
     /** Applies the edition to this system as if it were the copy on the disk. */
-    apply(edition) {
-      const { status, stdout, stderr } = run(`TARGET="${root}"; EDITIONS=/usr/share/muthur/editions
+    apply(edition, pacman = 'true') {
+      const { status, stdout, stderr } = run(`TARGET="${root}"; DISK=/dev/vda; EDITIONS=/usr/share/muthur/editions
 KIOSK_LOGIND=/${LOGIND}; KIOSK_SYSCTL=/${SYSCTL}
-chroot() { echo "chroot: $*" >&2; }
+chroot() { echo "$*" >> "${root}/chroot.log"; ${pacman}; }
 apply_edition`, { edition });
-      assert.equal(status, 0, stdout + stderr);
-      return stderr.split('\n').filter((line) => line.startsWith('chroot: ')).map((line) => line.replace(`chroot: ${root} `, ''));
+      const commands = fs.existsSync(at('chroot.log')) ? fs.readFileSync(at('chroot.log'), 'utf8').trim().split('\n') : [];
+      return { status, output: stdout + stderr, commands: commands.map((line) => line.replace(`${root} `, '')) };
     },
     remove: () => fs.rmSync(root, { recursive: true, force: true }),
   };
@@ -103,19 +103,33 @@ onImage('bare-core', 'a desktop is refused before anything is erased', (system) 
 });
 
 onImage('session', 'terminal removes the desktop and everything that starts it', (system) => {
-  assert.deepEqual(system.apply('terminal'), ['pacman -Rns --noconfirm muthur-os-terminal-git cage greetd']);
+  const { status, commands } = system.apply('terminal');
+  assert.equal(status, 0);
+  assert.deepEqual(commands, ['pacman -Rns --noconfirm muthur-os-terminal-git cage greetd']);
   for (const file of [...DESKTOP_FILES, LOGIND, SYSCTL]) assert.equal(system.has(file), false, file);
   assert.ok(system.has('etc/hostname'));
 });
 
+onImage('session', 'a desktop that cannot be removed stops the installation and says why', (system) => {
+  const { status, output } = system.apply('terminal', 'echo "error: failed to prepare transaction"; false');
+  assert.notEqual(status, 0);
+  assert.match(output, /failed to prepare transaction[\s\S]*could not remove the desktop.*\/dev\/vda is not complete/);
+});
+
+onImage('session', 'pacman notes do not worry the user when all is well', (system) => {
+  const { status, output } = system.apply('terminal', 'echo "warning: database file for core does not exist" >&2');
+  assert.equal(status, 0);
+  assert.doesNotMatch(output, /warning/);
+});
+
 onImage('session', 'desktop keeps the desktop and adds no locks', (system) => {
-  assert.deepEqual(system.apply('desktop'), []);
+  assert.deepEqual(system.apply('desktop').commands, []);
   for (const file of DESKTOP_FILES) assert.ok(system.has(file), file);
   assert.equal(system.has(LOGIND), false);
 });
 
 onImage('session', 'kiosk is the desktop with the locks', (system) => {
-  assert.deepEqual(system.apply('kiosk'), []);
+  assert.deepEqual(system.apply('kiosk').commands, []);
   for (const file of [...DESKTOP_FILES, LOGIND, SYSCTL]) assert.ok(system.has(file), file);
 });
 
@@ -126,7 +140,7 @@ onImage('kiosk', 'desktop and terminal take the locks off', (system) => {
 });
 
 onImage('bare-core', 'terminal changes nothing', (system) => {
-  assert.deepEqual(system.apply('terminal'), []);
+  assert.deepEqual(system.apply('terminal').commands, []);
   assert.ok(system.has('etc/hostname'));
 });
 

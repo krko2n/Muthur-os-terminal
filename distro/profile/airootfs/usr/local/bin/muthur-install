@@ -88,6 +88,7 @@ choose_edition() {
 
 # Turns the copy of the live system in $TARGET into the chosen edition.
 apply_edition() {
+    local output
     local -a desktop
     if [ "$EDITION" = "kiosk" ]; then
         install -Dm644 "$TARGET$EDITIONS/kiosk/muthur-kiosk.conf" "$TARGET$KIOSK_LOGIND"
@@ -99,7 +100,12 @@ apply_edition() {
         say "Removing the desktop"
         mapfile -t desktop < "$TARGET$EDITIONS/desktop-packages"
         # With everything only the desktop needed, such as WebKit and GTK.
-        chroot "$TARGET" pacman -Rns --noconfirm "${desktop[@]}" >/dev/null
+        # pacman warns about package lists that an offline system does not have,
+        # so its output is only worth showing when it fails.
+        output="$(chroot "$TARGET" pacman -Rns --noconfirm "${desktop[@]}" 2>&1)" || {
+            printf '%s\n' "$output" >&2
+            die "could not remove the desktop, the installation on $DISK is not complete"
+        }
         rm -rf "$TARGET/etc/greetd"
         rm -f "$TARGET/etc/systemd/system/default.target" \
               "$TARGET/etc/systemd/system/display-manager.service" \

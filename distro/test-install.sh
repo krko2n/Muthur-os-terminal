@@ -116,7 +116,7 @@ if {$env(EXPECTED) eq "terminal"} {
     foreach package {muthur-os-terminal-git webkit2gtk-4.1 gtk3 mesa cage greetd} {
         if {[run "pacman -Q $package >/dev/null 2>&1" GONE] == 0} { fail "$package is still installed on the terminal edition" }
     }
-    if {[run "systemctl is-active -q graphical.target" NO_GRAPHICAL] == 0} { fail "the terminal edition starts a graphical session" }
+    if {[run "systemctl cat display-manager.service >/dev/null 2>&1" NO_GRAPHICAL] == 0} { fail "the terminal edition starts a graphical session" }
     if {[run "systemctl is-active -q getty@tty1" SCREEN_LOGIN] != 0} { fail "no login prompt on the screen" }
 } else {
     if {[run "for i in \$(seq 90); do pgrep -u tester muthur-os-termi >/dev/null && break; sleep 5; done; pgrep -u tester muthur-os-termi >/dev/null" APP] != 0} {
