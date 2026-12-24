@@ -5,7 +5,11 @@
 #
 #   distro/test-install.sh <muthur-os.iso> [workdir]
 #   FIRMWARE=uefi distro/test-install.sh <muthur-os.iso> [workdir]
+#   EDITION=kiosk distro/test-install.sh <muthur-os-session.iso> [workdir]
 #
+# EDITION is passed to muthur-install (terminal, desktop or kiosk). Without it
+# the installer's own default is tested: the edition of the image. The kiosk
+# image has no root shell to type into, so test kiosk from the session image.
 # Needs qemu-system-x86_64, qemu-img and expect. FIRMWARE=bios (default) boots
 # SeaBIOS and tests the MBR + syslinux path; FIRMWARE=uefi boots OVMF (package
 # edk2-ovmf) and tests the GPT + systemd-boot path.
@@ -32,11 +36,19 @@ elif [ "$FIRMWARE" != "bios" ]; then
     echo "test-install: FIRMWARE must be bios or uefi" >&2; exit 1
 fi
 
+case "$(basename "$ISO")" in
+    *kiosk*) echo "test-install: the kiosk image has no serial root shell; use the session image with EDITION=kiosk" >&2; exit 1 ;;
+    *session*) IMAGE_EDITION="desktop" ;;
+    *) IMAGE_EDITION="terminal" ;;
+esac
+EXPECTED="${EDITION:-$IMAGE_EDITION}"
+
 rm -f "$DISK"
 qemu-img create -q -f qcow2 "$DISK" 10G
-echo ">> Stage 1: install from $ISO onto a blank disk (accel=$ACCEL, firmware=$FIRMWARE)"
+echo ">> Stage 1: install from $ISO onto a blank disk (accel=$ACCEL, firmware=$FIRMWARE, edition=$EXPECTED)"
 
-ISO="$ISO" DISK="$DISK" ACCEL="$ACCEL" FW_ARGS="$FW_ARGS" LOG="$WORK/install.log" expect <<'EXPECT'
+ISO="$ISO" DISK="$DISK" ACCEL="$ACCEL" FW_ARGS="$FW_ARGS" EDITION_ARGS="${EDITION:+--edition $EDITION}" \
+    LOG="$WORK/install.log" expect <<'EXPECT'
 set timeout 1800
 log_file -noappend $env(LOG)
 proc fail {msg} { send_user "\nTEST FAILED: $msg\n"; exit 1 }
@@ -47,7 +59,7 @@ expect {
     timeout { fail "live system did not reach a root shell" }
     eof { fail "QEMU exited early" }
 }
-send "printf 'muthur-test-pw\\n' > /tmp/pw && muthur-install --disk /dev/vda --user tester --password-file /tmp/pw --yes; echo INSTALL_EXIT=\$?\r"
+send "printf 'muthur-test-pw\\n' > /tmp/pw && muthur-install --disk /dev/vda --user tester --password-file /tmp/pw --yes $env(EDITION_ARGS); echo INSTALL_EXIT=\$?\r"
 expect {
     -re {INSTALL_EXIT=0} {}
     -re {INSTALL_EXIT=[1-9]} { fail "muthur-install failed (see install.log)" }
@@ -65,11 +77,11 @@ expect eof
 EXPECT
 
 echo ">> Stage 2: boot the installed disk without the ISO"
-DISK="$DISK" ACCEL="$ACCEL" FW_ARGS="$FW_ARGS" LOG="$WORK/firstboot.log" expect <<'EXPECT'
+DISK="$DISK" ACCEL="$ACCEL" FW_ARGS="$FW_ARGS" EXPECTED="$EXPECTED" LOG="$WORK/firstboot.log" expect <<'EXPECT'
 set timeout 900
 log_file -noappend $env(LOG)
 proc fail {msg} { send_user "\nTEST FAILED: $msg\n"; exit 1 }
-spawn qemu-system-x86_64 -machine accel=$env(ACCEL) -m 2048 -smp 2 -nographic {*}$env(FW_ARGS) \
+spawn qemu-system-x86_64 -machine accel=$env(ACCEL) -m 3072 -smp 2 -nographic {*}$env(FW_ARGS) \
     -drive file=$env(DISK),if=virtio,format=qcow2 -boot c -no-reboot
 expect {
     -re {root@muthur[^#]*# } { fail "installed system logged in as root by itself" }
@@ -96,5 +108,29 @@ if {[run "findmnt -no SOURCE / | grep -q '^/dev/vda'" ROOT_ON_DISK] != 0} { fail
 if {[run "echo | su -c true root >/dev/null 2>&1; test \$? -ne 0" ROOT_LOCKED] != 0} { fail "root accepts an empty password" }
 if {[run "test ! -e /etc/systemd/system/getty@tty1.service.d/autologin.conf" NO_AUTOLOGIN] != 0} { fail "live autologin left on the installed system" }
 if {[run "id -nG | grep -qw wheel" IN_WHEEL] != 0} { fail "the new user is not in wheel" }
-send_user "\nINSTALL TEST PASSED\n"
+if {[run "test ! -e /usr/share/muthur/editions" NO_LEFTOVERS] != 0} { fail "the installer's own files were left on the disk" }
+if {[run "sudo -S -p '' true <<< muthur-test-pw" SUDO] != 0} { fail "the new user cannot use sudo" }
+
+# The edition: what is on the disk, what runs, and what is locked.
+if {$env(EXPECTED) eq "terminal"} {
+    foreach package {muthur-os-terminal-git webkit2gtk-4.1 gtk3 mesa cage greetd} {
+        if {[run "pacman -Q $package >/dev/null 2>&1" GONE] == 0} { fail "$package is still installed on the terminal edition" }
+    }
+    if {[run "systemctl cat display-manager.service >/dev/null 2>&1" NO_GRAPHICAL] == 0} { fail "the terminal edition starts a graphical session" }
+    if {[run "systemctl is-active -q getty@tty1" SCREEN_LOGIN] != 0} { fail "no login prompt on the screen" }
+} else {
+    if {[run "for i in \$(seq 90); do pgrep -u tester muthur-os-termi >/dev/null && break; sleep 5; done; pgrep -u tester muthur-os-termi >/dev/null" APP] != 0} {
+        fail "MUTHUR did not start as the new user"
+    }
+}
+set locked [expr {$env(EXPECTED) eq "kiosk"}]
+if {([run "busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager HandlePowerKey | grep -q ignore" POWER_KEY] == 0) != $locked} {
+    fail "the power key is not what the $env(EXPECTED) edition promises"
+}
+if {([run "grep -qx 0 /proc/sys/kernel/sysrq" SYSRQ] == 0) != $locked} { fail "SysRq is not what the $env(EXPECTED) edition promises" }
+if {[run "systemctl --failed --no-legend | tee /dev/stderr | grep -q ." FAILED_UNITS] == 0} { fail "a service failed to start" }
+# A service that fails and starts again for ever is not listed as failed. Once
+# is normal: the journal restarts when the boot moves to the real disk.
+if {[run "systemctl show '*.service' -p Id,NRestarts | grep -E -C1 'NRestarts=(\[3-9]|\[1-9]\[0-9])'" RESTARTING] == 0} { fail "a service keeps restarting" }
+send_user "\nINSTALL TEST PASSED ($env(EXPECTED) edition)\n"
 EXPECT

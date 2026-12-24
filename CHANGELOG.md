@@ -10,7 +10,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 ## [Unreleased]
 
 ### Planned
-- Choice of edition in the ISO installer
+- Prebuilt Arch package
 
 ---
 
@@ -35,7 +35,7 @@ that only looked finished in 0.1.1 now work, first of all the terminal itself.
 - Terminal commands: `muthur doctor`, `muthur config validate`, `muthur package list|inspect|validate`, `muthur permissions list|check`, `muthur wiki search|open`, plus the old names `info`, `sysinfo`, `conf`, `settings`, `perms`, `pkg`, `check`. `muthur status` now reports real readiness from the doctor checks.
 - MUTHUR Manual content pack: offline help about MUTHUR itself, searchable with `muthur wiki`.
 - MUTHUR OS live ISOs: Bare Core (terminal-only), Terminal + Session (boots into the desktop) and Kiosk (locked down). `distro/build-iso.sh --preset ...` builds them from the archiso baseline profile; `distro/test-iso.sh` boots them in QEMU and checks the terminal-only promise or the kiosk lockdown.
-- `muthur-install`: offline installer on every MUTHUR OS image. Copies the live system to a disk, removes live-media settings, creates a sudo user, locks root, installs systemd-boot (UEFI) or syslinux (BIOS). `distro/test-install.sh` installs onto a blank virtual disk and boots the result.
+- `muthur-install`: offline installer on every MUTHUR OS image. From the session and kiosk images you choose the edition: terminal only, desktop or kiosk (`--edition` answers in advance). Copies the live system to a disk, removes live-media settings, creates a sudo user, locks root, installs systemd-boot (UEFI) or syslinux (BIOS). `distro/test-install.sh` installs onto a blank virtual disk and boots the result.
 - Arch packaging split into `muthur-cli-git` (Node only) and `muthur-os-terminal-git` (desktop), so a terminal-only system never installs WebKit/GTK.
 - The installer installs content packs; `scripts/uninstall.sh --prefix` removes custom-prefix installs.
 - GREEN TERMINAL (green on pure black) and GREY OPS (grey chrome with green/orange/red status) themes.

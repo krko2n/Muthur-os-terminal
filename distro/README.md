@@ -65,25 +65,42 @@ distro/screenshot-iso.sh distro/out/muthur-os-session-*.iso session.ppm
 From any live image, as root:
 
 ```bash
-muthur-install                  # interactive: pick a disk, user and password
-muthur-install --disk /dev/sda --user ripley --password-file pw.txt --yes
+muthur-install                  # interactive: pick an edition, disk, user and password
+muthur-install --edition terminal --disk /dev/sda --user ripley --password-file pw.txt --yes
 ```
+
+On the session and kiosk images, type it into MUTHUR's own terminal.
+
+| Edition | `--edition` | What ends up on the disk | Install it from |
+|---|---|---|---|
+| Terminal only | `terminal` | text only: the desktop, WebKit and GTK are removed | any image |
+| Desktop | `desktop` | MUTHUR starts fullscreen | session or kiosk image |
+| Kiosk | `kiosk` | the desktop with the `packaging/kiosk` lockdown | session or kiosk image |
+
+Enter, or leaving `--edition` out with `--yes`, installs the edition you booted.
+The Bare Core image has no desktop on it and installs without a network, so it
+can only install the terminal edition. It says so before it touches the disk.
 
 It erases the chosen disk (you must type its name unless `--yes`), copies the
 running live system onto it **offline**, removes the live-media settings
 (autologin, archiso boot hooks, the empty root password), creates your user in
 `wheel` with sudo, locks root, and installs systemd-boot (UEFI) or syslinux
-(BIOS). Session and kiosk installs run MUTHUR as your user instead of root.
+(BIOS). The desktop and kiosk editions run MUTHUR as your user instead of root.
 
-Test the whole cycle in QEMU (BIOS path):
+Test the whole cycle in QEMU (BIOS unless `FIRMWARE=uefi`):
 
 ```bash
-distro/test-install.sh distro/out/muthur-os-*.iso
+distro/test-install.sh distro/out/muthur-os-2*.iso
+FIRMWARE=uefi distro/test-install.sh distro/out/muthur-os-2*.iso
+EDITION=kiosk distro/test-install.sh distro/out/muthur-os-session-*.iso
 ```
 
 It installs onto a blank virtual disk, boots that disk without the ISO and
 fails unless there is a real login prompt, the user can log in, `muthur doctor`
-passes, `/` is on the disk, root is locked and the user is in `wheel`.
+passes, `/` is on the disk, root is locked and the user is in `wheel`. It also
+checks the edition: no graphical packages on `terminal`, MUTHUR running as the
+new user on `desktop` and `kiosk`, and the power key and SysRq off only on
+`kiosk`.
 
 ## Try it in a VM
 
@@ -106,8 +123,8 @@ passes, `/` is on the disk, root is locked and the user is in `wheel`.
 
 ## Next steps
 
-A guided preset choice inside the installer (today the installed system is the
-preset you booted), and UEFI coverage in `test-install.sh`.
+Choosing the time zone, language and keyboard during the installation, and a
+prebuilt package repository, so an installed system can update MUTHUR.
 
 The kiosk image has no VT switching, SysRq, power or suspend keys, and no
 serial root login. On live media, recovery is simply rebooting.
