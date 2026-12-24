@@ -12,6 +12,10 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 ### Added
 - `muthur-install` asks which edition to install: terminal only, desktop or kiosk. The session and kiosk images can install all three, without a network. `--edition` answers in advance.
 
+### Fixed
+- `muthur-install` could stop halfway, with the disk already erased, when the live system wrote to its log during the copy.
+- Kiosk: the user's background services were refused, because MUTHUR had taken the only session allowed.
+
 ---
 
 ## [0.2.0] - not released yet

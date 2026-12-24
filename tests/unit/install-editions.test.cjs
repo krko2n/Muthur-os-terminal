@@ -1,5 +1,5 @@
-// The edition choice of muthur-install, without a virtual machine: runs the
-// installer's own functions on a small copy of a live system in a temporary
+// muthur-install without a virtual machine, above all the choice of edition:
+// runs the installer's own functions on a small copy of a live system in a temporary
 // folder. distro/test-install.sh installs for real in QEMU.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -40,7 +40,7 @@ function live(image) {
   }
 
   // The functions, with the paths of the running system moved into the folder.
-  const functions = ['say', 'die', 'image_has_desktop', 'booted_edition', 'choose_edition', 'apply_edition']
+  const functions = ['say', 'die', 'image_has_desktop', 'booted_edition', 'choose_edition', 'copy_system', 'apply_edition']
     .map((name) => INSTALLER.match(new RegExp(`^${name}\\(\\) \\{(?:.*\\}$|[\\s\\S]*?^\\})`, 'm'))?.[0] ?? assert.fail(`${name} is gone`));
   const run = (script, { edition = '', yes = false, input = '' } = {}) => spawnSync('bash', ['-euo', 'pipefail', '-c', `
 ${functions.join('\n')}
@@ -63,6 +63,12 @@ chroot() { echo "$*" >> "${root}/chroot.log"; ${pacman}; }
 apply_edition`, { edition });
       const commands = fs.existsSync(at('chroot.log')) ? fs.readFileSync(at('chroot.log'), 'utf8').trim().split('\n') : [];
       return { status, output: stdout + stderr, commands: commands.map((line) => line.replace(`${root} `, '')) };
+    },
+    /** Copies the system with tars that end with these codes. */
+    copy(read, write) {
+      return run(`TARGET="${root}"; DISK=/dev/vda
+tar() { case "$*" in *-cpf*) return ${read} ;; *) cat; return ${write} ;; esac; }
+copy_system; echo copied`);
     },
     remove: () => fs.rmSync(root, { recursive: true, force: true }),
   };
@@ -100,6 +106,16 @@ onImage('bare-core', 'a desktop is refused before anything is erased', (system) 
   for (const edition of ['desktop', 'kiosk']) assert.match(system.choose({ edition, yes: true }), /no desktop on it.*session or kiosk image/);
   const erase = INSTALLER.indexOf('wipefs');
   assert.ok(INSTALLER.indexOf('\nchoose_edition\n') < erase, 'the disk is erased before the edition is known');
+});
+
+onImage('bare-core', 'a log written during the copy does not stop the installation, a real error does', (system) => {
+  assert.match(system.copy(0, 0).stdout, /copied/);
+  assert.match(system.copy(1, 0).stdout, /copied/, 'tar ends with 1 when a file changed while it was read');
+  for (const [read, write] of [[2, 0], [0, 2], [1, 2], [0, 1]]) {
+    const { status, stderr } = system.copy(read, write);
+    assert.notEqual(status, 0, `tar ended with ${read} and ${write}`);
+    assert.match(stderr, /could not copy the system.*\/dev\/vda is not complete/);
+  }
 });
 
 onImage('session', 'terminal removes the desktop and everything that starts it', (system) => {

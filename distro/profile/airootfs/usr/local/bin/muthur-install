@@ -86,6 +86,21 @@ choose_edition() {
     esac
 }
 
+# Copies the live system, all but /boot, into $TARGET.
+copy_system() {
+    local -a status=(0 0)
+    # tar instead of cp: cp refuses to copy / into a folder below itself.
+    # --one-file-system skips /proc, /sys, /dev, /run and the target itself.
+    # /boot is left out: on UEFI it is the FAT ESP, which takes no owners or
+    # ACLs, so it gets a plain copy later. The live system's journal stays here.
+    tar -C / --one-file-system --acls --xattrs --warning=no-file-changed --exclude=./boot --exclude='./var/log/journal/*' -cpf - . |
+        tar -C "$TARGET" --acls --xattrs -xpf - || status=("${PIPESTATUS[@]}")
+    # 1 from the reading tar: a file changed meanwhile, normal on a running system.
+    if [ "${status[0]}" -gt 1 ] || [ "${status[1]}" -ne 0 ]; then
+        die "could not copy the system, the installation on $DISK is not complete"
+    fi
+}
+
 # Turns the copy of the live system in $TARGET into the chosen edition.
 apply_edition() {
     local output
@@ -199,12 +214,7 @@ trap cleanup EXIT
 
 # ---- copy the live system --------------------------------------------------
 say "Copying the system (a few minutes)"
-# tar instead of cp: cp refuses to copy / into a folder below itself.
-# --one-file-system skips /proc, /sys, /dev, /run and the target itself.
-# /boot is left out: on UEFI it is the FAT ESP, which takes no owners or ACLs,
-# so it gets a plain copy below.
-tar -C / --one-file-system --acls --xattrs --exclude=./boot -cpf - . |
-    tar -C "$TARGET" --acls --xattrs -xpf -
+copy_system
 [ -d /boot ] && cp -rT /boot "$TARGET/boot"
 cp "$KERNEL" "$TARGET/boot/vmlinuz-linux"
 
