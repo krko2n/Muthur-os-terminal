@@ -14,7 +14,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 
 ---
 
-## [0.2.0] - not released yet
+## [0.2.0] - 2026-12-24
 
 The first release with ready-made packages. MUTHUR now remembers your tabs, splits the terminal,
 shows live data on the globe, and can be installed as a live system. Many things
