@@ -87,7 +87,8 @@ Goal: `muthur` works from a TTY after install, with no display server.
   checked by `distro/test-iso.sh`.
 - [x] Offline installer to disk: `muthur-install` on every image (BIOS and
   UEFI), checked end to end by `distro/test-install.sh` in both modes.
-- Preset choice inside the installer.
+- [x] Choice of edition in the installer: terminal only, desktop or kiosk, all
+  offline from the session or kiosk image.
 
 ## Phase 7: Release 0.2.0
 

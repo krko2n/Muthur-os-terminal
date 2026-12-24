@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # MUTHUR OS installer: copies the running live system onto a disk, offline.
 #
-#   muthur-install                       interactive: pick a disk, user, password
+#   muthur-install                       interactive: edition, disk, user, password
 #   muthur-install --disk /dev/vda --user ripley --password-file pw.txt --yes
 #
 # Everything on the chosen disk is erased. UEFI machines get GPT + systemd-boot,
 # BIOS machines get MBR + syslinux. No network is needed: the installed system
-# is the live system you are running, minus the live-media settings.
+# is the live system you are running, minus the live-media settings and, for the
+# terminal edition, minus the desktop.
 set -euo pipefail
 
 DISK=""
@@ -16,15 +17,25 @@ HOSTNAME_NEW="muthur"
 ASSUME_YES=0
 TARGET="/mnt/muthur-target"
 BOOT_MEDIUM="/run/archiso/bootmnt"
+EDITION=""
+# Written by distro/build-iso.sh on images that hold the desktop.
+EDITIONS="/usr/share/muthur/editions"
+KIOSK_LOGIND="/etc/systemd/logind.conf.d/muthur-kiosk.conf"
+KIOSK_SYSCTL="/etc/sysctl.d/99-muthur-kiosk.conf"
 
 say() { printf '\033[32m>>\033[0m %s\n' "$*"; }
 die() { printf 'muthur-install: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-    sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
     cat <<'EOF'
 
 Options:
+  --edition <name>        terminal: text only, nothing graphical on the disk
+                          desktop:  starts MUTHUR fullscreen
+                          kiosk:    the desktop, locked down for shared use
+                          (default: the edition you booted; desktop and kiosk
+                          need the session or kiosk image)
   --disk <device>         whole disk to install to (e.g. /dev/sda, /dev/nvme0n1)
   --user <name>           user to create (member of wheel, may use sudo)
   --password-file <file>  read the user's password from a file (first line)
@@ -33,8 +44,73 @@ Options:
 EOF
 }
 
+# What this image can install without a network.
+image_has_desktop() { [ -f "$EDITIONS/desktop-packages" ]; }
+
+booted_edition() {
+    if ! image_has_desktop; then
+        echo terminal
+    elif [ -f "$KIOSK_LOGIND" ]; then
+        echo kiosk
+    else
+        echo desktop
+    fi
+}
+
+# Settles EDITION: the one asked for, the user's choice, or the booted one.
+choose_edition() {
+    local booted answer
+    booted="$(booted_edition)"
+    if [ -z "$EDITION" ] && [ "$ASSUME_YES" -ne 1 ] && image_has_desktop; then
+        echo "Editions:"
+        echo "  terminal  text only, nothing graphical on the disk"
+        echo "  desktop   starts MUTHUR fullscreen"
+        echo "  kiosk     the desktop, locked down for shared use"
+        while :; do
+            read -rp "Install which edition? [$booted] " answer || die "cancelled"
+            case "${answer:-$booted}" in
+                1|t|terminal) EDITION=terminal ;;
+                2|d|desktop) EDITION=desktop ;;
+                3|k|kiosk) EDITION=kiosk ;;
+                *) echo "Please type terminal, desktop or kiosk."; continue ;;
+            esac
+            break
+        done
+    fi
+    EDITION="${EDITION:-$booted}"
+    case "$EDITION" in
+        terminal) ;;
+        desktop|kiosk)
+            image_has_desktop || die "this image has no desktop on it. Boot the MUTHUR OS session or kiosk image to install the $EDITION edition" ;;
+        *) die "unknown edition: $EDITION (terminal, desktop, kiosk)" ;;
+    esac
+}
+
+# Turns the copy of the live system in $TARGET into the chosen edition.
+apply_edition() {
+    local -a desktop
+    if [ "$EDITION" = "kiosk" ]; then
+        install -Dm644 "$TARGET$EDITIONS/kiosk/muthur-kiosk.conf" "$TARGET$KIOSK_LOGIND"
+        install -Dm644 "$TARGET$EDITIONS/kiosk/99-muthur-kiosk.conf" "$TARGET$KIOSK_SYSCTL"
+    else
+        rm -f "$TARGET$KIOSK_LOGIND" "$TARGET$KIOSK_SYSCTL"
+    fi
+    if [ "$EDITION" = "terminal" ] && [ -f "$TARGET$EDITIONS/desktop-packages" ]; then
+        say "Removing the desktop"
+        mapfile -t desktop < "$TARGET$EDITIONS/desktop-packages"
+        # With everything only the desktop needed, such as WebKit and GTK.
+        chroot "$TARGET" pacman -Rns --noconfirm "${desktop[@]}" >/dev/null
+        rm -rf "$TARGET/etc/greetd"
+        rm -f "$TARGET/etc/systemd/system/default.target" \
+              "$TARGET/etc/systemd/system/display-manager.service" \
+              "$TARGET/etc/systemd/system/multi-user.target.wants/seatd.service"
+    fi
+    rm -rf "${TARGET:?}$EDITIONS"
+}
+
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        --edition) EDITION="$2"; shift 2 ;;
         --disk) DISK="$2"; shift 2 ;;
         --user) NEW_USER="$2"; shift 2 ;;
         --password-file) PASSWORD="$(head -n1 "$2")"; shift 2 ;;
@@ -50,7 +126,8 @@ done
 KERNEL="$(ls "$BOOT_MEDIUM"/arch/boot/x86_64/vmlinuz-linux 2>/dev/null || true)"
 [ -n "$KERNEL" ] || die "kernel not found on the boot medium"
 
-# ---- choose the disk -------------------------------------------------------
+# ---- choose the edition and the disk ----------------------------------------
+choose_edition
 if [ -z "$DISK" ]; then
     echo "Disks:"
     lsblk -dpno NAME,SIZE,MODEL,TYPE | awk '$NF=="disk"' | sed 's/ disk$//'
@@ -64,7 +141,7 @@ SIZE_BYTES="$(lsblk -bdno SIZE "$DISK")"
 [ "$SIZE_BYTES" -ge $((8 * 1024 * 1024 * 1024)) ] || die "$DISK is smaller than 8 GiB"
 
 if [ "$ASSUME_YES" -ne 1 ]; then
-    echo "Everything on $DISK ($(lsblk -dno SIZE,MODEL "$DISK")) will be erased."
+    echo "MUTHUR OS, $EDITION edition: everything on $DISK ($(lsblk -dno SIZE,MODEL "$DISK")) will be erased."
     read -rp "Type the disk name ($DISK) to continue: " confirm
     [ "$confirm" = "$DISK" ] || die "cancelled"
 fi
@@ -151,6 +228,7 @@ for m in dev sys; do
     mount --make-rslave "$TARGET/$m"
 done
 mount -t tmpfs tmpfs "$TARGET/run"
+apply_edition
 say "Building the initramfs"
 chroot "$TARGET" mkinitcpio -P >/dev/null
 say "Creating user $NEW_USER"
@@ -161,8 +239,8 @@ if [ -d "$TARGET/etc/sudoers.d" ]; then
     echo '%wheel ALL=(ALL:ALL) ALL' > "$TARGET/etc/sudoers.d/10-wheel"
     chmod 440 "$TARGET/etc/sudoers.d/10-wheel"
 fi
-# The session/kiosk presets run MUTHUR from greetd; on an installed system it
-# runs as the new user, not root.
+# The desktop and kiosk editions run MUTHUR from greetd; on an installed system
+# it runs as the new user, not root.
 if [ -f "$TARGET/etc/greetd/config.toml" ]; then
     sed -i "s/^user = \"root\"/user = \"$NEW_USER\"/" "$TARGET/etc/greetd/config.toml"
     chroot "$TARGET" usermod -aG seat,video,input "$NEW_USER" 2>/dev/null || true
@@ -193,4 +271,7 @@ EOF
 fi
 
 sync
-say "MUTHUR OS installed on $DISK. Remove the live medium and reboot."
+say "MUTHUR OS, $EDITION edition, installed on $DISK. Remove the live medium and reboot."
+if [ "$EDITION" = "kiosk" ]; then
+    say "Used by several people? Turn off Settings > System > REOPEN TABS AT START once."
+fi

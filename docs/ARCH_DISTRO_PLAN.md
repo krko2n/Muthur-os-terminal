@@ -168,6 +168,10 @@ User manually selects from all available package groups:
 
 ## Installer flow (planned)
 
+Today `muthur-install` offers three editions, offline: terminal (preset 1),
+desktop (preset 2) and kiosk (preset 3). See `distro/README.md`. The flow below
+is the long-term plan with all presets.
+
 ```
 1. Boot ISO
 2. Connect network (required for package download)

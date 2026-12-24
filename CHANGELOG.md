@@ -9,8 +9,8 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 
 ## [Unreleased]
 
-### Planned
-- Choice of edition in the ISO installer
+### Added
+- `muthur-install` asks which edition to install: terminal only, desktop or kiosk. The session and kiosk images can install all three, without a network. `--edition` answers in advance.
 
 ---
 

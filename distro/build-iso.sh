@@ -78,11 +78,17 @@ if [ "$PRESET" != "bare-core" ]; then
     # Kiosk builds on the session preset.
     PRESET_DIR="$SCRIPT_DIR/presets/session"
     cp -a "$PRESET_DIR/airootfs"/. "$PROFILE/airootfs"/
-    grep -v '^\s*#' "$PRESET_DIR/packages.x86_64.extra" | sed '/^\s*$/d' >> "$PROFILE/packages.x86_64"
-fi
-if [ "$PRESET" = "kiosk" ]; then
     # Single source for the hardening: packaging/kiosk (also used on installed systems).
     KIOSK_SRC="$SCRIPT_DIR/../packaging/kiosk"
+    # With these muthur-install turns the image into any of the three editions:
+    # what to remove for terminal only, and what to add for a kiosk.
+    EDITIONS="$PROFILE/airootfs/usr/share/muthur/editions"
+    mkdir -p "$EDITIONS"
+    grep -v '^\s*#' "$PRESET_DIR/packages.x86_64.extra" | sed '/^\s*$/d' > "$EDITIONS/desktop-packages"
+    cat "$EDITIONS/desktop-packages" >> "$PROFILE/packages.x86_64"
+    install -Dm644 -t "$EDITIONS/kiosk" "$KIOSK_SRC/muthur-kiosk.conf" "$KIOSK_SRC/99-muthur-kiosk.conf"
+fi
+if [ "$PRESET" = "kiosk" ]; then
     install -Dm644 "$KIOSK_SRC/muthur-kiosk.conf" "$PROFILE/airootfs/etc/systemd/logind.conf.d/muthur-kiosk.conf"
     install -Dm644 "$KIOSK_SRC/99-muthur-kiosk.conf" "$PROFILE/airootfs/etc/sysctl.d/99-muthur-kiosk.conf"
     # No root shell on the serial console of a kiosk, and no passwordless root
