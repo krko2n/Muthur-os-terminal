@@ -2,6 +2,11 @@
 
 Auto-generated from git log.
 
+ccc4be3 fix(install): install Xwayland on Debian, whose cage needs it
+45b26ec fix(install): boot into MUTHUR on Debian and Ubuntu
+1b399e0 docs(security): the installer no longer touches the seat group
+86ad248 fix(install): one launcher and one update path, without seatd
+17bb3ec docs: auto-update generated docs [skip ci]
 ca21a71 docs: the edition choice belongs to 0.2.0
 ff69ea0 test(distro): allow the journal's one normal restart
 d176fa4 fix(distro): do not start seatd on the images
@@ -47,8 +52,3 @@ c681183 fix(distro): unmount the install target cleanly
 b418d1c test(distro): UEFI mode for the install test
 63b5080 feat(distro): muthur-install, an offline installer to disk
 1d9a8ba docs: auto-update generated docs [skip ci]
-9b59f55 ci: build and boot-test the Bare Core ISO
-3ec1eca feat(distro): kiosk preset with a locked root account
-61ceb88 fix(checks): README stats are the same on every machine
-6124446 docs: auto-update generated docs [skip ci]
-2c00275 fix(gui): process list visible on 1366x768 and 1280x800 screens
