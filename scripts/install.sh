@@ -392,12 +392,14 @@ install_deps() {
                 gst-plugins-base gst-plugins-good
             ;;
         debian)
+            # xwayland: Debian 12's cage does not start without it, and its
+            # package does not say so.
             maybe_sudo apt-get update -qq
             maybe_sudo apt-get install -y -qq \
                 build-essential curl wget file xdg-utils \
                 libssl-dev libgtk-3-dev libayatana-appindicator3-dev \
                 librsvg2-dev libwebkit2gtk-4.1-dev \
-                cage greetd policykit-1 fonts-dejavu-core \
+                cage xwayland greetd policykit-1 fonts-dejavu-core \
                 gstreamer1.0-plugins-base gstreamer1.0-plugins-good
             ;;
         fedora)

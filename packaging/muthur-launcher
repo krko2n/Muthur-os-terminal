@@ -69,6 +69,8 @@ confirm_launcher_privileged() {
 install_missing() {
     local missing=()
     command -v cage &>/dev/null || missing+=(cage)
+    # Debian 12's cage does not start without it, and its package does not say so.
+    command -v apt-get &>/dev/null && ! command -v Xwayland &>/dev/null && missing+=(xwayland)
     [ ${#missing[@]} -eq 0 ] && return 0
 
     echo "Installing missing dependencies: ${missing[*]}"
