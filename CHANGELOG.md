@@ -15,6 +15,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 ### Fixed
 - `muthur-install` could stop halfway, with the disk already erased, when the live system wrote to its log during the copy.
 - Kiosk: the user's background services were refused, because MUTHUR had taken the only session allowed.
+- Session and kiosk images no longer start `seatd`. It failed and restarted for ever, and MUTHUR gets its screen from systemd-logind.
 
 ---
 

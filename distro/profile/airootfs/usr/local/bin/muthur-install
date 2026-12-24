@@ -123,8 +123,7 @@ apply_edition() {
         }
         rm -rf "$TARGET/etc/greetd"
         rm -f "$TARGET/etc/systemd/system/default.target" \
-              "$TARGET/etc/systemd/system/display-manager.service" \
-              "$TARGET/etc/systemd/system/multi-user.target.wants/seatd.service"
+              "$TARGET/etc/systemd/system/display-manager.service"
     fi
     rm -rf "${TARGET:?}$EDITIONS"
 }

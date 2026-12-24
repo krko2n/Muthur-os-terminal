@@ -16,7 +16,6 @@ const DESKTOP_FILES = [
   'etc/greetd/config.toml',
   'etc/systemd/system/default.target',
   'etc/systemd/system/display-manager.service',
-  'etc/systemd/system/multi-user.target.wants/seatd.service',
 ];
 
 /** A live system started from the bare-core, session or kiosk image. */

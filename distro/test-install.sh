@@ -129,5 +129,7 @@ if {([run "busctl get-property org.freedesktop.login1 /org/freedesktop/login1 or
 }
 if {([run "grep -qx 0 /proc/sys/kernel/sysrq" SYSRQ] == 0) != $locked} { fail "SysRq is not what the $env(EXPECTED) edition promises" }
 if {[run "systemctl --failed --no-legend | tee /dev/stderr | grep -q ." FAILED_UNITS] == 0} { fail "a service failed to start" }
+# A service that fails and starts again for ever is not listed as failed.
+if {[run "systemctl show '*.service' -p Id,NRestarts | grep -C1 'NRestarts=\[1-9]'" RESTARTING] == 0} { fail "a service keeps restarting" }
 send_user "\nINSTALL TEST PASSED ($env(EXPECTED) edition)\n"
 EXPECT
