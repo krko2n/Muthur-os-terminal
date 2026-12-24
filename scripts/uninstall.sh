@@ -221,6 +221,8 @@ revert_greetd_config() {
 # Without greetd, tty1 falls back to the normal text login.
 disable_greetd() {
     disable_unit greetd.service
+    # Earlier versions of the installer switched seatd on.
+    systemctl is-enabled --quiet seatd.service 2>/dev/null || return 0
     if other_wayland_sessions; then
         echo -e "${YELLOW}[KEEP]${NC} seatd stays enabled: other Wayland sessions are installed"
     else
@@ -287,7 +289,7 @@ echo "  - Boot setup (runs '$INSTALL_DIR/muthur-ui disable' when present):"
 echo "      autostart entry: ~/.config/autostart/muthur-autostart.desktop"
 echo "      greetd autologin into MUTHUR in $GREETD_CONFIG (sudo):"
 echo "        restored from $GREETD_BACKUP when it exists;"
-echo "        greetd and seatd are disabled unless you use them for another login"
+echo "        greetd is disabled unless you use it for another login"
 echo "  - Config directory (asked separately): ~/.config/xKOR_3RR0R/"
 echo ""
 read -p "Are you sure you want to uninstall? (y/N) " -n 1 -r

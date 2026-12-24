@@ -217,9 +217,9 @@ print_privileged_plan() {
     if [ "$SKIP_BOOT" != "true" ]; then
         echo "  - boot setup: with a desktop login manager, add a user autostart entry (no sudo)"
         echo "  - boot setup: without one, write /etc/greetd/config.toml (autologin into MUTHUR),"
-        echo "    enable greetd and seatd, add the user to the seat group, set graphical.target"
+        echo "    enable greetd, set graphical.target"
     fi
-    echo "  - generated launcher prompts before runtime package/service/group fixes"
+    echo "  - generated launcher prompts before installing missing packages"
     echo ""
 }
 
@@ -378,14 +378,14 @@ install_deps() {
         "system-packages" \
         "install system packages" \
         "uses sudo with pacman, apt-get, or dnf when not already root" \
-        "packages include build tools, WebKit/GTK, GStreamer audio, cage, greetd, seatd, and polkit" || exit 1
+        "packages include build tools, WebKit/GTK, GStreamer audio, cage, greetd, and polkit" || exit 1
 
     case $OS in
         arch)
             maybe_sudo pacman -Sy --noconfirm --needed \
                 base-devel curl wget file openssl xdg-utils \
                 gtk3 libappindicator-gtk3 librsvg webkit2gtk-4.1 \
-                cage greetd seatd polkit mesa ttf-dejavu \
+                cage greetd polkit mesa ttf-dejavu \
                 gst-plugins-base gst-plugins-good
             ;;
         debian)
@@ -394,7 +394,7 @@ install_deps() {
                 build-essential curl wget file xdg-utils \
                 libssl-dev libgtk-3-dev libayatana-appindicator3-dev \
                 librsvg2-dev libwebkit2gtk-4.1-dev \
-                cage greetd seatd policykit-1 fonts-dejavu-core \
+                cage greetd policykit-1 fonts-dejavu-core \
                 gstreamer1.0-plugins-base gstreamer1.0-plugins-good
             ;;
         fedora)
@@ -402,7 +402,7 @@ install_deps() {
                 gcc gcc-c++ make curl wget file xdg-utils \
                 openssl-devel gtk3-devel libappindicator-gtk3-devel \
                 librsvg2-devel webkit2gtk4.1-devel \
-                cage greetd seatd polkit dejavu-sans-mono-fonts \
+                cage greetd polkit dejavu-sans-mono-fonts \
                 gstreamer1-plugins-base gstreamer1-plugins-good
             ;;
     esac
@@ -597,204 +597,8 @@ install_assets() {
 
     install_binary_file "$binary" "$INSTALL_DIR/muthur-bin"
 
-    # Create launcher wrapper (self-healing: installs missing deps, configures seat)
-    local wrapper="$INSTALL_DIR/muthur"
-    cat > /tmp/muthur-launcher << 'WRAPPER'
-#!/bin/bash
-# MUTHUR OS Terminal launcher
-# Auto-detects and fixes missing dependencies before starting.
-
-# Any argument is a terminal-only CLI command (muthur status, muthur config
-# show, muthur --help). It must never start the graphical session, so this
-# check runs before the display/compositor logic below.
-if [ "$#" -gt 0 ]; then
-    MUTHUR_BIN_DIR="$(dirname "$(readlink -f "$0")")"
-    MUTHUR_CLI="$MUTHUR_BIN_DIR/muthur-cli"
-    # Packs live next to this install's prefix, whatever --prefix was used.
-    export MUTHUR_PACKS_DIR="${MUTHUR_PACKS_DIR:-$MUTHUR_BIN_DIR/../share/muthur/packs}"
-    if [ ! -x "$MUTHUR_CLI" ]; then
-        echo "muthur: terminal CLI not installed at $MUTHUR_CLI" >&2
-        echo "Rebuild it from the source folder with: npm run build:cli && ./install.sh" >&2
-        exit 127
-    fi
-    exec "$MUTHUR_CLI" "$@"
-fi
-
-if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
-    exec muthur-bin "$@"
-fi
-
-PRIVILEGED_APPROVALS=""
-
-confirm_launcher_privileged() {
-    local key="$1"
-    local title="$2"
-    shift 2
-
-    case " $PRIVILEGED_APPROVALS " in
-        *" $key "*) return 0 ;;
-    esac
-
-    echo "MUTHUR launcher privileged operation: $title"
-    while [ "$#" -gt 0 ]; do
-        echo "  - $1"
-        shift
-    done
-
-    if [ "${MUTHUR_LAUNCHER_ALLOW_PRIVILEGED:-}" = "1" ]; then
-        echo "  Allowed by MUTHUR_LAUNCHER_ALLOW_PRIVILEGED=1"
-        PRIVILEGED_APPROVALS="$PRIVILEGED_APPROVALS $key"
-        return 0
-    fi
-
-    if [ ! -t 0 ]; then
-        echo "Refusing privileged launcher change without an interactive terminal." >&2
-        echo "Set MUTHUR_LAUNCHER_ALLOW_PRIVILEGED=1 only if this is intentional." >&2
-        exit 1
-    fi
-
-    local answer=""
-    read -r -p "Continue? [y/N] " answer || answer=""
-    case "$answer" in
-        y|Y|yes|YES)
-            PRIVILEGED_APPROVALS="$PRIVILEGED_APPROVALS $key"
-            ;;
-        *)
-            echo "Privileged launcher operation declined." >&2
-            exit 1
-            ;;
-    esac
-}
-
-# --- Auto-install missing packages ---
-install_missing() {
-    local missing=()
-    command -v cage &>/dev/null || missing+=(cage)
-    command -v seatd &>/dev/null || missing+=(seatd)
-    [ ${#missing[@]} -eq 0 ] && return 0
-
-    echo "Installing missing dependencies: ${missing[*]}"
-    confirm_launcher_privileged \
-        "missing-packages" \
-        "install missing runtime packages" \
-        "sudo package manager install for: ${missing[*]}"
-    if command -v pacman &>/dev/null; then
-        sudo pacman -S --noconfirm --needed "${missing[@]}"
-    elif command -v apt-get &>/dev/null; then
-        sudo apt-get install -y "${missing[@]}"
-    elif command -v dnf &>/dev/null; then
-        sudo dnf install -y "${missing[@]}"
-    else
-        echo "Cannot auto-install: ${missing[*]}. Install manually." >&2
-        exit 1
-    fi
-}
-install_missing
-
-# --- Ensure seatd service is enabled and running ---
-if ! systemctl is-active --quiet seatd 2>/dev/null; then
-    confirm_launcher_privileged \
-        "seatd-service" \
-        "enable/start seatd service" \
-        "sudo systemctl enable seatd" \
-        "sudo systemctl start seatd"
-    sudo systemctl enable seatd 2>/dev/null || true
-    sudo systemctl start seatd 2>/dev/null || true
-    sleep 0.3
-fi
-
-# --- Ensure user is in seat group (apply immediately) ---
-if ! id -nG | grep -qw seat; then
-    confirm_launcher_privileged \
-        "seat-group" \
-        "add current user to seat group" \
-        "sudo usermod -aG seat $USER"
-    sudo usermod -aG seat "$USER"
-    exec sg seat -c "$0 $*"
-fi
-
-# --- Ensure XDG_RUNTIME_DIR exists (critical for Wayland socket) ---
-if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
-    XDG_RUNTIME_DIR="/run/user/$(id -u)"
-    if [ ! -d "$XDG_RUNTIME_DIR" ]; then
-        confirm_launcher_privileged \
-            "xdg-runtime-dir" \
-            "create runtime directory under /run/user" \
-            "sudo mkdir/chown/chmod $XDG_RUNTIME_DIR"
-        sudo mkdir -p "$XDG_RUNTIME_DIR"
-        sudo chown "$(id -u):$(id -g)" "$XDG_RUNTIME_DIR"
-        sudo chmod 0700 "$XDG_RUNTIME_DIR"
-    fi
-    export XDG_RUNTIME_DIR
-fi
-
-export WLR_RENDERER_ALLOW_SOFTWARE=1
-export GDK_BACKEND=wayland
-export XDG_SESSION_TYPE=wayland
-
-USE_SOFTWARE=0
-for dmi in /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name /sys/class/dmi/id/board_vendor; do
-    if grep -qi 'vmware\|virtualbox\|qemu\|kvm\|hyperv\|parallels\|innotek\|bochs' "$dmi" 2>/dev/null; then
-        USE_SOFTWARE=1
-        break
-    fi
-done
-if [ "$USE_SOFTWARE" = "0" ] && command -v systemd-detect-virt &>/dev/null; then
-    if [ "$(systemd-detect-virt 2>/dev/null)" != "none" ]; then
-        USE_SOFTWARE=1
-    fi
-fi
-if ! ls /dev/dri/renderD* &>/dev/null 2>&1; then
-    USE_SOFTWARE=1
-fi
-
-if [ "$USE_SOFTWARE" = "1" ]; then
-    export WLR_RENDERER=pixman
-    export LIBGL_ALWAYS_SOFTWARE=1
-    export GALLIUM_DRIVER=llvmpipe
-    export WLR_NO_HARDWARE_CURSORS=1
-    export WEBKIT_DISABLE_COMPOSITING_MODE=1
-    export WEBKIT_DISABLE_DMABUF_RENDERER=1
-    export WEBKIT_DISABLE_GPU_PROCESS=1
-    export WEBKIT_HARDWARE_ACCELERATION_POLICY=never
-fi
-
-# --- Startup logging ---
-LOGDIR="${HOME}/.local/state/muthur"
-mkdir -p "$LOGDIR"
-LOGFILE="$LOGDIR/startup.log"
-{
-    echo "=== MUTHUR startup $(date '+%Y-%m-%d %H:%M:%S') ==="
-    echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"
-    echo "USE_SOFTWARE=$USE_SOFTWARE"
-    for dmi in /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name /sys/class/dmi/id/board_vendor; do
-        [ -r "$dmi" ] && echo "DMI $(basename "$dmi")=$(cat "$dmi" 2>/dev/null)"
-    done
-    command -v systemd-detect-virt &>/dev/null && echo "systemd-detect-virt=$(systemd-detect-virt 2>/dev/null)"
-    echo "WLR_RENDERER=${WLR_RENDERER:-<unset>}"
-    echo "WLR_RENDERER_ALLOW_SOFTWARE=${WLR_RENDERER_ALLOW_SOFTWARE:-<unset>}"
-    echo "WLR_NO_HARDWARE_CURSORS=${WLR_NO_HARDWARE_CURSORS:-<unset>}"
-    echo "GDK_BACKEND=${GDK_BACKEND:-<unset>}"
-    echo "LIBGL_ALWAYS_SOFTWARE=${LIBGL_ALWAYS_SOFTWARE:-<unset>}"
-    echo "GALLIUM_DRIVER=${GALLIUM_DRIVER:-<unset>}"
-    echo "WEBKIT_DISABLE_COMPOSITING_MODE=${WEBKIT_DISABLE_COMPOSITING_MODE:-<unset>}"
-    echo "WEBKIT_DISABLE_DMABUF_RENDERER=${WEBKIT_DISABLE_DMABUF_RENDERER:-<unset>}"
-    echo "WEBKIT_DISABLE_GPU_PROCESS=${WEBKIT_DISABLE_GPU_PROCESS:-<unset>}"
-    echo "WEBKIT_HARDWARE_ACCELERATION_POLICY=${WEBKIT_HARDWARE_ACCELERATION_POLICY:-<unset>}"
-    echo "CMD: cage -- muthur-bin $*"
-} >> "$LOGFILE" 2>&1
-
-# Run cage in foreground (not -d) so child inherits the full Wayland session
-cage -- muthur-bin "$@" >> "$LOGFILE" 2>&1
-EXIT_CODE=$?
-echo "EXIT_CODE=$EXIT_CODE ($(date '+%H:%M:%S'))" >> "$LOGFILE"
-if [ "$EXIT_CODE" -ne 0 ]; then
-    sleep 2
-fi
-exit $EXIT_CODE
-WRAPPER
-    install_binary_file /tmp/muthur-launcher "$wrapper"
-    rm -f /tmp/muthur-launcher
+    # The launcher installs missing dependencies by itself, after asking.
+    install_binary_file "$SCRIPT_DIR/packaging/muthur-launcher" "$INSTALL_DIR/muthur"
 
     # Symlink to standard system path only for the default system install.
     if [ "$SYSTEM_ASSETS" = "true" ]; then
@@ -920,6 +724,24 @@ EOF
     fi
 }
 
+# Earlier versions switched seatd on. MUTHUR gets its screen from
+# systemd-logind, and from systemd 263 on seatd cannot create its socket and
+# fails at every start. Another Wayland session may still be set up for it.
+retire_failed_seatd() {
+    local entry
+    systemctl is-failed --quiet seatd.service 2>/dev/null || return 0
+    for entry in "$SESSION_DIR"/*.desktop; do
+        [ -e "$entry" ] && [ "$(basename "$entry")" != "muthur.desktop" ] && return 0
+    done
+    confirm_privileged_operation \
+        "seatd-service" \
+        "switch off seatd, which fails at every start" \
+        "sudo systemctl disable seatd.service" || return 0
+    maybe_sudo systemctl disable seatd.service 2>/dev/null || return 0
+    maybe_sudo systemctl reset-failed seatd.service 2>/dev/null || true
+    info "Switched off seatd: it failed at every start and MUTHUR does not need it"
+}
+
 # ─── Verification ──────────────────────────────────────────────────────────
 
 verify_installation() {
@@ -1026,8 +848,7 @@ enable_greetd_boot() {
         "boot-session" \
         "boot straight into MUTHUR" \
         "write $config (the old file is kept as $config.muthur-backup)" \
-        "sudo systemctl enable greetd seatd" \
-        "sudo usermod -aG seat $user" \
+        "sudo systemctl enable greetd" \
         "sudo systemctl set-default graphical.target" || {
             warn "Boot setup skipped. Start MUTHUR manually with: muthur"
             return 0
@@ -1051,8 +872,7 @@ user = "$greeter"
 command = "$SYSTEM_BIN/muthur-session"
 user = "$user"
 GREETD
-    maybe_sudo systemctl enable seatd.service greetd.service
-    maybe_sudo usermod -aG seat "$user" 2>/dev/null || true
+    maybe_sudo systemctl enable greetd.service
     maybe_sudo systemctl set-default graphical.target
     info "Boot session: greetd logs $user into MUTHUR at startup"
     echo "  Reboot to start MUTHUR. Undo with: muthur-ui disable"
@@ -1154,6 +974,7 @@ main() {
     run_health_check
     build_app
     install_assets
+    [ "$SYSTEM_ASSETS" = "true" ] && retire_failed_seatd
     offer_offline_pack
     verify_installation
     setup_boot_session
