@@ -291,7 +291,9 @@ cd Muthur-os-terminal
 make update
 ```
 
-This saves any local changes, pulls the latest version, rebuilds, installs the new binary and restores your changes. Your settings, game saves and config are not touched.
+This saves any local changes, pulls the latest version, rebuilds, installs everything the installer installs (app, terminal commands, offline notes, session) and restores your changes. Commits of your own that are not in the official version are kept on a `before-update-...` branch. Your settings, game saves, config and boot setup are not touched.
+
+Installed before 0.2.0? Update once with `git pull` and `./install.sh`: the old `make update` replaced only the app and left the rest at the old version.
 
 For a full reinstall that re-checks dependencies, run `./install.sh` again.
 
@@ -452,7 +454,7 @@ make uninstall       # stop MUTHUR starting at boot, then remove the commands, c
 Before it removes the commands, it undoes the boot setup, so the machine does not boot into commands that are gone:
 
 - The autostart entry `~/.config/autostart/muthur-autostart.desktop` is removed.
-- If greetd starts MUTHUR, `/etc/greetd/config.toml` is restored from `/etc/greetd/config.toml.muthur-backup`. A greeter you had set up yourself keeps running. If greetd was only there for MUTHUR, it is disabled together with seatd, and you get the normal text login back.
+- If greetd starts MUTHUR, `/etc/greetd/config.toml` is restored from `/etc/greetd/config.toml.muthur-backup`. A greeter you had set up yourself keeps running. If greetd was only there for MUTHUR, it is disabled, and you get the normal text login back. The same goes for seatd, which versions before 0.2.0 switched on.
 - Removing a custom-prefix install leaves greetd alone while a `/usr/local` install still uses it.
 
 It looks in the folder the installer recorded in `~/.config/muthur/install-prefix`, then `MUTHUR_PREFIX`, then `/usr/local`, and uses sudo only outside your home folder. A default `/usr/local` install also loses its boot session files in `/usr`. If you used `--prefix` and the record is missing, name the folder yourself:
@@ -576,8 +578,8 @@ MIT - see [LICENSE](LICENSE).
 ---
 
 <!-- MUTHUR-STATS:START -->
-![Lines of Code](https://img.shields.io/badge/lines%20of%20code-30%2C259-c9d1d9?style=flat-square&labelColor=161b22)
-![Project Files](https://img.shields.io/badge/project%20files-243-c9d1d9?style=flat-square&labelColor=161b22)
+![Lines of Code](https://img.shields.io/badge/lines%20of%20code-30%2C013-c9d1d9?style=flat-square&labelColor=161b22)
+![Project Files](https://img.shields.io/badge/project%20files-245-c9d1d9?style=flat-square&labelColor=161b22)
 <!-- MUTHUR-STATS:END -->
 
 </div>

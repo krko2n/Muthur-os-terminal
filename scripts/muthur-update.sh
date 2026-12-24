@@ -1,7 +1,8 @@
 #!/bin/bash
 
 # MUTHUR OS Terminal - Professional Update Flow
-# Syncs, builds, and installs with a clean progress display.
+# Syncs the source, then lets install.sh build and install everything it
+# installs the first time, with a clean progress display.
 
 set -euo pipefail
 
@@ -24,11 +25,15 @@ BUILD_LOG="${TMPDIR:-/tmp}/muthur-update-build.log"
 START_TIME=$SECONDS
 
 SUDO_KEEPER_PID=""
+STASHED=""
+KEPT_BRANCH=""
 cleanup() {
     [ -n "$SUDO_KEEPER_PID" ] && kill "$SUDO_KEEPER_PID" 2>/dev/null || true
+    restore_changes
     printf "%b" "$SHOW"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 130' INT TERM
 
 draw_frame() {
     printf "\n"
@@ -84,14 +89,40 @@ run_step() {
     "$@" >> "$BUILD_LOG" 2>&1
 }
 
-ensure_clean_tree() {
-    if [ -z "$(git status --porcelain)" ]; then
-        return 0
-    fi
-
-    # Auto-stash local changes and continue (like professional app updates)
-    git stash --quiet --include-untracked 2>/dev/null || true
+# Local changes are set aside during the update and always come back, also
+# when it fails.
+set_changes_aside() {
+    [ -z "$(git status --porcelain)" ] && return 0
+    git stash push --quiet --include-untracked -m "before make update" >> "$BUILD_LOG" 2>&1 \
+        || fail "Your local changes could not be set aside. Commit them, then try again."
     STASHED="true"
+}
+
+restore_changes() {
+    [ "$STASHED" = "true" ] || return 0
+    STASHED=""
+    if ! git stash pop --quiet >/dev/null 2>&1; then
+        git reset --hard --quiet
+        printf "\n  Your local changes clash with the new version. They are safe in: git stash list\n"
+    fi
+}
+
+sync_source() {
+    git pull --ff-only origin main --quiet >> "$BUILD_LOG" 2>&1 && return 0
+    # Commits of your own, or upstream was rewritten: keep the old state on a branch.
+    KEPT_BRANCH="before-update-$(date +%Y%m%d-%H%M%S)"
+    git branch "$KEPT_BRANCH" >> "$BUILD_LOG" 2>&1 || fail "Your own commits could not be kept."
+    git reset --hard origin/main --quiet >> "$BUILD_LOG" 2>&1 || fail "Could not switch to the latest version."
+}
+
+# The folder install.sh recorded, so an update never makes a second install.
+install_prefix() {
+    local record="$HOME/.config/muthur/install-prefix"
+    if [ -s "$record" ]; then
+        head -n1 "$record"
+    else
+        echo "${MUTHUR_PREFIX:-/usr/local}"
+    fi
 }
 
 load_toolchains() {
@@ -101,13 +132,13 @@ load_toolchains() {
     [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh" || true
 }
 
-STASHED=""
+PREFIX_DIR="$(install_prefix)"
 
 printf "%b" "$HIDE"
 rm -f "$BUILD_LOG"
 
 # Acquire sudo credentials up front (before progress display hides the prompt)
-if [ "$EUID" -ne 0 ]; then
+if [ "$EUID" -ne 0 ] && [ "${PREFIX_DIR#"$HOME"/}" = "$PREFIX_DIR" ]; then
     printf "%b" "$SHOW"
     echo "  Sudo access is required to install the update."
     sudo -v || { echo "Sudo authentication failed."; exit 1; }
@@ -123,15 +154,13 @@ sleep 0.15
 
 [ -d ".git" ] || fail "This directory is not a git repository."
 load_toolchains
-ensure_clean_tree
+set_changes_aside
 
-run_step 8 "Fetching latest source..." git fetch origin --quiet
+run_step 8 "Fetching latest source..." git fetch origin --quiet || fail "The latest source could not be fetched. Is there a network?"
 
 rewind_progress
 draw_progress 14 "Syncing to latest version..."
-if ! git pull --ff-only origin main --quiet >> "$BUILD_LOG" 2>&1; then
-    git reset --hard origin/main --quiet >> "$BUILD_LOG" 2>&1
-fi
+sync_source
 
 NEW_VERSION=$(grep '^version' src-tauri/Cargo.toml | head -1 | cut -d'"' -f2 2>/dev/null || echo "unknown")
 
@@ -139,181 +168,32 @@ rewind_progress
 draw_progress 22 "Checking toolchains..."
 command -v npm >/dev/null 2>&1 || fail "npm was not found. Install Node.js first."
 command -v cargo >/dev/null 2>&1 || fail "cargo was not found. Install Rust first."
-[ -f "$ROOT_DIR/scripts/muthur-health-check.sh" ] && bash "$ROOT_DIR/scripts/muthur-health-check.sh" >> "$BUILD_LOG" 2>&1 || true
-sleep 0.15
 
-run_step 32 "Installing frontend dependencies..." npm ci --quiet
+# install.sh asks before privileged steps; running the update is the answer.
+# Boot setup and optional downloads stay as they are.
+MUTHUR_ALLOW_PRIVILEGED_INSTALL=1 bash "$ROOT_DIR/scripts/install.sh" \
+    --quiet --no-deps --no-ollama --no-boot --prefix "$PREFIX_DIR" >> "$BUILD_LOG" 2>&1 < /dev/null &
+INSTALL_PID=$!
+percent=22
 
-rewind_progress
-draw_progress 42 "Building application..."
-npm run build > "$BUILD_LOG" 2>&1 &
-BUILD_PID=$!
-build_percent=42
-
-while kill -0 "$BUILD_PID" 2>/dev/null; do
-    build_percent=$((build_percent + 1))
-    [ "$build_percent" -gt 68 ] && build_percent=68
+while kill -0 "$INSTALL_PID" 2>/dev/null; do
+    case "$(grep -aoE 'Installing frontend dep|Compiling application|Build complete|Verifying installation' "$BUILD_LOG" | tail -1)" in
+        Installing*) limit=40; label="Installing frontend dependencies..." ;;
+        Compiling*) limit=90; label="Compiling (5 to 10 minutes)..." ;;
+        Build*) limit=95; label="Installing..." ;;
+        Verifying*) limit=98; label="Verifying installation..." ;;
+        *) limit=26; label="Checking this system..." ;;
+    esac
+    [ "$percent" -lt "$limit" ] && percent=$((percent + 1))
     rewind_progress
-    draw_progress "$build_percent" "Compiling frontend assets..."
-    sleep 0.25
+    draw_progress "$percent" "$label"
+    sleep 1
 done
 
-wait "$BUILD_PID" || fail "Frontend build failed."
+wait "$INSTALL_PID" || fail "The new version could not be built or installed."
+SIZE=$(du -h "$PREFIX_DIR/bin/muthur-bin" | cut -f1)
 
-rewind_progress
-draw_progress 70 "Building native runtime..."
-(cd src-tauri && cargo build --release) >> "$BUILD_LOG" 2>&1 &
-CARGO_PID=$!
-cargo_percent=70
-
-while kill -0 "$CARGO_PID" 2>/dev/null; do
-    cargo_percent=$((cargo_percent + 1))
-    [ "$cargo_percent" -gt 90 ] && cargo_percent=90
-    rewind_progress
-    draw_progress "$cargo_percent" "Compiling native runtime..."
-    sleep 0.35
-done
-
-wait "$CARGO_PID" || fail "Native build failed."
-
-BINARY="src-tauri/target/release/muthur-os-terminal"
-[ -f "$BINARY" ] || fail "Build artifact not found: $BINARY"
-
-rewind_progress
-draw_progress 94 "Installing binary..."
-
-# Create launcher wrapper (self-healing: installs missing deps, configures seat)
-cat > /tmp/muthur-launcher << 'WRAPPER'
-#!/bin/bash
-# MUTHUR OS Terminal launcher
-# Auto-detects and fixes missing dependencies before starting.
-
-if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
-    exec muthur-bin "$@"
-fi
-
-# --- Auto-install missing packages ---
-install_missing() {
-    local missing=()
-    command -v cage &>/dev/null || missing+=(cage)
-    command -v seatd &>/dev/null || missing+=(seatd)
-    # mesa provides llvmpipe (software GL) needed for VM rendering
-    if ! ls /usr/lib/dri/swrast_dri.so &>/dev/null 2>&1 && \
-       ! ls /usr/lib64/dri/swrast_dri.so &>/dev/null 2>&1; then
-        missing+=(mesa)
-    fi
-    [ ${#missing[@]} -eq 0 ] && return 0
-
-    echo "Installing missing dependencies: ${missing[*]}"
-    if command -v pacman &>/dev/null; then
-        sudo pacman -S --noconfirm --needed "${missing[@]}"
-    elif command -v apt-get &>/dev/null; then
-        sudo apt-get install -y "${missing[@]}"
-    elif command -v dnf &>/dev/null; then
-        sudo dnf install -y "${missing[@]}"
-    else
-        echo "Cannot auto-install: ${missing[*]}. Install manually." >&2
-        exit 1
-    fi
-}
-install_missing
-
-# --- Ensure seatd service is enabled and running ---
-if ! systemctl is-active --quiet seatd 2>/dev/null; then
-    sudo systemctl enable seatd 2>/dev/null || true
-    sudo systemctl start seatd 2>/dev/null || true
-    sleep 0.3
-fi
-
-# --- Ensure user is in seat group (apply immediately) ---
-if ! id -nG | grep -qw seat; then
-    sudo usermod -aG seat "$USER"
-    exec sg seat -c "$0 $*"
-fi
-
-# Always permit software rendering (no-op on real GPUs)
-export WLR_RENDERER_ALLOW_SOFTWARE=1
-
-# Detect VM or missing GPU -- use pixman + software GL
-USE_SOFTWARE=0
-# Check DMI for hypervisor (sys_vendor, product_name, board_vendor)
-for dmi in /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name /sys/class/dmi/id/board_vendor; do
-    if grep -qi 'vmware\|virtualbox\|qemu\|kvm\|hyperv\|parallels\|innotek\|bochs' "$dmi" 2>/dev/null; then
-        USE_SOFTWARE=1
-        break
-    fi
-done
-# Also check systemd-detect-virt as backup
-if [ "$USE_SOFTWARE" = "0" ] && command -v systemd-detect-virt &>/dev/null; then
-    if [ "$(systemd-detect-virt 2>/dev/null)" != "none" ]; then
-        USE_SOFTWARE=1
-    fi
-fi
-# No render nodes at all
-if ! ls /dev/dri/renderD* &>/dev/null 2>&1; then
-    USE_SOFTWARE=1
-fi
-
-if [ "$USE_SOFTWARE" = "1" ]; then
-    export WLR_RENDERER=pixman
-    export LIBGL_ALWAYS_SOFTWARE=1
-    export GALLIUM_DRIVER=llvmpipe
-    export WEBKIT_DISABLE_COMPOSITING_MODE=1
-    export WEBKIT_DISABLE_DMABUF_RENDERER=1
-fi
-
-exec cage -d -- muthur-bin "$@"
-WRAPPER
-
-if [ "$EUID" -eq 0 ]; then
-    install -Dm755 "$BINARY" /usr/local/bin/muthur-bin >> "$BUILD_LOG" 2>&1
-    install -Dm755 /tmp/muthur-launcher /usr/local/bin/muthur >> "$BUILD_LOG" 2>&1
-    ln -sf /usr/local/bin/muthur-bin /usr/bin/muthur-os-terminal >> "$BUILD_LOG" 2>&1 || true
-else
-    sudo install -Dm755 "$BINARY" /usr/local/bin/muthur-bin >> "$BUILD_LOG" 2>&1
-    sudo install -Dm755 /tmp/muthur-launcher /usr/local/bin/muthur >> "$BUILD_LOG" 2>&1
-    sudo ln -sf /usr/local/bin/muthur-bin /usr/bin/muthur-os-terminal >> "$BUILD_LOG" 2>&1 || true
-fi
-rm -f /tmp/muthur-launcher
-
-# Configure seat management (so muthur works immediately after update)
-if [ "$EUID" -eq 0 ]; then
-    # Ensure seatd is installed
-    if ! command -v seatd &>/dev/null; then
-        pacman -S --noconfirm --needed seatd >> "$BUILD_LOG" 2>&1 || \
-        apt-get install -y seatd >> "$BUILD_LOG" 2>&1 || \
-        dnf install -y seatd >> "$BUILD_LOG" 2>&1 || true
-    fi
-    systemctl enable seatd >> "$BUILD_LOG" 2>&1 || true
-    systemctl start seatd >> "$BUILD_LOG" 2>&1 || true
-    usermod -aG seat "${SUDO_USER:-$USER}" >> "$BUILD_LOG" 2>&1 || true
-else
-    # Ensure seatd is installed
-    if ! command -v seatd &>/dev/null; then
-        sudo pacman -S --noconfirm --needed seatd >> "$BUILD_LOG" 2>&1 || \
-        sudo apt-get install -y seatd >> "$BUILD_LOG" 2>&1 || \
-        sudo dnf install -y seatd >> "$BUILD_LOG" 2>&1 || true
-    fi
-    # Ensure cage is installed
-    if ! command -v cage &>/dev/null; then
-        sudo pacman -S --noconfirm --needed cage >> "$BUILD_LOG" 2>&1 || \
-        sudo apt-get install -y cage >> "$BUILD_LOG" 2>&1 || \
-        sudo dnf install -y cage >> "$BUILD_LOG" 2>&1 || true
-    fi
-    sudo systemctl enable seatd >> "$BUILD_LOG" 2>&1 || true
-    sudo systemctl start seatd >> "$BUILD_LOG" 2>&1 || true
-    sudo usermod -aG seat "$USER" >> "$BUILD_LOG" 2>&1 || true
-fi
-
-rewind_progress
-draw_progress 98 "Verifying installation..."
-[ -x "/usr/local/bin/muthur-bin" ] || fail "Verification failed: /usr/local/bin/muthur-bin is not executable."
-SIZE=$(du -h /usr/local/bin/muthur-bin | cut -f1)
-
-# Restore stashed changes if any
-if [ "$STASHED" = "true" ]; then
-    git stash pop --quiet 2>/dev/null || true
-fi
+restore_changes
 sleep 0.2
 
 rewind_progress
@@ -322,7 +202,8 @@ printf "\n\n"
 printf "  ${GREEN}${BOLD}UPDATE COMPLETE${RESET}\n"
 printf "  ${DIM}Version:${RESET} v%s\n" "$NEW_VERSION"
 printf "  ${DIM}Binary:${RESET}  %s\n" "$SIZE"
-printf "  ${DIM}Path:${RESET}    /usr/local/bin/muthur\n"
+printf "  ${DIM}Path:${RESET}    %s\n" "$PREFIX_DIR/bin/muthur"
+[ -n "$KEPT_BRANCH" ] && printf "  ${DIM}Your own commits are on the branch %s${RESET}\n" "$KEPT_BRANCH"
 printf "\n"
 
 if [ -t 0 ] && [ -f "$ROOT_DIR/scripts/muthur-offline-pack.sh" ]; then

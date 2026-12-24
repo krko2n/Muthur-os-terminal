@@ -59,13 +59,13 @@ assertPattern(
 );
 
 assertIncludes(
-  'scripts/install.sh',
+  'packaging/muthur-launcher',
   'confirm_launcher_privileged',
   'launcher prompts before runtime privileged operations'
 );
 
 assertIncludes(
-  'scripts/install.sh',
+  'packaging/muthur-launcher',
   'MUTHUR_LAUNCHER_ALLOW_PRIVILEGED',
   'launcher privileged operation opt-in'
 );
