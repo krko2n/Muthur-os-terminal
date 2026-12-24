@@ -2,6 +2,14 @@
 
 Auto-generated from git log.
 
+ca21a71 docs: the edition choice belongs to 0.2.0
+ff69ea0 test(distro): allow the journal's one normal restart
+d176fa4 fix(distro): do not start seatd on the images
+4ace07b fix(distro): installs that stopped halfway, and kiosk services
+cfa306a fix(distro): say why when the desktop cannot be removed
+d848c33 feat(distro): choose the edition in the installer
+9d57e70 ci: remove the Windows and macOS release workflow
+ec1eada docs: auto-update generated docs [skip ci]
 934ef0e fix(ai): start on systems without a certificate list
 11bfc3e fix(packaging): AppImage and Debian package on clean systems
 f962ebf chore(release): prepare 0.2.0 and make the release pipeline work
@@ -44,11 +52,3 @@ b418d1c test(distro): UEFI mode for the install test
 61ceb88 fix(checks): README stats are the same on every machine
 6124446 docs: auto-update generated docs [skip ci]
 2c00275 fix(gui): process list visible on 1366x768 and 1280x800 screens
-12674a3 docs: auto-update generated docs [skip ci]
-359c4b8 fix(gui): setup card footer no longer shows options through it
-df9d6cd feat: install muthur-offline-pack as a command
-c842b30 fix(deps): serde_json 1.0.157 and unyanked pin-project-lite
-8a83bb3 fix(checks): format check skips symlinks
-867199e fix(deps): clear new cross-spawn critical advisory (lockfile only)
-905ad1b feat(distro): Terminal + Session preset (boots into the MUTHUR desktop)
-e409291 fix(session): launch the packaged binary in the fullscreen session
