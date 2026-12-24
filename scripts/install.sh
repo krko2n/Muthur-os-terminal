@@ -38,6 +38,9 @@ DATA_DIR="$HOME/.config/xKOR_3RR0R"
 SESSION_DIR="/usr/share/wayland-sessions"
 DESKTOP_DIR="$HOME/.local/share/applications"
 
+# Debian keeps greetd in /usr/sbin, which is not on the PATH of normal users.
+export PATH="$PATH:/usr/sbin:/sbin"
+
 QUIET=""
 DRY_RUN="false"
 SKIP_DEPS="false"
@@ -814,6 +817,15 @@ greetd_greeter_user() {
     echo "greeter"
 }
 
+# The screen greetd is set up for: 1 on Arch and Fedora, 7 on Debian and Ubuntu.
+# systemd keeps the text login off that one only; on any other screen the two
+# would fight and MUTHUR would lose.
+greetd_vt() {
+    local vt
+    vt="$(systemctl cat greetd.service 2>/dev/null | sed -n 's/^Conflicts=.*getty@tty\([0-9]*\)\.service.*/\1/p' | tail -n1)"
+    echo "${vt:-1}"
+}
+
 # A desktop login manager already owns the screen, so MUTHUR starts fullscreen
 # right after login through XDG autostart. No root access is needed.
 enable_desktop_autostart() {
@@ -832,8 +844,11 @@ enable_desktop_autostart() {
 enable_greetd_boot() {
     local user="${SUDO_USER:-$USER}"
     local config="/etc/greetd/config.toml"
-    local greeter
+    local greeter vt agreety
     greeter="$(greetd_greeter_user)"
+    vt="$(greetd_vt)"
+    # With its folder: the greeter's own PATH may not have it (Debian).
+    agreety="$(command -v agreety || echo agreety)"
 
     if [ ! -x "$SYSTEM_BIN/muthur-session" ]; then
         warn "Boot setup skipped: $SYSTEM_BIN/muthur-session is missing (custom --prefix)."
@@ -862,10 +877,10 @@ enable_greetd_boot() {
 # Written by the MUTHUR installer. Restore the previous file from
 # $config.muthur-backup to undo.
 [terminal]
-vt = 1
+vt = $vt
 
 [default_session]
-command = "agreety --cmd $SYSTEM_BIN/muthur-session"
+command = "$agreety --cmd $SYSTEM_BIN/muthur-session"
 user = "$greeter"
 
 [initial_session]

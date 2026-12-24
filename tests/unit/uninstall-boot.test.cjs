@@ -15,7 +15,7 @@ const { ROOT } = require('../helpers/load-ts.cjs');
 const PACKAGE_DEFAULT = '[terminal]\nvt = 1\n\n[default_session]\ncommand = "agreety --cmd /bin/sh"\nuser = "greeter"\n';
 const OWN_GREETER = '[terminal]\nvt = 1\n\n[default_session]\ncommand = "tuigreet --cmd sway"\nuser = "greeter"\n';
 
-function machine({ greetdRunning }) {
+function machine({ greetdRunning, greetdScreen = 1 }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'muthur-boot-'));
   const at = (...parts) => path.join(root, ...parts);
   const write = (file, text, mode = 0o644) => {
@@ -37,7 +37,7 @@ function machine({ greetdRunning }) {
   const config = at('etc/greetd/config.toml');
   const home = at('home');
   const autostart = path.join(home, '.config/autostart/muthur-autostart.desktop');
-  for (const tool of ['greetd', 'cage']) command(at('tools', tool));
+  for (const tool of ['greetd', 'agreety', 'cage']) command(at('tools', tool));
   command(at('tools/sudo'), 'exec "$@"');
   command(at('tools/systemctl'), `
 if [ "$1" = is-active ]; then
@@ -45,11 +45,11 @@ if [ "$1" = is-active ]; then
   [ "$unit" = greetd ] && exit ${greetdRunning ? 0 : 1}
   exit 1
 fi
-case "$1" in is-enabled) exec test -e "${root}/seatd-enabled" ;; is-failed) exec test -e "${root}/seatd-failed" ;; esac
+case "$1" in cat) echo "Conflicts=getty@tty${greetdScreen}.service"; exit ;; is-enabled) exec test -e "${root}/seatd-enabled" ;; is-failed) exec test -e "${root}/seatd-failed" ;; esac
 echo "$@" >> "${root}/systemctl.log"`);
   write(at('uninstall.sh'), relocate(source('scripts/uninstall.sh')));
-  const bootSetup = source('scripts/install.sh').match(/^(greetd_greeter_user|enable_greetd_boot|retire_failed_seatd)\(\) \{[\s\S]*?^\}/gm);
-  assert.equal(bootSetup.length, 3, 'the boot setup was not found in install.sh');
+  const bootSetup = source('scripts/install.sh').match(/^(greetd_greeter_user|greetd_vt|enable_greetd_boot|retire_failed_seatd)\(\) \{[\s\S]*?^\}/gm);
+  assert.equal(bootSetup.length, 4, 'the boot setup was not found in install.sh');
 
   const run = (args) => spawnSync('bash', args, {
     input: 'y',
@@ -148,6 +148,19 @@ onMachine('a greeter set up after the install is not touched', (pc) => {
   assert.equal(pc.greetd(), OWN_GREETER);
   assert.deepEqual(pc.disabled(), []);
 });
+
+for (const greetdScreen of [1, 7]) {
+  test(`MUTHUR boots on the screen greetd is set up for (${greetdScreen})`, () => {
+    const pc = machine({ greetdRunning: false, greetdScreen });
+    try {
+      pc.install();
+      assert.match(pc.greetd(), new RegExp(`^vt = ${greetdScreen}$`, 'm'));
+      assert.ok(pc.greetd().includes(`command = "${pc.at('tools/agreety')} --cmd `), 'the login after MUTHUR needs its full path');
+    } finally {
+      pc.remove();
+    }
+  });
+}
 
 onMachine('the installer starts greetd at boot and nothing else', (pc) => {
   pc.install();

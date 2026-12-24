@@ -55,6 +55,7 @@ that only looked finished in 0.1.1 now work, first of all the terminal itself.
 - README rewritten: screenshots, a three-command quick start, start-at-boot and theme status-colour tables, the terminal-only CLI, current tab and globe names, and troubleshooting for blank windows and the boot session. Outdated labels and the manual uninstall list were replaced with `make uninstall`.
 
 ### Fixed
+- Starting MUTHUR at boot did not work on Debian and Ubuntu: it fought with the text login over the same screen, the login shown after MUTHUR ends was not found, and on Debian the installer overlooked greetd. Run `./install.sh` once to repair an existing installation.
 - `make update` replaced only the app. The terminal commands, offline notes, boot session and `kys` stayed at the old version, and `muthur status` opened a window. It now installs everything, keeps commits of your own on a branch instead of dropping them, and brings back local changes when it fails too.
 - `muthur` did not start from a text console on Arch, Debian and Ubuntu: it needed a `seat` group or an `sg` command that is not there.
 - A failed `seatd` service on Arch since systemd 263. MUTHUR gets its screen from systemd-logind and no longer installs or starts `seatd`; an update switches it off when it fails and nothing else needs it.
