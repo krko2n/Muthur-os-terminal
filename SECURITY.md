@@ -21,7 +21,7 @@ If you discover a security vulnerability in MUTHUR OS Terminal, please report it
 ### Installation Security
 
 The source installer can install system packages, build the app, write launchers,
-write session files, enable/start services, and add the user to the `seat` group.
+write session files, and enable the login service that starts MUTHUR at boot.
 Review the plan before running:
 
 ```bash
