@@ -8,6 +8,7 @@ use muthur_core::paths::{pack_dirs, pack_roots};
 use muthur_core::permissions::render_known_permissions;
 use muthur_core::text::{pad_end, trim};
 use muthur_core::{config, status, wiki};
+use muthur_tui::theme::{ColorDepth, GlyphSet};
 use std::io;
 use std::path::Path;
 
@@ -29,6 +30,23 @@ const PERMISSIONS_USAGE: &str = "muthur permissions
 Usage:
   muthur permissions list               permissions a package may request
   muthur permissions check \"<command>\"  show why a shell command needs confirmation";
+
+const SHELL_USAGE: &str = "muthur shell
+
+The full-screen text interface: real shells in tabs and split panes, with live
+system and network panels. It runs on a console or in any terminal and needs
+no desktop.
+
+Usage:
+  muthur shell                      start it
+  muthur shell --colors <16|256|full>   colours to use instead of the detected ones
+  muthur shell --glyphs <plain|rich>    plain draws with console-font symbols only
+
+Keys: Ctrl+Space opens the commands, the next key picks one.
+  T new tab        W close            N P next, previous tab   1-9 go to tab
+  D split right    S split down       Arrows other pane        R resize
+  PgUp scroll back B panels on, off   Q quit                   Esc cancel
+  Ctrl+Space twice sends Ctrl+Space to the program in the pane.";
 
 const WIKI_USAGE: &str = "muthur wiki
 
@@ -54,6 +72,37 @@ fn unknown(command: &str, sub: &str) -> Reply {
 
 fn unreadable(error: io::Error) -> Reply {
     Reply::error(format!("muthur: cannot read {error}"))
+}
+
+/// Starts the full-screen interface and returns when it ends.
+pub fn shell(args: &[String]) -> Reply {
+    let mut options = muthur_tui::Options::default();
+    let mut args = args.iter().map(String::as_str);
+    while let Some(arg) = args.next() {
+        let value = args.next();
+        match (arg, value) {
+            ("--help" | "-h", _) => return Reply::ok(SHELL_USAGE),
+            ("--colors", Some("16")) => options.colors = Some(ColorDepth::Ansi16),
+            ("--colors", Some("256")) => options.colors = Some(ColorDepth::Ansi256),
+            ("--colors", Some("full")) => options.colors = Some(ColorDepth::TrueColor),
+            ("--glyphs", Some("plain")) => options.glyphs = Some(GlyphSet::Plain),
+            ("--glyphs", Some("rich")) => options.glyphs = Some(GlyphSet::Rich),
+            ("--colors" | "--glyphs", _) => {
+                return Reply::error(format!(
+                    "muthur shell: {arg} needs one of the values in `muthur shell --help`"
+                ))
+            }
+            _ => {
+                return Reply::error(format!(
+                    "Unknown shell option: {arg}\nRun `muthur shell --help` for the options."
+                ))
+            }
+        }
+    }
+    match muthur_tui::run(options) {
+        Ok(()) => Reply::default(),
+        Err(error) => Reply::error(format!("muthur shell: {error}")),
+    }
 }
 
 pub fn status() -> Reply {

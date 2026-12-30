@@ -7,6 +7,7 @@ pub mod ai;
 pub mod appimage;
 pub mod ascii_image;
 pub mod browser;
+pub mod clock;
 pub mod command_safety;
 pub mod config;
 pub mod crash;

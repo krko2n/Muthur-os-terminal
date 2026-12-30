@@ -59,6 +59,7 @@ fn run(args: Vec<String>) -> Reply {
     match args.first().map(String::as_str).unwrap_or_default() {
         "" | "--help" | "-h" | "help" => Reply::ok(help::render_help()),
         "--version" | "-v" | "version" => Reply::ok(help::render_version()),
+        "shell" => commands::shell(rest),
         "status" => commands::status(),
         "doctor" => commands::doctor(),
         "config" => commands::config(rest),

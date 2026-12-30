@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::net::IpAddr;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant};
 use sysinfo::{
@@ -43,6 +44,16 @@ pub struct NetworkStats {
     pub transmitted: u64,
     pub rx_speed: u64,
     pub tx_speed: u64,
+    /// The interfaces these numbers count.
+    #[serde(default)]
+    pub interfaces: Vec<NetworkInterface>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct NetworkInterface {
+    pub name: String,
+    /// Its address on the network, when it has one.
+    pub address: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -59,7 +70,7 @@ pub struct SystemMonitor {
 }
 
 /// How often the panels get new numbers.
-const REFRESH_INTERVAL: Duration = Duration::from_secs(3);
+pub const REFRESH_INTERVAL: Duration = Duration::from_secs(3);
 
 /// Bytes counted over `elapsed`, as bytes per second.
 fn per_second(bytes: u64, elapsed: Duration) -> u64 {
@@ -84,6 +95,18 @@ fn counted_interfaces<'a>(names: &[&'a str], is_hardware: impl Fn(&str) -> bool)
     } else {
         hardware
     }
+}
+
+/// The address to show for an interface: IPv4 before IPv6, and never one
+/// that only works on the link itself or on this machine.
+fn shown_address(addresses: &[IpAddr]) -> Option<String> {
+    let usable = |address: &&IpAddr| match address {
+        IpAddr::V4(v4) => !v4.is_loopback() && !v4.is_link_local(),
+        IpAddr::V6(v6) => !v6.is_loopback() && (v6.segments()[0] & 0xffc0) != 0xfe80,
+    };
+    let mut usable: Vec<&IpAddr> = addresses.iter().filter(usable).collect();
+    usable.sort_by_key(|address| address.is_ipv6());
+    usable.first().map(|address| address.to_string())
 }
 
 /// One entry per volume: btrfs subvolumes and bind mounts list the same device
@@ -172,8 +195,15 @@ impl SystemMonitor {
                     network.transmitted += data.total_transmitted();
                     network.rx_speed += per_second(data.received(), elapsed);
                     network.tx_speed += per_second(data.transmitted(), elapsed);
+                    let addresses: Vec<IpAddr> =
+                        data.ip_networks().iter().map(|ip| ip.addr).collect();
+                    network.interfaces.push(NetworkInterface {
+                        name: name.to_string(),
+                        address: shown_address(&addresses),
+                    });
                 }
             }
+            network.interfaces.sort_by(|a, b| a.name.cmp(&b.name));
 
             let disk = unique_volumes(
                 Disks::new_with_refreshed_list()
@@ -372,6 +402,23 @@ mod tests {
         .map(|disk| disk.mount_point)
         .collect();
         assert_eq!(mounts, ["/", "/boot"]);
+    }
+
+    #[test]
+    fn an_interface_shows_the_address_others_can_reach() {
+        let parse = |list: &[&str]| -> Vec<IpAddr> {
+            list.iter()
+                .map(|address| address.parse().unwrap())
+                .collect()
+        };
+        let both = parse(&["fe80::1", "2001:db8::7", "169.254.3.4", "192.168.1.20"]);
+        assert_eq!(shown_address(&both).as_deref(), Some("192.168.1.20"));
+        let only_v6 = parse(&["fe80::1", "2001:db8::7"]);
+        assert_eq!(shown_address(&only_v6).as_deref(), Some("2001:db8::7"));
+        assert_eq!(
+            shown_address(&parse(&["127.0.0.1", "fe80::1", "::1"])),
+            None
+        );
     }
 
     // A volume without a size used to reach the interface as null and crash

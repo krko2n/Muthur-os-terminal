@@ -24,6 +24,7 @@ src/
 crates/
   muthur-core/ - Rust backend for both editions (PTY, system, browser, AI, config,
                  wiki, command safety). Never depends on Tauri or anything graphical
+  muthur-tui/  - The full-screen text interface (muthur shell). Nothing graphical
   muthur-cli/  - muthur, the terminal program
 src-tauri/    - Desktop app: window, Tauri commands, and the Rust workspace
 docs/         - Project documentation
