@@ -141,7 +141,9 @@ impl Interface {
         let pane = self.focused();
         let (columns, rows) = self.size_of(pane);
         self.run("stty size");
-        let answer = format!("\n{rows} {columns}\n");
+        // And for the next prompt: what is typed before the prompt arrives
+        // is shown in front of it, and the cursor is not yet behind it.
+        let answer = format!("\n{rows} {columns}\nready>");
         self.wait(&format!("stty size to say {rows} {columns}"), |it| {
             it.text_of(pane).contains(&answer)
         });
@@ -160,7 +162,7 @@ fn a_real_shell_runs_in_the_first_tab() {
     it.run("echo sum-$((6*7)) Příliš žluťoučký kůň");
     it.wait("the command to print", |it| {
         it.focused_text()
-            .contains("\nsum-42 Příliš žluťoučký kůň\n")
+            .contains("\nsum-42 Příliš žluťoučký kůň\nready>")
     });
 
     let screen = it.screen();
@@ -412,7 +414,7 @@ fn old_output_can_be_read_again() {
     let mut it = Interface::start(80, 25, CONSOLE);
     it.run("i=1; while [ $i -le 60 ]; do echo line-$i; i=$((i+1)); done");
     it.wait("the lines to print", |it| {
-        it.focused_text().contains("\nline-60\n")
+        it.focused_text().contains("\nline-60\nready>")
     });
     assert!(!it.focused_text().contains("line-30\n"));
 
@@ -440,7 +442,7 @@ fn old_output_can_be_read_again() {
     it.key(KeyCode::Esc);
     assert_eq!(it.app.mode(), Mode::Normal);
     it.wait("the newest output", |it| {
-        it.focused_text().contains("\nline-60\n")
+        it.focused_text().contains("\nline-60\nready>")
     });
     assert!(it.focused_text().trim_end().ends_with("ready>"));
 }
