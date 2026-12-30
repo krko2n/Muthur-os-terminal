@@ -1,28 +1,29 @@
 # MUTHUR OS Terminal - Makefile
+#
+# More installer options: make install ARGS="--prefix $$HOME/.local --no-deps"
 
 .PHONY: help install install-interactive update quick-upgrade uninstall build dev clean test verify version
 
 help:
 	@echo "MUTHUR OS Terminal - Available Commands"
 	@echo ""
-	@echo "  make install    - Install MUTHUR"
+	@echo "  make install    - Install the app and the terminal commands"
+	@echo "  make install-interactive - The same, with AI setup and start at boot"
 	@echo "  make update     - Update to latest version"
 	@echo "  make uninstall  - Remove MUTHUR"
 	@echo "  make build      - Build production binary"
 	@echo "  make dev        - Run in development mode"
 	@echo "  make clean      - Clean build artifacts"
-	@echo "  make test       - Run test suite"
+	@echo "  make test       - Run the tests that need no desktop libraries"
 	@echo "  make verify     - Verify setup"
-	@echo "  make version    - Check version"
+	@echo "  make version    - Show the version and check that all files agree"
 	@echo ""
 
 install:
-	@chmod +x scripts/install-auto.sh
-	@./scripts/install-auto.sh
+	@bash scripts/install.sh --no-boot --no-ollama $(ARGS)
 
 install-interactive:
-	@chmod +x scripts/install.sh
-	@./scripts/install.sh
+	@bash scripts/install.sh $(ARGS)
 
 update:
 	@chmod +x scripts/muthur-update.sh
@@ -49,13 +50,13 @@ clean:
 	@echo "[OK] Clean complete"
 
 test:
-	@chmod +x scripts/test.sh
-	@./scripts/test.sh
+	@[ -d node_modules ] || npm ci --legacy-peer-deps
+	@npm test
+	@cd src-tauri && cargo test -p muthur-core -p muthur-cli
 
 verify:
 	@chmod +x scripts/verify-setup.sh
 	@./scripts/verify-setup.sh
 
 version:
-	@chmod +x scripts/check-version.sh
-	@./scripts/check-version.sh
+	@node scripts/version-check.cjs

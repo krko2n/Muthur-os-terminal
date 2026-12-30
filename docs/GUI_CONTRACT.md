@@ -6,7 +6,7 @@ fully functional without any of these behaviors.
 
 ## Core rule
 
-The backend (src-tauri, src/core, src/cli) must never depend on window
+The backend (crates/muthur-core, crates/muthur-cli, src/core, src/cli) must never depend on window
 state, GUI shell presence, or display server availability. All backend
 APIs must work identically whether the GUI is running or not.
 

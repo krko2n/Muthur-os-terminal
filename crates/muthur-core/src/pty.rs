@@ -3,6 +3,7 @@
 
 use portable_pty::{native_pty_system, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, sync_channel, Receiver, Sender};
@@ -21,6 +22,12 @@ pub struct SessionId(String);
 impl SessionId {
     pub fn new() -> Self {
         SessionId(Uuid::new_v4().to_string())
+    }
+}
+
+impl Default for SessionId {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -56,14 +63,27 @@ struct Session {
     start: Option<Sender<()>>,
 }
 
+/// An environment variable and its value, or `None` when it was not set.
+pub type OriginalEnv = Vec<(String, Option<OsString>)>;
+
 #[derive(Default)]
 pub struct PtyManager {
     sessions: HashMap<SessionId, Session>,
+    original_env: OriginalEnv,
 }
 
 impl PtyManager {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// For an interface that changed its own environment before it started:
+    /// shells get these original values back.
+    pub fn with_original_env(original_env: OriginalEnv) -> Self {
+        Self {
+            original_env,
+            ..Self::default()
+        }
     }
 
     /// Starts the user's shell in `cwd`, or where MUTHUR was started when that
@@ -86,9 +106,7 @@ impl PtyManager {
                 None => cmd.env_remove(name),
             }
         }
-        // Rendering switches meant for our own window must not leak into
-        // programs the user starts (LIBGL_ALWAYS_SOFTWARE slows every GL app).
-        for (name, original) in crate::render_profile::overridden_env() {
+        for (name, original) in &self.original_env {
             match original {
                 Some(value) => cmd.env(name, value),
                 None => cmd.env_remove(name),
@@ -208,6 +226,44 @@ impl PtyManager {
             .get_mut(session_id)
             .ok_or_else(|| anyhow::anyhow!("Session not found"))
     }
+}
+
+/// Types `data` into a session. The manager is not locked while writing, so a
+/// program that reads slowly cannot hold up the other sessions.
+pub fn write(
+    manager: &StdMutex<PtyManager>,
+    session_id: &SessionId,
+    data: &str,
+) -> Result<(), String> {
+    let writer = manager
+        .lock()
+        .map_err(|e| e.to_string())?
+        .get_writer(session_id)
+        .ok_or_else(|| "Session not found".to_string())?;
+    let mut writer = writer.lock().map_err(|e| e.to_string())?;
+    writer
+        .write_all(data.as_bytes())
+        .and_then(|()| writer.flush())
+        .map_err(|e| e.to_string())
+}
+
+/// Moves the shell to `path`. Returns false, and types nothing, while a
+/// program is running in that terminal.
+pub fn change_directory(
+    manager: &StdMutex<PtyManager>,
+    session_id: &SessionId,
+    path: &str,
+) -> Result<bool, String> {
+    let at_prompt = manager
+        .lock()
+        .map_err(|e| e.to_string())?
+        .is_at_prompt(session_id);
+    if !at_prompt {
+        return Ok(false);
+    }
+    let line = cd_command(path).ok_or_else(|| "Unsupported folder name".to_string())?;
+    write(manager, session_id, &line)?;
+    Ok(true)
 }
 
 /// Sends queued output as text until the reader stops, merging whatever has
@@ -433,6 +489,28 @@ mod tests {
         let writer = manager.get_writer(&id).unwrap();
         writer.lock().unwrap().write_all(line.as_bytes()).unwrap();
         wait_for(&rx, |e| e.contains(&PtyEvent::Cwd("/usr".into())));
+    }
+
+    #[test]
+    fn shells_get_the_original_environment_back() {
+        std::env::set_var("MUTHUR_TEST_CHANGED", "ours");
+        std::env::set_var("MUTHUR_TEST_ADDED", "ours");
+        let mut manager = PtyManager::with_original_env(vec![
+            ("MUTHUR_TEST_CHANGED".into(), Some("theirs".into())),
+            ("MUTHUR_TEST_ADDED".into(), None),
+        ]);
+        let (tx, rx) = channel();
+        let id = manager
+            .create_session(None, move |_, event| {
+                let _ = tx.send(event);
+            })
+            .unwrap();
+        manager.attach(&id).unwrap();
+        let manager = StdMutex::new(manager);
+        let line = "echo \"<$MUTHUR_TEST_CHANGED|${MUTHUR_TEST_ADDED-unset}>\"\r";
+        write(&manager, &id, line).unwrap();
+        wait_for(&rx, |e| output(e).contains("<theirs|unset>"));
+        manager.lock().unwrap().close_session(&id).unwrap();
     }
 
     #[test]

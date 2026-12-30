@@ -16,7 +16,10 @@ npm test              # repo checks, then every tests/unit/*.test.cjs
 npm run lint          # type checking via tsc --noEmit
 ```
 
-`npm test` must not require network access or a GUI.
+`npm test` must not require network access or a GUI. It builds the terminal
+program with cargo and compares it with the Node.js commands
+(`unit/cli-parity.test.cjs`). `make test` also runs the Rust tests of
+`crates/`; `cargo test` in `src-tauri` adds those of the desktop app.
 
 ### GUI tests
 
@@ -29,4 +32,4 @@ npm run build && npm run test:gui
 
 CI runs them on every pull request. When you fix an interface bug, add a test
 here and check that it fails without the fix. The stand-in backend
-(`gui/backend-stub.js`) has to follow the commands in `src-tauri/src/main.rs`.
+(`gui/backend-stub.js`) has to follow the commands in `src-tauri/src/commands.rs`.

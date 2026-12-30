@@ -148,16 +148,14 @@ Leave `ollama serve` running in a separate terminal, then restart MUTHUR.
 
 ### Change AI Model
 
-Edit `src-tauri/src/ai.rs` line 18:
+Edit `~/.config/muthur/config.toml`:
 
-```rust
-model: "llama3.2".to_string(),  // Change to any Ollama model
+```toml
+[ai]
+model = "llama3.2"  # any Ollama model
 ```
 
-Rebuild:
-```bash
-npm run tauri build
-```
+Then start MUTHUR again.
 
 ---
 

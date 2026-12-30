@@ -614,6 +614,8 @@ pub fn plain_document(body: &str, url: &str) -> BrowserDocument {
     }
 }
 
+/// Shortens `text` to at most `max` bytes without splitting a UTF-8 character
+/// (String::truncate panics inside one).
 pub fn truncate_on_char_boundary(text: &mut String, max: usize) {
     if text.len() <= max {
         return;

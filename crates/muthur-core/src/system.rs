@@ -105,6 +105,12 @@ fn percent(part: u64, total: u64) -> f32 {
     (part as f64 / total as f64 * 100.0) as f32
 }
 
+impl Default for SystemMonitor {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl SystemMonitor {
     pub fn new() -> Self {
         let stats = Arc::new(RwLock::new(SystemStats::default()));
@@ -276,6 +282,51 @@ impl SystemMonitor {
     fn get_battery_info() -> Option<BatteryInfo> {
         None
     }
+}
+
+/// Maker, model and kind of machine, as the firmware reports them.
+pub fn hardware_info() -> serde_json::Value {
+    let read_dmi = |field: &str| -> String {
+        std::fs::read_to_string(format!("/sys/devices/virtual/dmi/id/{}", field))
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    };
+
+    let manufacturer = read_dmi("sys_vendor");
+    let model = read_dmi("product_name");
+    let chassis = read_dmi("chassis_type");
+
+    let chassis_name = match chassis.as_str() {
+        "1" => "Other",
+        "" | "2" => "Unknown",
+        "3" => "Desktop",
+        "4" => "Low Profile Desktop",
+        "5" => "Pizza Box",
+        "6" => "Mini Tower",
+        "7" => "Tower",
+        "8" => "Portable",
+        "9" => "Laptop",
+        "10" => "Notebook",
+        "11" => "Hand Held",
+        "12" => "Docking Station",
+        "13" => "All in One",
+        "14" => "Sub Notebook",
+        "15" => "Space-saving",
+        "16" => "Lunch Box",
+        "17" => "Main Server Chassis",
+        "24" => "Sealed-case PC",
+        "30" => "Tablet",
+        "31" => "Convertible",
+        "32" => "Detachable",
+        _ => &chassis,
+    };
+
+    serde_json::json!({
+        "manufacturer": if manufacturer.is_empty() { "Unknown".to_string() } else { manufacturer },
+        "model": if model.is_empty() { "Unknown".to_string() } else { model },
+        "chassis": chassis_name,
+    })
 }
 
 #[cfg(test)]
