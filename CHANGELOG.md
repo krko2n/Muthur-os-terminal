@@ -11,6 +11,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 
 ### Added
 - `muthur` as one native program for the terminal commands, installed by `./install.sh` and `make install`. It gives the same answers and exit codes as before and needs no Node.js, so `muthur doctor` no longer checks for it and `muthur status` no longer shows its version. The Debian and Arch packages still carry the Node.js version for now.
+- Live ISO: hardware firmware, CPU microcode and Wi-Fi (`iwctl`), so it can get online on real computers.
 
 - `muthur shell`: MUTHUR as a full-screen text interface, with real shells in tabs and split panes and live system and network panels. It needs no desktop and runs on the Linux console (16 colours, console font), in kmscon and in any terminal. Ctrl+Space opens its commands. See `docs/TEXT_INTERFACE.md`.
 - `muthur shell` is laid out like the desktop edition: the system panel with a large clock, hardware and a memory field at the left, the network and the assistant at the right, the file manager below. New in it: the assistant (`# goal`, `wiki`, `web`, `fetch`, questions to the local AI), the file manager that follows the shell and opens files in your editor, web tabs that show pages as text, all 19 themes with a live picker (`--theme`, saved in `interface.toml`), the start sequence (`--no-boot` skips it), a power menu with a countdown, and alerts when processor, memory or a disk runs full.
@@ -20,6 +21,8 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 - The backend moved out of the desktop app into a library (`crates/muthur-core`) that both editions use and that contains nothing graphical.
 
 ### Fixed
+- Live ISO and installed systems: SSH no longer runs and cloud-init is gone. Before, an installed computer accepted password logins over the network.
+- Installed systems can run a full Arch update: `muthur-install` creates the package signing keys, the image has Arch's mirrors, and a kernel update rebuilds the right initramfs.
 - `make install` left out the terminal commands and put the app in their place. It now runs the normal installer, without changing what starts at boot.
 - `make test` and `make version` called scripts that did not exist.
 

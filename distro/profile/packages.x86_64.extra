@@ -10,3 +10,11 @@ which
 # muthur-install: UEFI system partitions and admin rights for the new user
 dosfstools
 sudo
+# Real computers: hardware firmware, CPU microcode and Wi-Fi
+linux-firmware
+linux-firmware-marvell
+sof-firmware
+amd-ucode
+intel-ucode
+wireless-regdb
+iwd

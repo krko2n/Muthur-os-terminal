@@ -7,7 +7,8 @@
 # Everything on the chosen disk is erased. UEFI machines get GPT + systemd-boot,
 # BIOS machines get MBR + syslinux. No network is needed: the installed system
 # is the live system you are running, minus the live-media settings and, for the
-# terminal edition, minus the desktop.
+# terminal edition, minus the desktop. SSH is off on it, and it has its own
+# package signing keys, so 'pacman -Syu' works once there is a network.
 set -euo pipefail
 
 DISK=""
@@ -27,7 +28,7 @@ say() { printf '\033[32m>>\033[0m %s\n' "$*"; }
 die() { printf 'muthur-install: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-    sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
     cat <<'EOF'
 
 Options:
@@ -126,6 +127,38 @@ apply_edition() {
               "$TARGET/etc/systemd/system/display-manager.service"
     fi
     rm -rf "${TARGET:?}$EDITIONS"
+}
+
+# No remote logins until the owner asks for them, even if SSH was started on the
+# live system. Host keys are made again when sshd first starts.
+disable_ssh() {
+    rm -f "$TARGET"/etc/systemd/system/*.wants/sshd.service \
+          "$TARGET"/etc/systemd/system/*.wants/sshd.socket \
+          "$TARGET"/etc/ssh/ssh_host_*
+}
+
+# Arch's ordinary initramfs preset. The live medium's builds an image for booting
+# the ISO, so the next kernel update would leave a system that does not start.
+write_initramfs_preset() {
+    cat > "$TARGET/etc/mkinitcpio.d/linux.preset" <<'EOF'
+# mkinitcpio preset file for the 'linux' package: written by muthur-install
+ALL_kver="/boot/vmlinuz-linux"
+PRESETS=('default')
+default_image="/boot/initramfs-linux.img"
+EOF
+}
+
+# Arch's package signing keys, made on this computer so that its own signing key
+# is nobody else's. Without them pacman refuses every package.
+setup_package_keys() {
+    local output
+    rm -rf "$TARGET/etc/pacman.d/gnupg"
+    output="$({ chroot "$TARGET" pacman-key --init && chroot "$TARGET" pacman-key --populate archlinux; } 2>&1)" || {
+        printf '%s\n' "$output" >&2
+        die "could not set up the package keys, the installation on $DISK is not complete"
+    }
+    # gpg leaves an agent running, which would keep the disk busy.
+    chroot "$TARGET" gpgconf --homedir /etc/pacman.d/gnupg --kill all
 }
 
 while [ "$#" -gt 0 ]; do
@@ -244,7 +277,11 @@ for m in dev sys; do
 done
 mount -t tmpfs tmpfs "$TARGET/run"
 apply_edition
+disable_ssh
+say "Setting up the package signing keys"
+setup_package_keys
 say "Building the initramfs"
+write_initramfs_preset
 chroot "$TARGET" mkinitcpio -P >/dev/null
 say "Creating user $NEW_USER"
 chroot "$TARGET" useradd -m -G wheel -s /bin/bash "$NEW_USER"
