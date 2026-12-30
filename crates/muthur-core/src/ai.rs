@@ -7,6 +7,8 @@ use std::collections::HashSet;
 use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
 
 #[derive(Debug, Serialize)]
 struct OllamaRequest {
@@ -369,8 +371,7 @@ fn search_offline_wiki_in(roots: &[PathBuf], query: &str, limit: usize) -> Vec<O
     hits
 }
 
-/// Shortens `text` to at most `max` bytes without splitting a UTF-8 character
-/// (String::truncate panics inside one).
+/// The best archive entries as context for a question to the AI.
 pub fn build_offline_wiki_context(query: &str, limit: usize) -> Option<String> {
     let hits = search_offline_wiki(query, limit);
     if hits.is_empty() {
@@ -612,6 +613,91 @@ impl OllamaClient {
     }
 }
 
+/// The assistant panel's backend: questions with the offline archive as
+/// context, each of which can be stopped by its request id.
+pub struct Assistant {
+    client: OllamaClient,
+    cancelled: Mutex<HashSet<String>>,
+}
+
+impl Assistant {
+    pub fn new(base_url: &str) -> Self {
+        Assistant {
+            client: OllamaClient::new(base_url),
+            cancelled: Mutex::new(HashSet::new()),
+        }
+    }
+
+    pub async fn suggest_command(
+        &self,
+        context: &str,
+        error: Option<&str>,
+    ) -> Result<String, String> {
+        self.client
+            .suggest_command(context, error)
+            .await
+            .map_err(|e| e.to_string())
+    }
+
+    pub async fn chat(&self, message: &str, request_id: Option<&str>) -> Result<String, String> {
+        let archive = build_offline_wiki_context(message, 5);
+        let response = match request_id.filter(|id| !id.trim().is_empty()) {
+            Some(id) => {
+                self.forget_request(id);
+                let cancelled = self.wait_for_cancel(id);
+                let response = self
+                    .client
+                    .chat_with_cancel(message, archive.as_deref(), cancelled)
+                    .await;
+                self.forget_request(id);
+                response
+            }
+            None => self.client.chat(message, archive.as_deref()).await,
+        };
+        response.map_err(|e| e.to_string())
+    }
+
+    pub fn cancel(&self, request_id: &str) -> Result<(), String> {
+        let request_id = request_id.trim();
+        if request_id.is_empty() {
+            return Err("AI request id is required".to_string());
+        }
+        self.cancelled
+            .lock()
+            .map_err(|_| "AI cancellation registry is unavailable".to_string())?
+            .insert(request_id.to_string());
+        Ok(())
+    }
+
+    pub async fn status(&self) -> Value {
+        serde_json::json!({
+            "model": self.client.model_name(),
+            "baseUrl": self.client.base_url(),
+            "online": self.client.is_available().await,
+            "offlineArchive": build_offline_wiki_context("survival power radio water", 1).is_some()
+        })
+    }
+
+    fn is_cancelled(&self, request_id: &str) -> bool {
+        self.cancelled
+            .lock()
+            .map(|requests| requests.contains(request_id))
+            .unwrap_or(true)
+    }
+
+    fn forget_request(&self, request_id: &str) {
+        if let Ok(mut requests) = self.cancelled.lock() {
+            requests.remove(request_id);
+        }
+    }
+
+    async fn wait_for_cancel(&self, request_id: &str) {
+        while !self.is_cancelled(request_id) {
+            tokio::time::sleep(Duration::from_millis(80)).await;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -657,6 +743,33 @@ mod tests {
         );
     }
 
+    // The server accepts the question and never answers.
+    #[tokio::test]
+    async fn a_question_can_be_stopped() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let assistant = super::Assistant {
+            client: super::OllamaClient {
+                base_url: format!("http://{}", server.local_addr().unwrap()),
+                client: super::http_client(),
+                model: "test".into(),
+            },
+            cancelled: Default::default(),
+        };
+        assert!(assistant.cancel(" ").is_err());
+        let stop_later = async {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            assistant.cancel("other").unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            assistant.cancel("one").unwrap();
+        };
+        let both = async { tokio::join!(assistant.chat("hello", Some("one")), stop_later) };
+        let (answer, ()) = tokio::time::timeout(std::time::Duration::from_secs(10), both)
+            .await
+            .expect("the question went on after it was cancelled");
+        assert_eq!(answer, Err("AI request cancelled".to_string()));
+        assert!(!assistant.is_cancelled("one"), "the id can be used again");
+    }
+
     #[test]
     fn pack_roots_follow_the_documented_order() {
         let roots = content_pack_roots(env(&[
@@ -691,9 +804,7 @@ mod tests {
 
     #[test]
     fn the_desktop_finds_the_shipped_manual_pack() {
-        let packs = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("packs");
+        let packs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packs");
         let wiki_dirs = pack_wiki_dirs(&[packs]);
         assert!(
             wiki_dirs

@@ -1,7 +1,7 @@
 //! Outbound HTTP for the text browser, the AI panel and the globe. Every request
 //! is limited to public http(s) targets unless MUTHUR_ALLOW_PRIVATE_FETCH is set.
 
-use crate::render_profile::env_flag;
+use crate::env::env_flag;
 use crate::{ascii_image, browser};
 use reqwest::header::{CONTENT_TYPE, LOCATION};
 use std::net::IpAddr;
@@ -184,7 +184,6 @@ async fn guarded_get_bytes(
     Ok(bytes.to_vec())
 }
 
-#[tauri::command]
 pub async fn fetch_json(url: String) -> Result<String, String> {
     let url = validate_fetch_url_resolved(&url).await?;
     let client = guarded_http_client(15)?;
@@ -260,17 +259,14 @@ fn page_kind(content_type: Option<&str>) -> Result<PageKind, String> {
     }
 }
 
-#[tauri::command]
 pub async fn fetch_url(url: String) -> Result<String, String> {
     Ok(browser::to_plain_text(&fetch_document(&url).await?))
 }
 
-#[tauri::command]
 pub async fn fetch_url_structured(url: String) -> Result<browser::BrowserDocument, String> {
     fetch_document(&url).await
 }
 
-#[tauri::command]
 pub async fn render_image_ascii(url: String) -> Result<String, String> {
     let url = validate_fetch_url_resolved(&url).await?;
     let client = guarded_http_client(10)?;
@@ -278,7 +274,6 @@ pub async fn render_image_ascii(url: String) -> Result<String, String> {
     ascii_image::convert_to_braille(&bytes)
 }
 
-#[tauri::command]
 pub async fn render_image_color_ascii(url: String) -> Result<serde_json::Value, String> {
     let url = validate_fetch_url_resolved(&url).await?;
     let client = guarded_http_client(10)?;

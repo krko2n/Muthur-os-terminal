@@ -21,7 +21,11 @@ src/
   wiki/       - Built-in offline help content
   security/   - Command safety, sanitization, permissions
   components/ - React GUI components (not required for terminal mode)
-src-tauri/    - Rust backend (PTY, system, browser, AI, crash handling)
+crates/
+  muthur-core/ - Rust backend for both editions (PTY, system, browser, AI, config,
+                 wiki, command safety). Never depends on Tauri or anything graphical
+  muthur-cli/  - muthur, the terminal program
+src-tauri/    - Desktop app: window, Tauri commands, and the Rust workspace
 docs/         - Project documentation
 tests/        - Test suite (unit, integration, smoke)
 examples/     - Example configs and usage
