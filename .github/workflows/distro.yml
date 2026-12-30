@@ -57,6 +57,7 @@ jobs:
         run: docker exec arch bash -c 'distro/test-iso.sh distro/out/muthur-os-2*.iso distro/out/boot.log'
 
       - name: Install to disk and update (BIOS)
+        if: success() || failure()
         run: docker exec -e FIRMWARE=bios arch bash -c 'distro/test-install.sh distro/out/muthur-os-2*.iso distro/out/bios'
 
       - name: Install to disk and update (UEFI)
