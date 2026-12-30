@@ -73,6 +73,11 @@ repo-add -q "$REPO/muthur.db.tar.gz" "$REPO"/*.pkg.tar.zst
 echo ">> Profile: archiso baseline + MUTHUR overlay (preset: $PRESET)"
 cp -a "$BASELINE"/. "$PROFILE"/
 cp -a "$PROFILE_SRC/airootfs"/. "$PROFILE/airootfs"/
+# The baseline is made for cloud virtual machines: it starts an SSH server that
+# takes passwords, and cloud-init. Neither belongs on somebody's computer. SSH
+# stays installed, switched off; cloud-init is left out altogether.
+sed -i '/^cloud-init$/d' "$PROFILE/packages.x86_64"
+find "$PROFILE/airootfs/etc/systemd/system" \( -name 'sshd*' -o -name 'cloud-*' \) -prune -exec rm -rf {} +
 grep -v '^\s*#' "$PROFILE_SRC/packages.x86_64.extra" | sed '/^\s*$/d' >> "$PROFILE/packages.x86_64"
 if [ "$PRESET" != "bare-core" ]; then
     # Kiosk builds on the session preset.
