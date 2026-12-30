@@ -10,5 +10,6 @@ if command -v muthur >/dev/null 2>&1; then
   muthur status | sed -n '3,4p;7,8p' | sed 's/^/  /'
   printf '\n  muthur --help     all commands\n'
   printf '  muthur doctor     check this machine\n'
-  printf '  muthur wiki <w>   offline manual\n\n'
+  printf '  muthur wiki <w>   offline manual\n'
+  printf '  Wi-Fi: iwctl station wlan0 connect "<network name>"\n\n'
 fi

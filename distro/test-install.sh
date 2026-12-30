@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # End-to-end install test: boots a MUTHUR OS ISO in QEMU with a blank disk,
 # runs muthur-install unattended, then boots the installed disk on its own and
-# checks the result (real login, muthur doctor, root on the disk, root locked).
+# checks the result (real login, muthur doctor, root on the disk, root locked,
+# SSH and cloud-init off). It then runs a full Arch update with a kernel
+# reinstall, which needs the network, and boots the disk once more.
 #
 #   distro/test-install.sh <muthur-os.iso> [workdir]
 #   FIRMWARE=uefi distro/test-install.sh <muthur-os.iso> [workdir]
@@ -132,5 +134,62 @@ if {[run "systemctl --failed --no-legend | tee /dev/stderr | grep -q ." FAILED_U
 # A service that fails and starts again for ever is not listed as failed. Once
 # is normal: the journal restarts when the boot moves to the real disk.
 if {[run "systemctl show '*.service' -p Id,NRestarts | grep -E -C1 'NRestarts=(\[3-9]|\[1-9]\[0-9])'" RESTARTING] == 0} { fail "a service keeps restarting" }
+
+# Nothing listens for remote logins, and there is no cloud set-up.
+if {[run {systemctl is-enabled -q sshd.service || systemctl is-enabled -q sshd.socket} SSH_ENABLED] == 0} { fail "SSH is enabled on the installed system" }
+if {[run {systemctl list-units --state=active --no-legend 'sshd*' | grep .} SSH_ACTIVE] == 0} { fail "an SSH service or socket is running" }
+if {[run {ss -Hltn 'sport = :22' | grep .} PORT_22] == 0} { fail "something listens on port 22" }
+if {[run {pacman -Q cloud-init >/dev/null 2>&1} CLOUD_INIT] == 0} { fail "cloud-init is installed" }
+if {[run {pacman -Q linux-firmware iwd >/dev/null && systemctl is-active -q iwd} WIFI] != 0} { fail "firmware or Wi-Fi is missing on the installed system" }
+
+# Arch's signing keys are there, a full update works, a signed package installs,
+# and a kernel install (which rebuilds the initramfs) leaves a system that boots.
+set sudo {sudo -S -p ''}
+set secret {<<< muthur-test-pw}
+if {[run "$sudo pacman-key --list-keys $secret 2>/dev/null | grep -q archlinux.org" KEYS] != 0} { fail "no Arch package signing keys" }
+set timeout 1800
+if {[run "$sudo pacman -Syu --noconfirm --needed tree $secret" UPDATE] != 0} { fail "the full Arch update failed" }
+if {[run "tree --version >/dev/null" SIGNED_PACKAGE] != 0} { fail "the package did not install" }
+if {[run "$sudo pacman -S --noconfirm linux $secret" KERNEL] != 0} { fail "reinstalling the kernel failed" }
+# CPU fixes are loaded from the start of the initramfs. The installed one holds
+# only those for the CPU it was built on, and there are none for some virtual
+# CPUs, so build one without that narrowing and look for both makers' files.
+if {[run "$sudo sh -c 'mkinitcpio -S autodetect -k /boot/vmlinuz-linux -g /tmp/all.img >/dev/null 2>&1; lsinitcpio --early /tmp/all.img > /tmp/early; grep -q GenuineIntel.bin /tmp/early && grep -q AuthenticAMD.bin /tmp/early' $secret" MICROCODE] != 0} {
+    run "$sudo cat /tmp/early $secret; grep -m1 vendor_id /proc/cpuinfo" EARLY
+    fail "the initramfs does not take in the CPU microcode"
+}
+set timeout 900
+send "$sudo poweroff $secret\r"
+expect { eof {} timeout { fail "did not power off" } }
+send_user "\nUPDATE PASSED\n"
+EXPECT
+
+echo ">> Stage 3: boot again after the update"
+DISK="$DISK" ACCEL="$ACCEL" FW_ARGS="$FW_ARGS" EXPECTED="$EXPECTED" LOG="$WORK/after-update.log" expect <<'EXPECT'
+set timeout 900
+log_file -noappend $env(LOG)
+proc fail {msg} { send_user "\nTEST FAILED: $msg\n"; exit 1 }
+spawn qemu-system-x86_64 -machine accel=$env(ACCEL) -m 3072 -smp 2 -nographic {*}$env(FW_ARGS) \
+    -drive file=$env(DISK),if=virtio,format=qcow2 -boot c -no-reboot
+expect {
+    "muthur login:" {}
+    timeout { fail "the updated system did not reach a login prompt" }
+    eof { fail "QEMU exited before login" }
+}
+send "tester\r"
+expect "Password:" { send "muthur-test-pw\r" }
+expect {
+    -re {tester@muthur[^$]*\$ } {}
+    timeout { fail "no shell after the update" }
+}
+proc run {cmd marker} {
+    send "$cmd; echo $marker=\$?\r"
+    expect {
+        -re "$marker=(\\d+)" { return $expect_out(1,string) }
+        timeout { fail "no result from: $cmd" }
+    }
+}
+if {[run "muthur doctor" DOCTOR_EXIT] != 0} { fail "muthur doctor failed after the update" }
+if {[run {systemctl is-enabled -q sshd.service || systemctl list-units --state=active --no-legend 'sshd*' | grep .} SSH_ON] == 0} { fail "the update switched SSH on" }
 send_user "\nINSTALL TEST PASSED ($env(EXPECTED) edition)\n"
 EXPECT
