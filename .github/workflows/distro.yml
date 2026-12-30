@@ -53,16 +53,16 @@ jobs:
           '
           stat -c '%n: %s bytes' distro/out/*.iso | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Boot the live ISO eight times (temporary, to find a random failure)
-        run: |
-          docker exec arch bash -c '
-            failed=0
-            for n in 1 2 3 4 5 6 7 8; do
-              distro/test-iso.sh distro/out/muthur-os-2*.iso distro/out/boot-$n.log >/tmp/out 2>&1 || { failed=$((failed+1)); tail -n 80 /tmp/out; }
-              grep -a "TEST PASSED\|TEST FAILED" /tmp/out
-            done
-            echo "failed boots: $failed of 8"
-            [ $failed -eq 0 ]'
+      - name: Boot the live ISO
+        run: docker exec arch bash -c 'distro/test-iso.sh distro/out/muthur-os-2*.iso distro/out/boot.log'
+
+      - name: Install to disk and update (BIOS)
+        if: success() || failure()
+        run: docker exec -e FIRMWARE=bios arch bash -c 'distro/test-install.sh distro/out/muthur-os-2*.iso distro/out/bios'
+
+      - name: Install to disk and update (UEFI)
+        if: success() || failure()
+        run: docker exec -e FIRMWARE=uefi arch bash -c 'distro/test-install.sh distro/out/muthur-os-2*.iso distro/out/uefi'
 
       - name: Upload console transcripts
         if: always()
