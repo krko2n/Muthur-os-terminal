@@ -11,7 +11,8 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 
 ### Added
 - Live ISO: hardware firmware, CPU microcode and Wi-Fi (`iwctl`), so it can get online on real computers.
-- `muthur` as one native program for the terminal commands, installed by `./install.sh` and `make install`. It gives the same answers and exit codes as before and needs no Node.js, so `muthur doctor` no longer checks for it and `muthur status` no longer shows its version. The Debian and Arch packages still carry the Node.js version for now.
+- The text-only live ISO, and systems installed from it, open the text interface on the first screen: in kmscon, or on the plain console when kmscon cannot be used. A second screen keeps the plain login.
+- `muthur` as one native program for the terminal commands, installed by `./install.sh` and `make install`. It gives the same answers and exit codes as before and needs no Node.js, so `muthur doctor` no longer checks for it and `muthur status` no longer shows its version. The Arch and Debian packages ship it too.
 
 - `muthur shell`: MUTHUR as a full-screen text interface, with real shells in tabs and split panes and live system and network panels. It needs no desktop and runs on the Linux console (16 colours, console font), in kmscon and in any terminal. Ctrl+Space opens its commands. See `docs/TEXT_INTERFACE.md`.
 

@@ -539,7 +539,7 @@ src/                      React frontend
   theme.ts                Themes, fonts, layouts, status colours
   audio.ts                Sound packs
   core/                   Logic shared by the GUI and the CLI
-  cli/                    Node.js version of the muthur commands, still in the packages
+  cli/                    Node.js version of the muthur commands, no longer shipped (see its README)
   components/
     Terminal.tsx          Tabs: shells, browser, settings
     terminal/             Shell, browser and game tabs

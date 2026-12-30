@@ -41,6 +41,10 @@ if kmscon_usable; then
         --login-program "$LOGIN" - kmscon
     echo "MUTHUR: kmscon ended (status $?). Using the plain console."
     : > "$GAVE_UP"
+    # A kmscon that crashed leaves the screen in graphics mode, where nothing
+    # written to the console is drawn. So do not start the login from here:
+    # end, and systemd resets the screen and runs this again (Restart=always).
+    exit 0
 fi
 exec /usr/bin/agetty --noreset --noclear ${autologin:+--autologin "$autologin"} \
     --login-program "$LOGIN" - "${TERM:-linux}"

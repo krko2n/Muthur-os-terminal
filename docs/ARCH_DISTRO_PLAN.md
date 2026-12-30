@@ -27,7 +27,7 @@ Minimal terminal-only installation. No display server, no GUI.
 | network            | networkmanager, iwd                                        |
 | shell              | bash, zsh, zsh-completions                                 |
 | core-utils         | git, curl, less, man-db, htop, tree, neovim                |
-| muthur-cli         | muthur-cli-git (terminal CLI, packs, kys; needs only nodejs) |
+| muthur-cli         | muthur-cli-git (terminal CLI, packs, kys; no runtime needed) |
 
 **Post-install state:** Boots to TTY login. User runs `muthur status`,
 `muthur config show`, etc. from the shell. No graphical session.

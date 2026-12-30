@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Boots a MUTHUR OS ISO in QEMU on a serial console and checks the terminal-only
-# promise: it logs in, shows the MUTHUR banner, 'muthur doctor' passes, the
+# promise: the text interface opens on the first screen (and a shell or the plain
+# console takes over when it or kmscon fails), the serial console shows the banner, 'muthur doctor' passes, the
 # offline manual answers, and no GUI toolkit is installed. It also checks that
 # SSH and cloud-init are off, firmware is there, and joins a Wi-Fi network with
 # iwctl on two simulated radios (which says nothing about real Wi-Fi hardware).
@@ -100,6 +101,36 @@ if {$rc == 0} { fail "WebKit is installed on the terminal-only image" }
 
 set rc [run "muthur bogus-command >/dev/null 2>&1" BOGUS_EXIT]
 if {$rc != 1} { fail "unknown command exited $rc, expected 1" }
+if {[run "pacman -Q nodejs >/dev/null 2>&1 || command -v node >/dev/null" NODE_PRESENT] == 0} { fail "Node.js is on the text-only image" }
+
+# The first screen: the interface in kmscon, without anyone logging in.
+set interface {pgrep -f 'muthur shell$'}
+proc wait_for {test marker} { return [run "for i in \$(seq 90); do $test >/dev/null && break; sleep 1; done; $test >/dev/null" $marker] }
+if {[wait_for $interface INTERFACE] != 0} { fail "the interface did not start on the first screen" }
+if {[run "pgrep -x kmscon >/dev/null && ps -o tty= -C muthur | grep -q pts/" IN_KMSCON] != 0} { fail "the interface is not running in kmscon" }
+
+# A second screen is a plain login, without the interface.
+if {[run "chvt 2" CHVT2] != 0} { fail "could not switch to the second screen" }
+if {[wait_for "pgrep -t tty2 -x 'agetty|login'" SECOND] != 0} { fail "no login on the second screen" }
+if {[run "$interface | wc -l | grep -qx 1" ONE_INTERFACE] != 0} { fail "the second screen started the interface" }
+run "chvt 1" CHVT1
+
+# The interface crashes: what is left is a shell, and it stays that way.
+run "screen=\$(ps -o tty= -C muthur | tr -d ' '); pkill -KILL -f 'muthur shell\$'; sleep 10" CRASH
+if {[run "$interface" RESTARTED] == 0} { fail "the crashed interface was started again" }
+if {[run {ps -o comm= -t "$screen" | grep -qx bash} SHELL_LEFT] != 0} { fail "no shell after the interface crashed" }
+
+# kmscon crashes: the interface comes up on the plain console.
+run "pkill -SEGV -x kmscon" KMSCON_CRASH
+if {[wait_for "ps -o tty= -C muthur | grep -qx 'tty1 *'" PLAIN] != 0} { fail "no interface on the plain console after kmscon failed" }
+if {[run "pgrep -x kmscon >/dev/null" KMSCON_AGAIN] == 0} { fail "kmscon was started again after it failed" }
+# The unit restarted, which resets the screen: without that the console stays
+# in the graphics mode kmscon left and shows nothing of what runs on it.
+if {[run "systemctl show -p NRestarts getty@tty1 | grep -qv =0" RESET] != 0} { fail "the screen was not reset after kmscon failed" }
+# kmscon cannot start at all.
+run "rm /run/muthur-plain-console; chmod -x /usr/bin/kmscon; systemctl restart getty@tty1" NO_KMSCON
+if {[wait_for "ps -o tty= -C muthur | grep -qx 'tty1 *'" PLAIN_AGAIN] != 0} { fail "no interface on the plain console without kmscon" }
+run "chmod +x /usr/bin/kmscon" RESTORE
 
 # Nothing listens for remote logins.
 if {[run {systemctl is-enabled -q sshd.service || systemctl is-enabled -q sshd.socket} SSH_ENABLED] == 0} { fail "SSH is enabled on the live system" }

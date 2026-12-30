@@ -60,19 +60,27 @@ test('live media: kmscon on the screen given, with the live user logged in', () 
 });
 
 test('an installed system asks for the password, in kmscon and on the plain console', () => {
-  console_({}, ({ calls }) => {
-    assert.equal(calls.length, 2);
-    for (const call of calls) assert.doesNotMatch(call, /autologin/);
-  });
+  for (const options of [{}, { gaveUp: true }]) {
+    console_(options, ({ calls }) => {
+      assert.equal(calls.length, 1);
+      assert.doesNotMatch(calls[0], /autologin/);
+    });
+  }
 });
 
-test('when kmscon fails the same login comes up on the plain console, for the rest of the boot', () => {
-  console_({ kmsconStatus: 139, live: true }, ({ calls, output, gaveUp }) => {
-    assert.match(calls[1], /^agetty .*--autologin root --login-program LOGIN - linux$/);
+test('when kmscon fails the script ends, so that systemd resets the screen before the next run', () => {
+  console_({ kmsconStatus: 139 }, ({ calls, output, gaveUp }) => {
+    assert.deepEqual(calls.map((call) => call.split(' ')[0]), ['kmscon'], 'no login on a screen kmscon left behind');
     assert.match(output, /kmscon ended \(status 139\)/);
     assert.ok(gaveUp);
   });
-  console_({ gaveUp: true }, ({ calls }) => assert.deepEqual(calls.map((call) => call.split(' ')[0]), ['agetty']));
+});
+
+test('the next run, and every later one in this boot, logs in on the plain console', () => {
+  console_({ gaveUp: true, live: true }, ({ calls }) => {
+    assert.equal(calls.length, 1);
+    assert.match(calls[0], /^agetty .*--autologin root --login-program LOGIN - linux$/);
+  });
 });
 
 test('no kmscon, no graphics device or muthur.console=plain: straight to the plain console', () => {

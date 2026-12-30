@@ -26,6 +26,9 @@ muthur shell --help
 It refuses to start when it is not on a terminal (for example in a pipe) and
 changes nothing in that case.
 
+The text-only MUTHUR ISO and the systems installed from it open it on the first
+screen at startup: see [distro/README.md](../distro/README.md#the-first-screen).
+
 ## Keys
 
 Everything you type goes to the shell in the focused pane. One key is kept
