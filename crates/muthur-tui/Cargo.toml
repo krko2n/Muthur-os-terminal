@@ -21,6 +21,9 @@ unicode-width = "0.2"
 anyhow = "1.0"
 # Same version as alacritty_terminal uses.
 signal-hook = "0.4"
+# Questions to the AI, pages and folders are fetched beside the interface,
+# with the runtime the core already brings.
+tokio = { version = "1.40", features = ["rt-multi-thread"] }
 
 [dev-dependencies]
 # Same version as muthur-core uses.

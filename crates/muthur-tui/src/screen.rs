@@ -15,7 +15,7 @@ use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::vte::ansi::{self, Color, CursorShape, NamedColor, Processor};
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
-use std::cell::RefCell;
+use std::cell::{Cell as Shared, RefCell};
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -46,8 +46,8 @@ impl Dimensions for Size {
 #[derive(Clone)]
 struct Answers {
     bytes: Rc<RefCell<Vec<u8>>>,
-    text: Rgb,
-    background: Rgb,
+    /// Text and background of the theme, which can change while it runs.
+    colors: Rc<Shared<(Rgb, Rgb)>>,
 }
 
 impl EventListener for Answers {
@@ -57,8 +57,8 @@ impl EventListener for Answers {
             // Editors ask for the colours to choose a light or dark scheme.
             Event::ColorRequest(index, format) => {
                 let color = match index {
-                    index if index == NamedColor::Foreground as usize => self.text,
-                    index if index == NamedColor::Background as usize => self.background,
+                    index if index == NamedColor::Foreground as usize => self.colors.get().0,
+                    index if index == NamedColor::Background as usize => self.colors.get().1,
                     _ => return,
                 };
                 let answer = format(ansi::Rgb {
@@ -85,8 +85,7 @@ impl Screen {
     pub fn new(columns: u16, rows: u16, text: Rgb, background: Rgb) -> Self {
         let answers = Answers {
             bytes: Rc::default(),
-            text,
-            background,
+            colors: Rc::new(Shared::new((text, background))),
         };
         let config = Config {
             scrolling_history: HISTORY_LINES,
@@ -105,6 +104,11 @@ impl Screen {
             columns: usize::from(columns.max(1)),
             rows: usize::from(rows.max(1)),
         }
+    }
+
+    /// The colours a program is told from now on: the theme changed.
+    pub fn set_colors(&mut self, text: Rgb, background: Rgb) {
+        self.answers.colors.set((text, background));
     }
 
     /// Reads output of the program.
@@ -353,6 +357,11 @@ mod tests {
         screen.feed(b"\x1b]11;?\x07");
         let answer = String::from_utf8(screen.take_answers()).unwrap();
         assert_eq!(answer, "\x1b]11;rgb:0505/0808/0d0d\x07");
+        // After a change of theme the answer is the new background.
+        screen.set_colors(Rgb(255, 255, 255), Rgb(16, 32, 48));
+        screen.feed(b"\x1b]11;?\x07");
+        let answer = String::from_utf8(screen.take_answers()).unwrap();
+        assert_eq!(answer, "\x1b]11;rgb:1010/2020/3030\x07");
     }
 
     #[test]

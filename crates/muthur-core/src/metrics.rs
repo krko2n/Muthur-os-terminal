@@ -49,6 +49,16 @@ pub fn status_level(percent: f32, warn_at: f32, danger_at: f32) -> StatusLevel {
     }
 }
 
+/// Number of lit dots in a grid of `dots` when `percent` of something is used.
+pub fn lit_dot_count(percent: f32, dots: usize) -> usize {
+    let share = if percent.is_finite() {
+        (percent / 100.0).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (share * dots as f32).round() as usize
+}
+
 /// "3d 4h 5m", "4h 5m" or "5m".
 pub fn format_uptime(seconds: u64) -> String {
     let (days, hours, minutes) = (seconds / 86400, seconds % 86400 / 3600, seconds % 3600 / 60);
@@ -86,6 +96,15 @@ mod tests {
         ] {
             assert_eq!(format_rate(rate), text);
         }
+    }
+
+    #[test]
+    fn usage_lights_its_share_of_a_dot_grid() {
+        assert_eq!(lit_dot_count(0.0, 320), 0);
+        assert_eq!(lit_dot_count(50.0, 320), 160);
+        assert_eq!(lit_dot_count(100.0, 320), 320);
+        assert_eq!(lit_dot_count(250.0, 84), 84);
+        assert_eq!(lit_dot_count(f32::NAN, 84), 0);
     }
 
     #[test]

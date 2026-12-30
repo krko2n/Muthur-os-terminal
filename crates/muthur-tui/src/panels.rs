@@ -2,8 +2,11 @@
 //! system and network panel beside the shells. The numbers come from
 //! `muthur_core::system`; this file only draws them.
 
+use crate::text::LargeText;
 use crate::theme::{Glyphs, Palette, Role};
-use muthur_core::metrics::{format_bytes, format_rate, format_uptime, status_level, StatusLevel};
+use muthur_core::metrics::{
+    format_bytes, format_rate, format_uptime, lit_dot_count, status_level, StatusLevel,
+};
 use muthur_core::system::SystemStats;
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
@@ -27,8 +30,10 @@ pub struct Readings {
     pub date: String,
     pub time: String,
     pub host: String,
-    /// Maker's name of the machine; empty when the firmware does not say.
+    /// What the firmware says about the machine; empty when it says nothing.
+    pub maker: String,
     pub model: String,
+    pub chassis: String,
 }
 
 impl Readings {
@@ -41,6 +46,27 @@ impl Readings {
             push(&mut self.traffic, traffic as f32);
         }
         self.stats = stats;
+    }
+}
+
+impl Readings {
+    /// What is in the red right now: the processor, the memory, the fullest
+    /// disk. `None` for what is fine.
+    pub fn alerts(&self) -> [Option<String>; 3] {
+        let stats = &self.stats;
+        let red = |percent, from| status_level(percent, from, from) == StatusLevel::Danger;
+        let fullest = stats
+            .disk
+            .iter()
+            .max_by(|a, b| a.used_percent.total_cmp(&b.used_percent));
+        [
+            red(stats.cpu_usage, 90.0).then(|| format!("PROCESSOR AT {:.0}%", stats.cpu_usage)),
+            red(stats.memory_percent, 90.0)
+                .then(|| format!("MEMORY AT {:.0}%", stats.memory_percent)),
+            fullest
+                .filter(|disk| red(disk.used_percent, 95.0))
+                .map(|disk| format!("STORAGE {} AT {:.0}%", disk.mount_point, disk.used_percent)),
+        ]
     }
 }
 
@@ -95,9 +121,9 @@ pub fn fit_end(text: &str, width: usize, more: &str) -> String {
     }
 }
 
-fn level_role(level: StatusLevel) -> Role {
+pub(crate) fn level_role(level: StatusLevel) -> Role {
     match level {
-        StatusLevel::Ok => Role::Accent,
+        StatusLevel::Ok => Role::Ok,
         StatusLevel::Warn => Role::Warn,
         StatusLevel::Danger => Role::Danger,
     }
@@ -153,6 +179,8 @@ pub fn draw_header(
         );
         reading("UP", format_uptime(stats.uptime), Role::Text);
         reading("PWR", power_text(stats), Role::Text);
+        // Readings are coming in.
+        parts.push(("  LIVE".into(), Role::Ok));
     }
 
     let mut x = area.x;
@@ -218,23 +246,23 @@ pub fn draw_graph(
 }
 
 /// A column of lines that is written from the top down.
-struct Panel<'a> {
-    buffer: &'a mut Buffer,
-    palette: &'a Palette,
-    glyphs: &'a Glyphs,
-    left: u16,
-    width: u16,
-    row: u16,
-    bottom: u16,
+pub(crate) struct Panel<'a> {
+    pub buffer: &'a mut Buffer,
+    pub palette: &'a Palette,
+    pub glyphs: &'a Glyphs,
+    pub left: u16,
+    pub width: u16,
+    pub row: u16,
+    pub bottom: u16,
 }
 
 impl Panel<'_> {
-    fn rows_left(&self) -> u16 {
+    pub fn rows_left(&self) -> u16 {
         self.bottom.saturating_sub(self.row)
     }
 
     /// One line: `left` at the left, `right` at the right; `left` gives way.
-    fn line(&mut self, left: (&str, Role), right: (&str, Role)) {
+    pub fn line(&mut self, left: (&str, Role), right: (&str, Role)) {
         if self.rows_left() == 0 {
             return;
         }
@@ -251,7 +279,7 @@ impl Panel<'_> {
     }
 
     /// The first line of a section: its name on a rule, a reading at the end.
-    fn heading(&mut self, title: &str, right: (&str, Role)) {
+    pub fn heading(&mut self, title: &str, right: (&str, Role)) {
         if self.rows_left() == 0 {
             return;
         }
@@ -276,7 +304,7 @@ impl Panel<'_> {
     }
 
     /// A bar filled to `share` (0 to 1).
-    fn bar(&mut self, share: f32, role: Role) {
+    pub fn bar(&mut self, share: f32, role: Role) {
         if self.rows_left() == 0 {
             return;
         }
@@ -306,7 +334,7 @@ impl Panel<'_> {
         self.row += 1;
     }
 
-    fn graph(&mut self, rows: u16, values: impl DoubleEndedIterator<Item = f32>, role: Role) {
+    pub fn graph(&mut self, rows: u16, values: impl DoubleEndedIterator<Item = f32>, role: Role) {
         let rows = rows.min(self.rows_left());
         let area = Rect::new(self.left, self.row, self.width, rows);
         draw_graph(
@@ -319,14 +347,80 @@ impl Panel<'_> {
         );
         self.row += rows;
     }
+
+    /// A field of dots, lit from the first in proportion to `percent`: the
+    /// memory module of the desktop edition.
+    pub fn dots(&mut self, rows: u16, percent: f32, role: Role) {
+        let rows = rows.min(self.rows_left());
+        let per_row = usize::from(self.width.div_ceil(2));
+        let lit = lit_dot_count(percent, per_row * usize::from(rows));
+        for row in 0..rows {
+            for column in 0..per_row {
+                let on = usize::from(row) * per_row + column < lit;
+                let (symbol, role) = match on {
+                    true => (self.glyphs.dots[0], role),
+                    false => (self.glyphs.dots[1], Role::AccentDim),
+                };
+                let x = self.left + column as u16 * 2;
+                self.buffer
+                    .set_string(x, self.row + row, symbol, self.palette.style(role));
+            }
+        }
+        self.row += rows;
+    }
 }
 
-/// The system and network panel. Sections that do not fit are left out from
-/// the bottom up; the process list takes what is left.
+/// Whether the machine has an address on a network.
+fn online(stats: &SystemStats) -> bool {
+    stats
+        .network
+        .interfaces
+        .iter()
+        .any(|interface| interface.address.is_some())
+}
+
+fn network_section(panel: &mut Panel, readings: &Readings, graph_rows: u16) {
+    let network = &readings.stats.network;
+    let state = match online(&readings.stats) {
+        true => ("ONLINE", Role::Ok),
+        false => ("OFFLINE", Role::Danger),
+    };
+    panel.heading("NETWORK", state);
+    if network.interfaces.is_empty() {
+        panel.line(("NO INTERFACE", Role::Label), ("", Role::Label));
+    }
+    for interface in network.interfaces.iter().take(2) {
+        match &interface.address {
+            Some(address) => panel.line((&interface.name, Role::Text), (address, Role::Accent)),
+            None => panel.line((&interface.name, Role::Text), ("NO ADDRESS", Role::Label)),
+        }
+    }
+    panel.line(
+        ("DOWN", Role::Label),
+        (&format_rate(network.rx_speed), Role::Text),
+    );
+    panel.line(
+        ("UP", Role::Label),
+        (&format_rate(network.tx_speed), Role::Text),
+    );
+    if graph_rows > 0 && panel.rows_left() > graph_rows + 3 {
+        // Scaled to the busiest moment shown, and to 1 KiB/s at least.
+        let peak = readings.traffic.iter().copied().fold(1024.0, f32::max);
+        let traffic = readings.traffic.iter().map(|rate| rate / peak);
+        panel.graph(graph_rows, traffic, Role::Accent);
+    }
+}
+
+/// The system panel at the left, in the order of the desktop edition: clock,
+/// machine, processor, memory, storage and processes. `with_network` adds the
+/// network on screens that have no room for the panel at the right. Sections
+/// that do not fit are left out from the bottom up; the process list takes
+/// what is left.
 pub fn draw_sidebar(
     buffer: &mut Buffer,
     area: Rect,
     readings: &Readings,
+    with_network: bool,
     palette: &Palette,
     glyphs: &Glyphs,
 ) {
@@ -335,6 +429,12 @@ pub fn draw_sidebar(
     }
     let stats = &readings.stats;
     let roomy = area.height >= 30;
+    let large = LargeText {
+        glyphs: glyphs.set,
+        dot_width: 1,
+    };
+    // The large clock and the machine's description need a tall panel.
+    let tall = area.height >= 32 && large.width(&readings.time) + 2 <= area.width;
     let mut panel = Panel {
         buffer,
         palette,
@@ -345,21 +445,45 @@ pub fn draw_sidebar(
         bottom: area.bottom(),
     };
 
-    // Clock and machine.
-    panel.line(
-        (&readings.time, Role::Accent),
-        (&readings.date, Role::Label),
-    );
     let uptime = if readings.measured {
         format!("UP {}", format_uptime(stats.uptime))
     } else {
         String::new()
     };
-    panel.line((&readings.host, Role::Text), (&uptime, Role::Label));
-    panel.line(
-        (&power_text(stats), Role::Label),
-        (&readings.model, Role::Label),
-    );
+    let link = match (readings.measured, online(stats)) {
+        (false, _) => ("", Role::Label),
+        (true, true) => ("ONLINE", Role::Ok),
+        (true, false) => ("OFFLINE", Role::Danger),
+    };
+    if tall {
+        let x = panel.left + (panel.width - large.width(&readings.time)) / 2;
+        large.draw(
+            panel.buffer,
+            x,
+            panel.row,
+            &readings.time,
+            palette.style(Role::Accent),
+        );
+        panel.row += large.rows() + 1;
+        panel.line((&readings.date, Role::Text), (&uptime, Role::Label));
+        panel.line((&power_text(stats), Role::Label), link);
+        panel.heading("HARDWARE", ("", Role::Label));
+        for (name, value) in [
+            ("MFR", &readings.maker),
+            ("MDL", &readings.model),
+            ("TYPE", &readings.chassis),
+        ] {
+            let value = if value.is_empty() { "UNKNOWN" } else { value };
+            panel.line((name, Role::Label), (value, Role::Text));
+        }
+    } else {
+        panel.line(
+            (&readings.time, Role::Accent),
+            (&readings.date, Role::Label),
+        );
+        panel.line((&readings.host, Role::Text), (&uptime, Role::Label));
+        panel.line((&power_text(stats), Role::Label), link);
+    }
 
     if !readings.measured {
         panel.heading("SYSTEM", ("", Role::Label));
@@ -379,7 +503,11 @@ pub fn draw_sidebar(
     if panel.rows_left() >= 3 {
         let level = level_role(status_level(stats.memory_percent, 70.0, 90.0));
         panel.heading("MEMORY", (&percent_text(stats.memory_percent), level));
-        panel.bar(stats.memory_percent / 100.0, level);
+        if roomy {
+            panel.dots(3, stats.memory_percent, level);
+        } else {
+            panel.bar(stats.memory_percent / 100.0, level);
+        }
         let amount = format!(
             "{} / {}",
             format_bytes(stats.memory_used),
@@ -409,38 +537,8 @@ pub fn draw_sidebar(
         }
     }
 
-    // Network.
-    if panel.rows_left() >= 4 {
-        let network = &stats.network;
-        let count = match network.interfaces.len() {
-            0 => String::new(),
-            1 => "1 LINK".to_string(),
-            links => format!("{links} LINKS"),
-        };
-        panel.heading("NETWORK", (&count, Role::Label));
-        if network.interfaces.is_empty() {
-            panel.line(("NO INTERFACE", Role::Label), ("", Role::Label));
-        }
-        for interface in network.interfaces.iter().take(2) {
-            match &interface.address {
-                Some(address) => panel.line((&interface.name, Role::Text), (address, Role::Accent)),
-                None => panel.line((&interface.name, Role::Text), ("NO ADDRESS", Role::Label)),
-            }
-        }
-        panel.line(
-            ("DOWN", Role::Label),
-            (&format_rate(network.rx_speed), Role::Text),
-        );
-        panel.line(
-            ("UP", Role::Label),
-            (&format_rate(network.tx_speed), Role::Text),
-        );
-        if panel.rows_left() > 5 {
-            // Scaled to the busiest moment shown, and to 1 KiB/s at least.
-            let peak = readings.traffic.iter().copied().fold(1024.0, f32::max);
-            let traffic = readings.traffic.iter().map(|rate| rate / peak);
-            panel.graph(if roomy { 2 } else { 1 }, traffic, Role::Accent);
-        }
+    if with_network && panel.rows_left() >= 4 {
+        network_section(&mut panel, readings, if roomy { 2 } else { 1 });
     }
 
     // Processes: whatever is left.
@@ -459,6 +557,75 @@ pub fn draw_sidebar(
     }
 }
 
+/// The top of the panel at the right: the network, then the heading of the
+/// assistant. Returns the room below it, which belongs to the assistant.
+pub fn draw_right(
+    buffer: &mut Buffer,
+    area: Rect,
+    readings: &Readings,
+    ask_focused: bool,
+    palette: &Palette,
+    glyphs: &Glyphs,
+) -> Rect {
+    if area.width < 12 || area.height < 4 {
+        return Rect::default();
+    }
+    let mut panel = Panel {
+        buffer,
+        palette,
+        glyphs,
+        left: area.x + 1,
+        width: area.width - 2,
+        row: area.y,
+        bottom: area.bottom(),
+    };
+    // The assistant keeps most of the panel; a low one has no graph.
+    if readings.measured && area.height >= 16 {
+        network_section(&mut panel, readings, if area.height >= 30 { 3 } else { 0 });
+    }
+    draw_ask_heading(&mut panel, ask_focused);
+    Rect::new(panel.left, panel.row, panel.width, panel.rows_left())
+}
+
+fn draw_ask_heading(panel: &mut Panel, focused: bool) {
+    panel.heading("MUTHUR AI", ("", Role::Label));
+    if focused {
+        // Filled like the title of the focused pane.
+        let style = panel.palette.style(Role::Selected);
+        panel
+            .buffer
+            .set_string(panel.left + 1, panel.row - 1, " MUTHUR AI ", style);
+    }
+}
+
+/// The assistant drawn over the shells, on a screen without the right panel.
+/// Returns the room for it below its heading.
+pub fn draw_ask_frame(buffer: &mut Buffer, area: Rect, palette: &Palette, glyphs: &Glyphs) -> Rect {
+    if area.width < 12 || area.height < 4 {
+        return Rect::default();
+    }
+    for y in area.top()..area.bottom() {
+        buffer.set_string(
+            area.x,
+            y,
+            " ".repeat(usize::from(area.width)),
+            palette.style(Role::Text),
+        );
+        buffer.set_string(area.x, y, glyphs.vertical, palette.style(Role::AccentDim));
+    }
+    let mut panel = Panel {
+        buffer,
+        palette,
+        glyphs,
+        left: area.x + 2,
+        width: area.width - 3,
+        row: area.y,
+        bottom: area.bottom(),
+    };
+    draw_ask_heading(&mut panel, true);
+    Rect::new(panel.left, panel.row, panel.width, panel.rows_left())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -473,6 +640,7 @@ mod tests {
             date: "2026.12.30".into(),
             time: "17:15:23".into(),
             host: "nostromo".into(),
+            maker: "Lenovo".into(),
             model: "ThinkPad X1".into(),
             ..Readings::default()
         };
@@ -531,7 +699,14 @@ mod tests {
         let area = Rect::new(0, 0, width, height);
         let mut buffer = Buffer::empty(area);
         let palette = Palette::new(MOTHER, ColorDepth::Ansi16);
-        draw_sidebar(&mut buffer, area, &readings(), &palette, Glyphs::of(set));
+        draw_sidebar(
+            &mut buffer,
+            area,
+            &readings(),
+            true,
+            &palette,
+            Glyphs::of(set),
+        );
         let text = rows(&buffer);
         (buffer, text)
     }
@@ -540,16 +715,30 @@ mod tests {
     fn the_panel_shows_the_readings_of_the_core() {
         let (buffer, text) = sidebar(30, 40, GlyphSet::Plain);
         let all = text.join("\n");
+        // The clock is drawn large: 17:15:23.
+        assert_eq!(
+            text[..5],
+            [
+                "  █  ███    █  ███   ███ ███",
+                " ██    █ █ ██  █   █   █   █",
+                "  █    █    █  ███   ███ ███",
+                "  █    █ █  █    █ █ █     █",
+                " ███   █   ███ ███   ███ ███",
+            ]
+        );
         for expected in [
-            " 17:15:23          2026.12.30",
-            " nostromo              UP 11m",
-            " AC               ThinkPad X1",
+            " 2026.12.30            UP 11m",
+            " AC                    ONLINE",
+            " ─ HARDWARE ─────────────────",
+            " MFR                   Lenovo",
+            " MDL              ThinkPad X1",
+            " TYPE                 UNKNOWN",
             " ─ CPU ────────────────── 26%",
             " ─ MEMORY ─────────────── 75%",
             " USING    12.0 GiB / 16.0 GiB",
             " ─ STORAGE ──────────── 1 VOL",
             " /                        96%",
-            " ─ NETWORK ─────────── 1 LINK",
+            " ─ NETWORK ─────────── ONLINE",
             " enp0s3             10.0.2.15",
             " DOWN                 286 B/s",
             " UP                  48 KiB/s",
@@ -559,10 +748,12 @@ mod tests {
         ] {
             assert!(all.contains(expected), "missing {expected:?} in\n{all}");
         }
-        // Three quarters of the memory bar are filled.
-        let bar = text.iter().find(|row| row.contains("█░")).unwrap();
-        assert_eq!(bar.matches('█').count(), 21);
-        assert_eq!(bar.matches('░').count(), 7);
+        // Three quarters of the dots of the memory field are lit: 32 of 42.
+        let memory = text.iter().position(|row| row.contains("MEMORY")).unwrap();
+        let field = text[memory + 1..memory + 4].join("\n");
+        assert_eq!(text[memory + 3], " █ █ █ █ ░ ░ ░ ░ ░ ░ ░ ░ ░ ░");
+        assert_eq!(field.matches('█').count(), 32);
+        assert_eq!(field.matches('░').count(), 10);
 
         // What needs attention is coloured: memory at 75 % is a warning, the
         // full disk and the busy process are red.
@@ -635,7 +826,7 @@ mod tests {
 
         let side = Rect::new(0, 0, 30, 20);
         let mut buffer = Buffer::empty(side);
-        draw_sidebar(&mut buffer, side, &empty, &palette, glyphs);
+        draw_sidebar(&mut buffer, side, &empty, true, &palette, glyphs);
         let all = rows(&buffer).join("\n");
         assert!(all.contains("MEASURING") && !all.contains("CPU"), "{all}");
     }
@@ -652,10 +843,63 @@ mod tests {
         };
         assert_eq!(
             header(100),
-            " MUTHUR   CPU 26%  RAM 75%  NET ↓286 B/s ↑48 KiB/s  UP 11m  PWR AC               nostromo  17:15:23"
+            " MUTHUR   CPU 26%  RAM 75%  NET ↓286 B/s ↑48 KiB/s  UP 11m  PWR AC  LIVE         nostromo  17:15:23"
         );
         assert_eq!(header(40), " MUTHUR   CPU 26%  RAM 75%  NET ↓286 B/s");
         assert_eq!(header(3), " MU");
+    }
+
+    #[test]
+    fn only_what_is_in_the_red_raises_an_alert() {
+        // The readings of the tests: processor 26 %, memory 75 %, disk 96 %.
+        let mut readings = readings();
+        assert_eq!(
+            readings.alerts(),
+            [None, None, Some("STORAGE / AT 96%".to_string())]
+        );
+        readings.stats.cpu_usage = 90.0;
+        readings.stats.memory_percent = 93.4;
+        readings.stats.disk[0].used_percent = 94.9;
+        assert_eq!(
+            readings.alerts(),
+            [
+                Some("PROCESSOR AT 90%".to_string()),
+                Some("MEMORY AT 93%".to_string()),
+                None
+            ]
+        );
+    }
+
+    #[test]
+    fn the_right_panel_shows_the_network_above_the_assistant() {
+        let area = Rect::new(0, 0, 36, 30);
+        let mut buffer = Buffer::empty(area);
+        let palette = Palette::new(MOTHER, ColorDepth::Ansi16);
+        let glyphs = Glyphs::of(GlyphSet::Plain);
+        let room = draw_right(&mut buffer, area, &readings(), true, &palette, glyphs);
+        let text = rows(&buffer);
+        assert_eq!(text[0], " ─ NETWORK ───────────────── ONLINE");
+        assert_eq!(text[1], " enp0s3                   10.0.2.15");
+        assert_eq!(text[3], " UP                        48 KiB/s");
+        assert_eq!(text[7], " ─ MUTHUR AI ──────────────────────");
+        assert_eq!(room, Rect::new(1, 8, 34, 22));
+        // The heading is filled while the assistant has the keys.
+        assert_eq!(buffer[(3, 7)].bg, Color::Indexed(2));
+        assert_eq!(buffer[(3, 0)].bg, Color::Reset);
+
+        // A low panel is the assistant's alone; no address means offline.
+        let low = Rect::new(0, 0, 36, 10);
+        let mut buffer = Buffer::empty(low);
+        let mut offline = readings();
+        offline.stats.network.interfaces[0].address = None;
+        let room = draw_right(&mut buffer, low, &offline, false, &palette, glyphs);
+        assert_eq!(rows(&buffer)[0], " ─ MUTHUR AI ──────────────────────");
+        assert_eq!(room, Rect::new(1, 1, 34, 9));
+        let tall = Rect::new(0, 0, 36, 20);
+        let mut buffer = Buffer::empty(tall);
+        draw_right(&mut buffer, tall, &offline, false, &palette, glyphs);
+        assert_eq!(rows(&buffer)[0], " ─ NETWORK ──────────────── OFFLINE");
+        assert_eq!(buffer[(30, 0)].fg, Color::Indexed(9));
     }
 
     #[test]
