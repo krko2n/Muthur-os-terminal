@@ -45,9 +45,11 @@ Goal: `muthur` works from a TTY after install, with no display server.
 - [x] PKGBUILD split into `muthur-cli-git` (Node only: CLI, packs, tools) and
   `muthur-os-terminal-git` (desktop, depends on the CLI).
 - [x] Installer installs content packs; uninstaller honours `--prefix`.
-- Decide long-term CLI runtime: keep Node, or move core services into a Rust
-  crate shared by the Tauri backend and a native CLI binary. Record the
-  decision before starting the move.
+- [x] Decided the long-term CLI runtime: Rust. The backend is a library
+  (`crates/muthur-core`) shared by the desktop app and the native `muthur`
+  program (`crates/muthur-cli`).
+- Ship the native program in the Debian and Arch packages and the live ISO,
+  then remove `src/cli` and the Node.js dependency.
 
 ## Phase 4: GUI hardening
 

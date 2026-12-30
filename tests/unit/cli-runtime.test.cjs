@@ -7,30 +7,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const ROOT = path.resolve(__dirname, '..', '..');
-const CLI = path.join(ROOT, 'dist-cli', 'muthur.cjs');
+const { ROOT, buildNodeCli } = require('../helpers/cli.cjs');
+
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
-
-const build = spawnSync(
-  process.execPath,
-  [
-    '-r',
-    './scripts/vite-no-cmd-netuse.cjs',
-    './node_modules/vite/bin/vite.js',
-    'build',
-    '--config',
-    'vite.cli.config.js',
-    '--configLoader',
-    'native',
-    '--logLevel',
-    'error',
-  ],
-  { cwd: ROOT, encoding: 'utf8' },
-);
-
-if (build.status !== 0 || !fs.existsSync(CLI)) {
-  throw new Error(`CLI build failed:\n${build.stdout}\n${build.stderr}`);
-}
+const CLI = buildNodeCli(path.join(ROOT, 'dist-cli'));
 
 const configHome = fs.mkdtempSync(path.join(os.tmpdir(), 'muthur-cli-test-'));
 const env = { ...process.env, XDG_CONFIG_HOME: configHome };

@@ -1,7 +1,7 @@
 //! File explorer backend, limited to the home, app and offline-pack folders.
 
+use crate::env::env_flag;
 use crate::offline_pack::offline_pack_dir;
-use crate::render_profile::env_flag;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
@@ -83,7 +83,6 @@ fn read_entries(path: &Path, show_hidden: bool) -> std::io::Result<Vec<FileEntry
         .collect())
 }
 
-#[tauri::command]
 pub async fn list_directory(
     path: String,
     show_hidden: Option<bool>,
@@ -108,7 +107,6 @@ pub struct SessionInfo {
     launch_folder: Option<String>,
 }
 
-#[tauri::command]
 pub fn get_session_info() -> SessionInfo {
     let env = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
     let home = env("HOME").unwrap_or_else(|| "/".to_string());
@@ -132,7 +130,6 @@ fn launch_folder(started_in: Option<PathBuf>, home: &str) -> Option<String> {
         .and_then(|dir| dir.to_str().map(str::to_string))
 }
 
-#[tauri::command]
 pub async fn detect_editor() -> String {
     if let Ok(editor) = std::env::var("EDITOR") {
         if !editor.is_empty() {

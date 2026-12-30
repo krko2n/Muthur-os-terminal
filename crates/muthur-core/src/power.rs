@@ -1,4 +1,4 @@
-//! Shut down, restart, or leave MUTHUR from the power screen.
+//! Shut down or restart the machine.
 
 use crate::appimage::system_command;
 
@@ -31,13 +31,9 @@ fn run_first(tools: &[&str], verb: &str) -> Result<(), String> {
     Err("No systemctl or loginctl on this system. Use: sudo shutdown now".to_string())
 }
 
-#[tauri::command]
-pub async fn power_action(app: tauri::AppHandle, action: String) -> Result<(), String> {
-    if action == "exit" {
-        app.exit(0);
-        return Ok(());
-    }
-    let verb = verb(&action).ok_or_else(|| format!("Unknown power action: {action}"))?;
+/// `action` is "poweroff" or "reboot"; anything else is refused.
+pub fn power_action(action: &str) -> Result<(), String> {
+    let verb = verb(action).ok_or_else(|| format!("Unknown power action: {action}"))?;
     run_first(&TOOLS, verb)
 }
 

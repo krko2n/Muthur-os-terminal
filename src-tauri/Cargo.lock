@@ -2363,23 +2363,41 @@ dependencies = [
 ]
 
 [[package]]
-name = "muthur-os-terminal"
+name = "muthur-cli"
+version = "0.2.0"
+dependencies = [
+ "muthur-core",
+]
+
+[[package]]
+name = "muthur-core"
 version = "0.2.0"
 dependencies = [
  "anyhow",
  "chrono",
  "image",
+ "nix",
  "portable-pty",
+ "regex",
  "reqwest",
  "scraper",
  "serde",
  "serde_json",
  "sysinfo",
- "tauri",
- "tauri-build",
  "tokio",
  "toml 0.8.2",
  "uuid",
+]
+
+[[package]]
+name = "muthur-os-terminal"
+version = "0.2.0"
+dependencies = [
+ "muthur-core",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
 ]
 
 [[package]]

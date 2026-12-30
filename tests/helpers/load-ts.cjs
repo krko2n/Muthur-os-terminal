@@ -18,6 +18,7 @@ function resolveTs(fromDir, specifier) {
 
 function loadFile(file) {
   if (cache.has(file)) return cache.get(file).exports;
+  if (file.endsWith('.json')) return JSON.parse(fs.readFileSync(file, 'utf8'));
 
   const output = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
     fileName: file,
