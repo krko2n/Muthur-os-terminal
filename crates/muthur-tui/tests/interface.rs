@@ -253,8 +253,8 @@ impl Interface {
         let pane = self.focused();
         let (columns, rows) = self.size_of(pane);
         self.run("stty size");
-        // And for the next prompt: what is typed before it would be shown
-        // in front of it.
+        // And for the next prompt: what is typed before the prompt arrives
+        // is shown in front of it, and the cursor is not yet behind it.
         let answer = format!("\n{rows} {columns}\nready>");
         self.wait(&format!("stty size to say {rows} {columns}"), |it| {
             it.text_of(pane).contains(&answer)
