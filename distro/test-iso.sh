@@ -110,11 +110,15 @@ if {[run {pacman -Q linux-firmware iwd wireless-regdb amd-ucode intel-ucode >/de
 if {[run {systemctl is-active -q iwd} IWD] != 0} { fail "the Wi-Fi service (iwd) is not running" }
 
 # Wi-Fi, the way the README says it: two simulated radios, one of them an access
-# point that hands out addresses. Their names are looked up, because iwd makes
-# its own interfaces and they need not end up as wlan0 and wlan1.
+# point that hands out addresses. iwd normally replaces a card's interface with
+# its own; for two radios appearing at once that sometimes fails on the second
+# ("Too many open files in system"), so here it keeps the simulated radios'.
 proc wifi_fail {msg} {
     run {iwctl device list; ip -br addr; journalctl -b -u iwd --no-pager | tail -n 30} WIFI_STATE
     fail $msg
+}
+if {[run {mkdir -p /etc/iwd && printf '[DriverQuirks]\nDefaultInterface=mac80211_hwsim\n' > /etc/iwd/main.conf && systemctl restart iwd} IWD_TEST_SETUP] != 0} {
+    wifi_fail "could not restart iwd for the test"
 }
 if {[run {modprobe mac80211_hwsim radios=2 && for i in $(seq 60); do set -- $(ls /sys/class/net | grep '^wl'); [ $# -eq 2 ] && iwctl device $1 show | grep -qw station && iwctl device $2 show | grep -qw station && break; sleep 1; done; sleep 3; set -- $(ls /sys/class/net | grep '^wl'); sta=$1 ap=$2; echo "station=$sta access-point=$ap"; [ -n "$ap" ]} RADIOS] != 0} {
     wifi_fail "iwd did not see the simulated radios"
