@@ -1,0 +1,29 @@
+[package]
+name = "muthur-kms"
+description = "MUTHUR's own renderer (prototype): the text interface drawn as pixels through DRM/KMS"
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+publish.workspace = true
+workspace = "../../src-tauri"
+
+[[bin]]
+name = "muthur-kms"
+path = "src/main.rs"
+
+[dependencies]
+# The interface itself: this crate only shows it another way.
+muthur-tui = { path = "../muthur-tui" }
+# Same versions as muthur-tui uses.
+ratatui-core = "0.1"
+ratatui-crossterm = { version = "0.1", default-features = false, features = ["crossterm_0_29"] }
+unicode-width = "0.2"
+signal-hook = "0.4"
+# The kernel's mode-setting interface, without libdrm.
+drm = "0.15"
+# Turns the outlines of a font into pixels.
+fontdue = "0.9"
+# Two console ioctls (graphics mode and leaving it) that nothing else wraps.
+libc = "0.2"

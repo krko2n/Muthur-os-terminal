@@ -31,6 +31,7 @@ pub mod web;
 
 use app::{App, AppEvent, Setup};
 use keys::PowerAction;
+use ratatui_core::backend::Backend;
 use ratatui_core::layout::Rect;
 use ratatui_core::terminal::Terminal;
 use ratatui_crossterm::crossterm::event;
@@ -93,7 +94,8 @@ fn until_next_second() -> Duration {
     Duration::from_millis(u64::from(1000 - since_second.min(999)))
 }
 
-/// Runs the interface until the user quits or the last shell ends.
+/// Runs the interface in the terminal it was started in, until the user
+/// quits or the last shell ends.
 pub fn run(options: Options) -> io::Result<()> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err(io::Error::other(
@@ -109,13 +111,33 @@ pub fn run(options: Options) -> io::Result<()> {
         depth: options.colors.unwrap_or(detected.depth),
         glyphs: options.glyphs.unwrap_or(detected.glyphs),
     };
-
-    let (events, queue) = sync_channel::<AppEvent>(QUEUED_EVENTS);
-    let mut signals = Signals::new([SIGTERM, SIGHUP, SIGINT])?;
     let guard = TerminalGuard::enter()?;
     let output = BufWriter::with_capacity(1 << 16, io::stdout());
     let mut terminal = Terminal::new(CrosstermBackend::new(output))?;
-    let size = terminal.size()?;
+    let result = run_on(&mut terminal, capabilities, options);
+    // The screen is given back after the shells have ended.
+    drop(terminal);
+    drop(guard);
+    result
+}
+
+/// Runs the interface on `terminal`, whatever shows its cells: the terminal
+/// the program was started in, or a renderer that paints them as pixels.
+/// Keys are read from the terminal the program was started in either way.
+/// Returns when the user quits or the last shell ends; the shells have ended
+/// by then.
+pub fn run_on<B>(
+    terminal: &mut Terminal<B>,
+    capabilities: Capabilities,
+    options: Options,
+) -> io::Result<()>
+where
+    B: Backend,
+    B::Error: Send + Sync + 'static,
+{
+    let (events, queue) = sync_channel::<AppEvent>(QUEUED_EVENTS);
+    let mut signals = Signals::new([SIGTERM, SIGHUP, SIGINT])?;
+    let size = terminal.size().map_err(io::Error::other)?;
     let screen = Rect::new(0, 0, size.width, size.height);
     let settings = settings_path();
     let setup = Setup {
@@ -168,13 +190,15 @@ pub fn run(options: Options) -> io::Result<()> {
         let held = app.finish_overdue_updates(now);
         let draw_at = drawn_at.map_or(now, |at| at + FRAME);
         if changed && now >= draw_at {
-            let size = terminal.size()?;
+            let size = terminal.size().map_err(io::Error::other)?;
             app.resize(Rect::new(0, 0, size.width, size.height));
-            terminal.draw(|frame| {
-                if let Some(cursor) = app.render(frame.buffer_mut()) {
-                    frame.set_cursor_position(cursor);
-                }
-            })?;
+            terminal
+                .draw(|frame| {
+                    if let Some(cursor) = app.render(frame.buffer_mut()) {
+                        frame.set_cursor_position(cursor);
+                    }
+                })
+                .map_err(io::Error::other)?;
             drawn_at = Some(now);
             changed = false;
         }
@@ -201,9 +225,7 @@ pub fn run(options: Options) -> io::Result<()> {
         }
     }
 
-    // Shells first, then the screen.
+    // The shells end here, before the caller gives the screen back.
     drop(app);
-    drop(terminal);
-    drop(guard);
     Ok(())
 }

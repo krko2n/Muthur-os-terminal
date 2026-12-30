@@ -14,6 +14,7 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 
 - `muthur shell`: MUTHUR as a full-screen text interface, with real shells in tabs and split panes and live system and network panels. It needs no desktop and runs on the Linux console (16 colours, console font), in kmscon and in any terminal. Ctrl+Space opens its commands. See `docs/TEXT_INTERFACE.md`.
 - `muthur shell` is laid out like the desktop edition: the system panel with a large clock, hardware and a memory field at the left, the network and the assistant at the right, the file manager below. New in it: the assistant (`# goal`, `wiki`, `web`, `fetch`, questions to the local AI), the file manager that follows the shell and opens files in your editor, web tabs that show pages as text, all 19 themes with a live picker (`--theme`, saved in `interface.toml`), the start sequence (`--no-boot` skips it), a power menu with a countdown, and alerts when processor, memory or a disk runs full.
+- Prototype of MUTHUR's own renderer, `muthur-kms`: the interface of `muthur shell` drawn as pixels straight to the screen through the kernel (DRM/KMS), with the desktop edition's typeface and a glow, and without X, Wayland or a browser. It falls back to the text interface where it cannot draw. Not in the packages or the ISO yet. See `docs/OWN_RENDERER.md`.
 
 ### Changed
 - The backend moved out of the desktop app into a library (`crates/muthur-core`) that both editions use and that contains nothing graphical.

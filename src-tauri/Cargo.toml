@@ -2,10 +2,11 @@
 # crates/muthur-core  backend shared by both editions, no graphical dependency
 # crates/muthur-tui   the full-screen text interface (`muthur shell`)
 # crates/muthur-cli   the `muthur` terminal program
+# crates/muthur-kms   prototype of MUTHUR's own renderer (pixels through DRM/KMS)
 # src-tauri           the desktop app
 [workspace]
-members = ["../crates/muthur-core", "../crates/muthur-tui", "../crates/muthur-cli"]
-default-members = [".", "../crates/muthur-core", "../crates/muthur-tui", "../crates/muthur-cli"]
+members = ["../crates/muthur-core", "../crates/muthur-tui", "../crates/muthur-cli", "../crates/muthur-kms"]
+default-members = [".", "../crates/muthur-core", "../crates/muthur-tui", "../crates/muthur-cli", "../crates/muthur-kms"]
 resolver = "2"
 
 [workspace.package]
@@ -45,3 +46,8 @@ codegen-units = 1
 lto = true
 opt-level = "z"
 strip = true
+
+# The renderer paints every pixel on the processor: its loops are built for
+# speed, everything else stays built for size.
+[profile.release.package.muthur-kms]
+opt-level = 3

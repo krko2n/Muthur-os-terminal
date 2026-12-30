@@ -198,6 +198,10 @@ What a screen of characters cannot reproduce, and what was left out:
 | Boot presets (BIOS, CRT, silent) | One start sequence, built from real facts |
 | The small game | Not built |
 
+A prototype of MUTHUR's own renderer shows this same interface as pixels,
+with the desktop edition's typeface and its glow, and still without a
+desktop: see [OWN_RENDERER.md](OWN_RENDERER.md).
+
 ## How the shells are hosted
 
 Each pane is a real pseudo-terminal from the shared core (`muthur-core`, the
