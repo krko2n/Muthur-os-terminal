@@ -2,6 +2,10 @@
 
 Auto-generated from git log.
 
+88ad55f build(deps): update field-offset to 0.3.8
+728bb1a feat: share the backend in a Rust library and add a native muthur program
+5e0d291 chore(release): 0.2.0
+d22c09f docs: auto-update generated docs [skip ci]
 ccc4be3 fix(install): install Xwayland on Debian, whose cage needs it
 45b26ec fix(install): boot into MUTHUR on Debian and Ubuntu
 1b399e0 docs(security): the installer no longer touches the seat group
@@ -48,7 +52,3 @@ a361a09 fix(gui): queued terminal commands always wait for Enter
 54f6e7c test(distro): read the mount check from its exit code
 836542e docs: refresh README stats
 c681183 fix(distro): unmount the install target cleanly
-7f5d126 fix(distro): copy /boot without owners or ACLs in muthur-install
-b418d1c test(distro): UEFI mode for the install test
-63b5080 feat(distro): muthur-install, an offline installer to disk
-1d9a8ba docs: auto-update generated docs [skip ci]
