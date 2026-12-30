@@ -151,10 +151,12 @@ set timeout 1800
 if {[run "$sudo pacman -Syu --noconfirm --needed tree $secret" UPDATE] != 0} { fail "the full Arch update failed" }
 if {[run "tree --version >/dev/null" SIGNED_PACKAGE] != 0} { fail "the package did not install" }
 if {[run "$sudo pacman -S --noconfirm linux $secret" KERNEL] != 0} { fail "reinstalling the kernel failed" }
-# CPU fixes are loaded from the start of the initramfs, also after the update.
-if {[run "$sudo lsinitcpio --early /boot/initramfs-linux.img $secret | grep kernel/x86/microcode/" MICROCODE] != 0} {
-    run "$sudo ls -l /boot /usr/lib/firmware/amd-ucode /usr/lib/firmware/intel-ucode $secret" LISTING
-    fail "no CPU microcode in the initramfs"
+# CPU fixes are loaded from the start of the initramfs. The installed one holds
+# only those for the CPU it was built on, and there are none for some virtual
+# CPUs, so build one without that narrowing and look for both makers' files.
+if {[run "$sudo sh -c 'mkinitcpio -S autodetect -k /boot/vmlinuz-linux -g /tmp/all.img >/dev/null 2>&1; lsinitcpio --early /tmp/all.img > /tmp/early; grep -q GenuineIntel.bin /tmp/early && grep -q AuthenticAMD.bin /tmp/early' $secret" MICROCODE] != 0} {
+    run "$sudo cat /tmp/early $secret; grep -m1 vendor_id /proc/cpuinfo" EARLY
+    fail "the initramfs does not take in the CPU microcode"
 }
 set timeout 900
 send "$sudo poweroff $secret\r"
