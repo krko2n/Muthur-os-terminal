@@ -166,7 +166,6 @@ fn has_file_extension(path: &Path, extensions: &[&str], depth: usize) -> bool {
 
 /// `summary` skips the pack size and the map databases: the keyboard panel asks
 /// every minute, and a full scan reads gigabytes once maps are installed.
-#[tauri::command]
 pub async fn get_offline_pack_status(summary: Option<bool>) -> Result<serde_json::Value, String> {
     let summary = summary.unwrap_or(false);
     let pack_dir = offline_pack_dir();
@@ -248,13 +247,7 @@ fn decode_hex(hex: &str) -> Option<Vec<u8>> {
 
 /// One image tile of an installed map as raw bytes; empty when the map has no
 /// tile there.
-#[tauri::command]
-pub async fn read_map_tile(
-    path: String,
-    zoom: u32,
-    x: u32,
-    y: u32,
-) -> Result<tauri::ipc::Response, String> {
+pub async fn read_map_tile(path: String, zoom: u32, x: u32, y: u32) -> Result<Vec<u8>, String> {
     let maps_dir = offline_pack_dir()
         .join("maps")
         .canonicalize()
@@ -272,7 +265,7 @@ pub async fn read_map_tile(
     if bytes.starts_with(&[0x1f, 0x8b]) {
         return Err("This is a vector map. Install a raster (PNG or JPEG) MBTiles file.".into());
     }
-    Ok(tauri::ipc::Response::new(bytes))
+    Ok(bytes)
 }
 
 #[cfg(test)]

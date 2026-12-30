@@ -1,8 +1,8 @@
 //! Decides between hardware and safe (software) rendering before WebKit starts.
 
+use muthur_core::env::env_flag;
+use muthur_core::pty::OriginalEnv;
 use serde::Serialize;
-use std::ffi::OsString;
-use std::sync::OnceLock;
 
 /// Names virtual machines report as their hardware.
 const VM_MARKERS: &[&str] = &[
@@ -29,17 +29,6 @@ pub struct RenderProfile {
     #[serde(skip)]
     avoid_dmabuf: bool,
     reason: String,
-}
-
-pub fn env_flag(name: &str) -> bool {
-    std::env::var(name)
-        .map(|value| {
-            matches!(
-                value.trim().to_ascii_lowercase().as_str(),
-                "1" | "true" | "yes" | "on"
-            )
-        })
-        .unwrap_or(false)
 }
 
 /// What the decision depends on, gathered in one place so it can be tested.
@@ -125,21 +114,11 @@ fn has_render_node() -> bool {
     })
 }
 
-fn build_render_profile() -> RenderProfile {
-    Machine::detect().profile()
-}
-
-/// Variables this app overrides for its own window, with the user's values.
-static OVERRIDDEN: OnceLock<Vec<(&'static str, Option<OsString>)>> = OnceLock::new();
-
-/// What the user's environment held before startup changed it, so programs
-/// started from MUTHUR's shell get it back.
-pub fn overridden_env() -> &'static [(&'static str, Option<OsString>)] {
-    OVERRIDDEN.get().map(Vec::as_slice).unwrap_or(&[])
-}
-
-pub fn apply_startup_render_profile() {
-    let profile = build_render_profile();
+/// Returns what the user's environment held before this changed it, so programs
+/// started from MUTHUR's shell get it back: rendering switches meant for our own
+/// window must not leak into them (LIBGL_ALWAYS_SOFTWARE slows every GL app).
+pub fn apply_startup_render_profile() -> OriginalEnv {
+    let profile = render_profile();
     let changes: &[(&'static str, &str)] = if profile.safe_render {
         // WebKitGTK can blank or flash in VMs when GPU compositing paths are unstable.
         &[
@@ -157,12 +136,10 @@ pub fn apply_startup_render_profile() {
         &[("MUTHUR_RENDER_PROFILE", "hardware")]
     };
 
-    let _ = OVERRIDDEN.set(
-        changes
-            .iter()
-            .map(|(name, _)| (*name, std::env::var_os(name)))
-            .collect(),
-    );
+    let original = changes
+        .iter()
+        .map(|(name, _)| (name.to_string(), std::env::var_os(name)))
+        .collect();
     for (name, value) in changes {
         std::env::set_var(name, value);
     }
@@ -173,11 +150,11 @@ pub fn apply_startup_render_profile() {
         "hardware"
     };
     eprintln!("MUTHUR render profile: {name} ({})", profile.reason);
+    original
 }
 
-#[tauri::command]
-pub fn get_render_profile() -> RenderProfile {
-    build_render_profile()
+pub fn render_profile() -> RenderProfile {
+    Machine::detect().profile()
 }
 
 #[cfg(test)]

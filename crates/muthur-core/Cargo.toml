@@ -1,0 +1,29 @@
+[package]
+name = "muthur-core"
+description = "MUTHUR backend shared by the terminal program and the desktop app"
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+publish.workspace = true
+# A workspace root that is not a parent folder has to be named.
+workspace = "../../src-tauri"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.40", features = ["full"] }
+portable-pty = "0.9"
+uuid = { version = "1.10", features = ["v4", "serde"] }
+chrono = "0.4"
+reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "rustls-native-certs", "charset", "http2"] }
+sysinfo = "0.39"
+anyhow = "1.0"
+toml = "0.8"
+scraper = "0.21"
+regex = "1.12"
+# Same version as portable-pty uses.
+nix = { version = "0.28", features = ["fs"] }
+# AVIF encoding (ravif/rav1e) is not needed: Muthur only decodes images.
+image = { version = "0.25", default-features = false, features = ["rayon", "bmp", "dds", "exr", "ff", "gif", "hdr", "ico", "jpeg", "png", "pnm", "qoi", "tga", "tiff", "webp"] }

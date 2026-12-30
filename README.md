@@ -487,7 +487,7 @@ This opens MUTHUR with hot reload: frontend changes appear instantly.
 Run these before opening a pull request; CI runs the same:
 
 ```bash
-npm test                      # unit and smoke tests
+npm test                      # unit and smoke tests (needs cargo for the terminal program)
 npm run lint                  # TypeScript type check
 npm run format:check          # formatting
 npm run installer:check       # installer options and syntax
@@ -502,26 +502,32 @@ cargo fmt -- --check
 ### Project structure
 
 ```
-src-tauri/src/            Rust backend
-  main.rs                 App setup and command registration
+crates/muthur-core/src/   Rust backend shared by the terminal program and the app
   pty.rs                  Terminal sessions
   system.rs               System stats
-  ai.rs                   Ollama client
+  ai.rs                   Ollama client and offline archive for the AI panel
   fetch.rs                Outbound HTTP for the browser, AI and globe
   browser.rs              HTML parser for the text browser
   ascii_image.rs          Image-to-braille converter
   files.rs                File manager backend
   offline_pack.rs         Offline pack status
-  power.rs                Shut down, restart or leave MUTHUR
-  render_profile.rs       Safe renderer for VMs and old GPUs
+  power.rs                Shut down or restart
   crash.rs                Crash reports
+  config.rs, doctor.rs, status.rs, wiki.rs, packages.rs, permissions.rs
+                          What the muthur commands do
+  command_safety.rs       Warnings about destructive commands
+crates/muthur-cli/src/    muthur, the terminal program (needs no Node.js)
+src-tauri/src/            Desktop app
+  main.rs                 App setup
+  commands.rs             What the interface can ask the backend for
+  render_profile.rs       Safe renderer for VMs and old GPUs
 
 src/                      React frontend
   App.tsx                 Layout, stats polling, alarms
   theme.ts                Themes, fonts, layouts, status colours
   audio.ts                Sound packs
   core/                   Logic shared by the GUI and the CLI
-  cli/                    Terminal-only CLI (npm run build:cli)
+  cli/                    Node.js version of the muthur commands, still in the packages
   components/
     Terminal.tsx          Tabs: shells, browser, settings
     terminal/             Shell, browser and game tabs
@@ -578,8 +584,8 @@ MIT - see [LICENSE](LICENSE).
 ---
 
 <!-- MUTHUR-STATS:START -->
-![Lines of Code](https://img.shields.io/badge/lines%20of%20code-30%2C013-c9d1d9?style=flat-square&labelColor=161b22)
-![Project Files](https://img.shields.io/badge/project%20files-245-c9d1d9?style=flat-square&labelColor=161b22)
+![Lines of Code](https://img.shields.io/badge/lines%20of%20code-31%2C849-c9d1d9?style=flat-square&labelColor=161b22)
+![Project Files](https://img.shields.io/badge/project%20files-263-c9d1d9?style=flat-square&labelColor=161b22)
 <!-- MUTHUR-STATS:END -->
 
 </div>

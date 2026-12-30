@@ -53,3 +53,36 @@ test('CLI command handlers delegate to shared services instead of touching fs/os
     }
   }
 });
+
+// ---- Rust -------------------------------------------------------------------
+
+/** Every crate that `name` pulls in, directly or not, from Cargo.lock. */
+function crateTree(name) {
+  const lock = fs.readFileSync(path.join(ROOT, 'src-tauri/Cargo.lock'), 'utf8');
+  const dependencies = new Map();
+  for (const block of lock.split('[[package]]').slice(1)) {
+    const crate = block.match(/^name = "([^"]+)"/m)[1];
+    const list = block.match(/^dependencies = \[([^\]]*)\]/m)?.[1] ?? '';
+    const found = [...list.matchAll(/"([^" ]+)/g)].map((m) => m[1]);
+    dependencies.set(crate, [...(dependencies.get(crate) ?? []), ...found]);
+  }
+  const seen = new Set([name]);
+  for (const crate of seen) for (const next of dependencies.get(crate) ?? []) seen.add(next);
+  return seen;
+}
+
+const GRAPHICAL = /^(tauri|wry|tao|muda|winit|gtk|gdk|webkit|javascriptcore|soup|cairo|pango|x11|wayland|softbuffer|egui|iced)/;
+
+test('the shared core and the terminal program contain no graphical library', () => {
+  for (const crate of ['muthur-core', 'muthur-cli']) {
+    const tree = crateTree(crate);
+    assert.ok(tree.size > 20, `${crate} was not read from Cargo.lock`);
+    assert.deepEqual([...tree].filter((name) => GRAPHICAL.test(name)), [], crate);
+  }
+  assert.ok([...crateTree('muthur-os-terminal')].some((name) => GRAPHICAL.test(name)), 'the check recognises a desktop app');
+});
+
+test('the desktop app keeps no backend of its own', () => {
+  const files = fs.readdirSync(path.join(ROOT, 'src-tauri/src')).sort();
+  assert.deepEqual(files, ['commands.rs', 'main.rs', 'render_profile.rs'], 'new backend code belongs in crates/muthur-core');
+});

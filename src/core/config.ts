@@ -43,7 +43,7 @@ function configHome(): string {
 export function resolveMuthurConfigPath(): string {
   const explicitPath = process.env.MUTHUR_CONFIG;
   if (explicitPath) return explicitPath;
-  // Same file the GUI backend reads (src-tauri/src/ai.rs) and the installer creates.
+  // Same file the GUI backend reads (crates/muthur-core/src/ai.rs) and the installer creates.
   return path.join(configHome(), 'muthur', 'config.toml');
 }
 

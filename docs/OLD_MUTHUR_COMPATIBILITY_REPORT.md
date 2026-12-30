@@ -31,7 +31,7 @@ They will remain available until new CLI commands replace them.
 
 ---
 
-## Tauri IPC commands (src-tauri/src/main.rs)
+## Tauri IPC commands (src-tauri/src/commands.rs)
 
 These are the Rust backend commands callable via `invoke()` from the GUI.
 The new CLI does not call these directly -- it uses core services instead.
@@ -65,10 +65,9 @@ The new CLI does not call these directly -- it uses core services instead.
 ### Rules
 
 - IPC commands remain stable for the GUI. They are not deprecated.
-- The CLI never calls Tauri IPC. It uses `src/core/` services directly.
-- Backend logic lives in Rust (src-tauri/src/). The CLI accesses
-  equivalent data through Node.js `src/core/` services to avoid
-  requiring the Tauri runtime.
+- Backend logic lives in Rust (crates/muthur-core). The desktop app and the
+  terminal program (crates/muthur-cli) both call it directly; the terminal
+  program never needs the Tauri runtime.
 - AI commands are optional. They require a running Ollama instance.
 
 ---

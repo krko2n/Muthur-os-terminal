@@ -25,10 +25,13 @@ const checks = [
   ['package-lock.json package', json('package-lock.json').packages[''].version],
   [
     'src-tauri/Cargo.toml',
-    requireMatch('src-tauri/Cargo.toml', /^\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/m, 'Cargo package version'),
+    requireMatch('src-tauri/Cargo.toml', /^\[workspace\.package\]\s*version\s*=\s*"([^"]+)"/m, 'Cargo package version'),
   ],
   ['src-tauri/tauri.conf.json', json('src-tauri/tauri.conf.json').version],
-  ['src-tauri/Cargo.lock', requireMatch('src-tauri/Cargo.lock', /name = "muthur-os-terminal"\s*version = "([^"]+)"/, 'Cargo.lock version')],
+  ...['muthur-os-terminal', 'muthur-core', 'muthur-cli'].map((name) => [
+    `src-tauri/Cargo.lock ${name}`,
+    requireMatch('src-tauri/Cargo.lock', new RegExp(`name = "${name}"\\s*version = "([^"]+)"`), `Cargo.lock version of ${name}`),
+  ]),
   ['packaging/arch/PKGBUILD', requireMatch('packaging/arch/PKGBUILD', /^pkgver=(\S+)/m, 'Arch package version')],
   ['scripts/install.sh', requireMatch('scripts/install.sh', /^VERSION="([^"]+)"/m, 'installer version')],
 ];

@@ -55,14 +55,20 @@ This starts:
 
 ```
 muthur-os-terminal/
-├── src-tauri/              # Rust backend
+├── crates/
+│   ├── muthur-core/        # Backend shared by both editions, nothing graphical
+│   │   └── src/
+│   │       ├── pty.rs      # PTY session management
+│   │       ├── system.rs   # System monitoring
+│   │       ├── ai.rs       # Ollama API client
+│   │       └── crash.rs    # Panic handler & crash logging
+│   └── muthur-cli/         # muthur, the terminal program
+│
+├── src-tauri/              # Desktop app
 │   ├── src/
-│   │   ├── main.rs         # Tauri setup, command handlers
-│   │   ├── pty.rs          # PTY session management
-│   │   ├── system.rs       # System monitoring
-│   │   ├── ai.rs           # Ollama API client
-│   │   └── crash.rs        # Panic handler & crash logging
-│   ├── Cargo.toml          # Rust dependencies
+│   │   ├── main.rs         # Tauri setup
+│   │   └── commands.rs     # Command handlers, calls into muthur-core
+│   ├── Cargo.toml          # Rust workspace and app dependencies
 │   ├── tauri.conf.json     # Tauri configuration
 │   └── build.rs            # Build script
 │
@@ -212,9 +218,9 @@ export default function RightPanel() {
 
 **1. Add Command**:
 ```rust
-// src-tauri/src/main.rs
+// src-tauri/src/commands.rs (the work itself belongs in crates/muthur-core)
 #[tauri::command]
-async fn my_new_command(param: String) -> Result<String, String> {
+pub async fn my_new_command(param: String) -> Result<String, String> {
     Ok(format!("Processed: {}", param))
 }
 ```
@@ -224,7 +230,7 @@ async fn my_new_command(param: String) -> Result<String, String> {
 .invoke_handler(tauri::generate_handler![
     create_terminal_session,
     // ... existing commands
-    my_new_command,  // Add here
+    commands::my_new_command,  // Add here
 ])
 ```
 

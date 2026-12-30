@@ -565,7 +565,6 @@ build_app() {
 
     step "[2/2] Compiling application (frontend + backend + terminal CLI)..."
     npm run build
-    npm run build:cli
     load_rust_env
     if ! command -v cargo &>/dev/null; then
         err "cargo not found. Install Rust (https://rustup.rs) or rerun without --no-deps."
@@ -618,11 +617,12 @@ install_assets() {
     info "Binary: $INSTALL_DIR/muthur"
 
     # ── Terminal-only CLI (muthur status / config / --help) ──
-    if [ -f "$SCRIPT_DIR/dist-cli/muthur.cjs" ]; then
-        install_binary_file "$SCRIPT_DIR/dist-cli/muthur.cjs" "$INSTALL_DIR/muthur-cli"
+    local cli="$SCRIPT_DIR/src-tauri/target/release/muthur"
+    if [ -f "$cli" ]; then
+        install_binary_file "$cli" "$INSTALL_DIR/muthur-cli"
         info "Command: $INSTALL_DIR/muthur-cli (also: muthur <command>)"
     else
-        warn "Terminal CLI not built (dist-cli/muthur.cjs missing); run: npm run build:cli"
+        warn "Terminal commands not built ($cli is missing)"
     fi
 
     # ── Content packs (offline wiki, games) read by muthur wiki / package ──

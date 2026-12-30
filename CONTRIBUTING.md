@@ -234,12 +234,17 @@ Include before/after screenshots for UI changes.
 ## Project Structure
 
 ```
-src-tauri/src/
-├── main.rs      # Entry point, Tauri commands
+crates/muthur-core/src/  # Backend shared by both editions, nothing graphical
 ├── pty.rs       # Terminal/PTY management
 ├── system.rs    # System monitoring
 ├── ai.rs        # AI integration
 └── crash.rs     # Crash reporting
+
+crates/muthur-cli/src/   # muthur, the terminal program
+
+src-tauri/src/           # Desktop app
+├── main.rs      # Entry point
+└── commands.rs  # Tauri commands, each a call into muthur-core
 
 src/components/
 ├── Header.tsx        # Top bar
