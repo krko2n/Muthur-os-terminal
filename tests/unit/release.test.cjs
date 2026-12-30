@@ -53,29 +53,27 @@ test('every file of the packages exists, and commands can be run', () => {
   const files = { ...linux.appimage.files, ...linux.deb.files };
   assert.ok(Object.keys(files).includes('/usr/bin/muthur'));
   for (const [target, source] of Object.entries(files)) {
-    if (source.startsWith('../dist-cli/')) continue; // made by the build
+    if (source.startsWith('target/')) continue; // made by the build
     const file = path.join(ROOT, 'src-tauri', source);
     assert.ok(fs.existsSync(file), `${target}: ${source} is missing`);
     if (target.startsWith('/usr/bin/')) assert.ok(fs.statSync(file).mode & 0o111, `${target} is not executable`);
   }
 });
 
-test('the muthur launcher explains a missing or old Node.js instead of crashing', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'muthur-node-'));
-  const run = (version) => {
-    if (version) fs.writeFileSync(path.join(dir, 'node'), `#!/bin/sh\n[ "$1" = --version ] && echo ${version} || echo "ran: $*"\n`, { mode: 0o755 });
-    return spawnSync('/bin/sh', [path.join(ROOT, 'packaging/bin/muthur'), 'wiki', 'search', 'water'], { encoding: 'utf8', env: { PATH: dir } });
-  };
+test('the muthur launcher of the packages runs the native program and needs no Node.js', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'muthur-launch-'));
   try {
-    for (const [version, shown] of [[null, 'none'], ['v12.22.9', 'v12.22.9'], ['v8.0.0', 'v8.0.0']]) {
-      const { status, stderr } = run(version);
-      assert.equal(status, 1);
-      assert.match(stderr, new RegExp(`need Node.js 18 or newer. This system has ${shown}`));
-    }
-    for (const version of ['v18.0.0', 'v24.1.0']) {
-      const { status, stdout, stderr } = run(version);
+    // The launcher as packaged, with the installed program replaced by a stand-in.
+    const program = path.join(dir, 'muthur-native');
+    fs.writeFileSync(program, '#!/bin/sh\necho "ran: $*"\n', { mode: 0o755 });
+    const source = fs.readFileSync(path.join(ROOT, 'packaging/bin/muthur'), 'utf8');
+    assert.ok(source.includes('exec /usr/lib/muthur/muthur "$@"'));
+    const launcher = path.join(dir, 'muthur');
+    fs.writeFileSync(launcher, source.replace('/usr/lib/muthur/muthur', program), { mode: 0o755 });
+    for (const [args, env] of [[['wiki', 'search', 'water'], {}], [[], {}], [['status'], { DISPLAY: ':0' }]]) {
+      const { status, stdout, stderr } = spawnSync(launcher, args, { encoding: 'utf8', env: { PATH: dir, ...env } });
       assert.equal(status, 0, stderr);
-      assert.match(stdout, /ran: .*muthur-cli\.cjs wiki search water/);
+      assert.equal(stdout.trim(), `ran: ${args.join(' ')}`.trim());
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

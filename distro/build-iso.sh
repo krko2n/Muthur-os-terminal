@@ -100,6 +100,7 @@ if [ "$PRESET" = "kiosk" ]; then
     # login anywhere (archiso live media ships root with an empty password).
     # greetd still starts MUTHUR as root; it does not use the password.
     rm -rf "$PROFILE/airootfs/etc/systemd/system/serial-getty@ttyS0.service.d"
+    rm -f "$PROFILE/airootfs/etc/muthur/live-autologin"
     sed -i 's/^root::/root:!*:/' "$PROFILE/airootfs/etc/shadow"
     grep -q '^root:!\*:' "$PROFILE/airootfs/etc/shadow" || die "could not lock the root password"
 fi
@@ -124,7 +125,9 @@ sed -i "s|^\(\s*linux .*vmlinuz.*\)$|\1 $CONSOLE_ARGS|" "$PROFILE"/grub/*.cfg
 sed -i "s|^\(options .*\)$|\1 $CONSOLE_ARGS|" "$PROFILE"/efiboot/loader/entries/*.conf
 
 # Executables in the overlay.
-sed -i 's|^file_permissions=(|file_permissions=(\n  ["/usr/local/bin/muthur-install"]="0:0:755"|' "$PROFILE/profiledef.sh"
+for script in bin/muthur-install lib/muthur/console lib/muthur/console-login; do
+    sed -i "s|^file_permissions=(|file_permissions=(\n  [\"/usr/local/$script\"]=\"0:0:755\"|" "$PROFILE/profiledef.sh"
+done
 
 echo ">> mkarchiso"
 mkarchiso -v -w "$WORK_DIR/build" -o "$OUT_DIR" "$PROFILE"

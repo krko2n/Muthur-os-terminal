@@ -128,8 +128,8 @@ jobs:
       env:
         VERSION: ${{ steps.version.outputs.version }}
       run: |
-        # Clean systems: this machine has libraries and a Node.js that users may
-        # not have. Ubuntu 22.04 has Node.js 12, which the launcher must explain.
+        # Clean systems: this machine has libraries that users may not have. None
+        # of them has Node.js, which the muthur commands no longer need.
         for image in debian:12 ubuntu:24.04 ubuntu:22.04; do
           echo "::group::$image"
           docker run --rm -e MUTHUR_VERSION="$VERSION" -v "$PWD/release-artifacts:/packages:ro" "$image" sh -ec '
@@ -138,13 +138,8 @@ jobs:
             apt-get install -y -qq "/packages/muthur-os-terminal_${MUTHUR_VERSION}_amd64.deb" > /dev/null
             ! ldd /usr/bin/muthur-os-terminal | grep "not found"
             test -x /usr/bin/kys
-            . /etc/os-release
-            if [ "$VERSION_ID" = 22.04 ]; then
-              muthur --version 2>&1 | grep -F "Node.js 18 or newer"
-            else
-              muthur --version | grep -F "$MUTHUR_VERSION"
-              muthur wiki search water | grep -i boil
-            fi
+            muthur --version | grep -F "$MUTHUR_VERSION"
+            muthur wiki search water | grep -i boil
             # Start it on a virtual screen. Still running after 20 seconds means
             # that nothing it needs is missing; timeout reports that as 124.
             apt-get install -y -qq xvfb dbus-x11 > /dev/null

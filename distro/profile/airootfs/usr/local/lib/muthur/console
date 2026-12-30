@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# The first screen of a text MUTHUR system, run by getty@tty1.service: the login
+# inside kmscon (full colour, accented letters, drawing characters) or, when
+# kmscon cannot be used, the same login on the plain console.
+#
+#   console <tty>
+#
+# muthur.console=plain on the kernel command line goes straight to the plain
+# console, for a machine where kmscon leaves the screen black.
+# /etc/muthur/live-autologin (live media only) names a user who is logged in
+# without a password.
+set -u
+
+TTY="${1:?usage: console <tty>}"
+LOGIN=/usr/local/lib/muthur/console-login
+# Set for the rest of this boot once kmscon has failed, so that logging out on
+# the plain console does not try it again.
+GAVE_UP=/run/muthur-plain-console
+
+autologin=""
+[ -r /etc/muthur/live-autologin ] && read -r autologin < /etc/muthur/live-autologin
+
+kmscon_usable() {
+    [ ! -e "$GAVE_UP" ] || return 1
+    case " $(cat /proc/cmdline) " in *" muthur.console=plain "*) return 1 ;; esac
+    command -v kmscon >/dev/null || { echo "MUTHUR: kmscon is not installed."; return 1; }
+    # The graphics driver may still be loading. Without a graphics device
+    # kmscon waits for one for ever and shows nothing.
+    local tries
+    for tries in $(seq 100); do
+        compgen -G '/dev/dri/card*' >/dev/null && return 0
+        sleep 0.1
+    done
+    echo "MUTHUR: no graphics device."
+    return 1
+}
+
+if kmscon_usable; then
+    kmscon --vt="$TTY" --no-switchvt --no-issue --login -- \
+        /usr/bin/agetty --noreset --noclear ${autologin:+--autologin "$autologin"} \
+        --login-program "$LOGIN" - kmscon
+    echo "MUTHUR: kmscon ended (status $?). Using the plain console."
+    : > "$GAVE_UP"
+fi
+exec /usr/bin/agetty --noreset --noclear ${autologin:+--autologin "$autologin"} \
+    --login-program "$LOGIN" - "${TERM:-linux}"

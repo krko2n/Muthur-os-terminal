@@ -12,6 +12,8 @@ const { ROOT } = require('../helpers/load-ts.cjs');
 const INSTALLER = fs.readFileSync(path.join(ROOT, 'distro/profile/airootfs/usr/local/bin/muthur-install'), 'utf8');
 const LOGIND = 'etc/systemd/logind.conf.d/muthur-kiosk.conf';
 const SYSCTL = 'etc/sysctl.d/99-muthur-kiosk.conf';
+const CONSOLE_UNIT = 'etc/systemd/system/getty@tty1.service.d/muthur-console.conf';
+const CONSOLE_HOOK = 'etc/profile.d/zz-muthur-console.sh';
 const DESKTOP_FILES = [
   'etc/greetd/config.toml',
   'etc/systemd/system/default.target',
@@ -27,6 +29,8 @@ function live(image) {
     fs.writeFileSync(at(file), text);
   };
   write('etc/hostname', 'muthur\n');
+  write(CONSOLE_UNIT, '[Service]\n');
+  write(CONSOLE_HOOK, 'muthur shell\n');
   if (image !== 'bare-core') {
     write('usr/share/muthur/editions/desktop-packages', 'muthur-os-terminal-git\ncage\ngreetd\n');
     write('usr/share/muthur/editions/kiosk/muthur-kiosk.conf', 'NAutoVTs=0\n');
@@ -165,3 +169,20 @@ for (const edition of ['terminal', 'desktop', 'kiosk']) {
     assert.equal(system.has('usr/share/muthur/editions'), false);
   });
 }
+
+for (const image of ['session', 'kiosk']) {
+  for (const edition of ['terminal', 'desktop', 'kiosk']) {
+    onImage(image, `the ${edition} edition ${edition === 'terminal' ? 'opens' : 'does not open'} the text interface on the first screen`, (system) => {
+      const { status, output } = system.apply(edition);
+      assert.equal(status, 0, output);
+      assert.equal(system.has(CONSOLE_UNIT), edition === 'terminal');
+      assert.equal(system.has(CONSOLE_HOOK), edition === 'terminal');
+    });
+  }
+}
+
+onImage('bare-core', 'the installed system keeps the text interface on the first screen', (system) => {
+  const { status, output } = system.apply('terminal');
+  assert.equal(status, 0, output);
+  assert.ok(system.has(CONSOLE_UNIT) && system.has(CONSOLE_HOOK));
+});

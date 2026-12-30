@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:5173",
-    "beforeBuildCommand": "npm run build && npm run build:cli",
+    "beforeBuildCommand": "npm run build && cargo build --release --locked --manifest-path src-tauri/Cargo.toml -p muthur-cli",
     "frontendDist": "../dist"
   },
   "bundle": {
@@ -34,7 +34,6 @@
       },
       "deb": {
         "depends": ["gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "ca-certificates"],
-        "recommends": ["nodejs (>= 18)"],
         "section": "utils",
         "desktopTemplate": "../packaging/muthur.desktop.hbs",
         "files": {
@@ -43,7 +42,7 @@
           "/usr/bin/muthur-session": "../packaging/muthur-session",
           "/usr/bin/muthur-offline-pack": "../scripts/muthur-offline-pack.sh",
           "/usr/bin/kys": "../packaging/bin/kys",
-          "/usr/lib/muthur/muthur-cli.cjs": "../dist-cli/muthur.cjs",
+          "/usr/lib/muthur/muthur": "target/release/muthur",
           "/usr/share/wayland-sessions/muthur.desktop": "../packaging/muthur-session.desktop",
           "/usr/share/muthur/packs/muthur-manual": "../packs/muthur-manual",
           "/usr/share/muthur/packs/survival-pack": "../packs/survival-pack",
