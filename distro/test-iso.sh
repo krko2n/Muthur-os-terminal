@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Boots a MUTHUR OS ISO in QEMU on a serial console and checks the terminal-only
 # promise: it logs in, shows the MUTHUR banner, 'muthur doctor' passes, the
-# offline manual answers, and no GUI toolkit is installed. For a kiosk image it
-# checks the opposite: the serial console must refuse a root login.
+# offline manual answers, and no GUI toolkit is installed. It also checks that
+# SSH and cloud-init are off, firmware is there, and joins a Wi-Fi network with
+# iwctl on two simulated radios (which says nothing about real Wi-Fi hardware).
+# For a kiosk image it checks the opposite: the serial console must refuse a
+# root login.
 #
 #   distro/test-iso.sh <muthur-os.iso> [transcript.log]
 #
@@ -97,6 +100,37 @@ if {$rc == 0} { fail "WebKit is installed on the terminal-only image" }
 
 set rc [run "muthur bogus-command >/dev/null 2>&1" BOGUS_EXIT]
 if {$rc != 1} { fail "unknown command exited $rc, expected 1" }
+
+# Nothing listens for remote logins.
+if {[run {systemctl is-enabled -q sshd.service || systemctl is-enabled -q sshd.socket} SSH_ENABLED] == 0} { fail "SSH is enabled on the live system" }
+if {[run {systemctl list-units --state=active --no-legend 'sshd*' | grep .} SSH_ACTIVE] == 0} { fail "an SSH service or socket is running" }
+if {[run {ss -Hltn 'sport = :22' | grep .} PORT_22] == 0} { fail "something listens on port 22" }
+if {[run {pacman -Q cloud-init >/dev/null 2>&1} CLOUD_INIT] == 0} { fail "cloud-init is on the image" }
+if {[run {pacman -Q linux-firmware iwd wireless-regdb amd-ucode intel-ucode >/dev/null} HARDWARE] != 0} { fail "firmware or Wi-Fi packages are missing" }
+if {[run {systemctl is-active -q iwd} IWD] != 0} { fail "the Wi-Fi service (iwd) is not running" }
+
+# Wi-Fi, the way the README says it: two simulated radios, one of them an access
+# point that hands out addresses.
+if {[run {modprobe mac80211_hwsim radios=2 && for i in $(seq 30); do iwctl device list | grep -q wlan1 && break; sleep 1; done; iwctl device list | grep -q wlan1} RADIOS] != 0} {
+    fail "iwd did not see the simulated radios"
+}
+if {[run {mkdir -p /run/systemd/network && printf '[Match]
+Name=wlan1
+[Network]
+Address=10.42.0.1/24
+DHCPServer=yes
+' > /run/systemd/network/10-test-ap.network && networkctl reload} AP_ADDRESS] != 0} {
+    fail "could not prepare the test access point"
+}
+if {[run {iwctl device wlan1 set-property Mode ap && sleep 2 && iwctl ap wlan1 start muthur-test muthur-wifi-pw && sleep 3} AP_START] != 0} {
+    fail "could not start the test access point"
+}
+if {[run {iwctl station wlan0 scan; sleep 10; iwctl --passphrase muthur-wifi-pw station wlan0 connect muthur-test} WIFI_JOIN] != 0} {
+    fail "iwctl could not join the Wi-Fi network"
+}
+if {[run {for i in $(seq 60); do ip -4 addr show wlan0 | grep -q 'inet 10\.42\.' && break; sleep 1; done; ip -4 addr show wlan0 | grep -q 'inet 10\.42\.'} WIFI_ADDRESS] != 0} {
+    fail "no address on the Wi-Fi network"
+}
 
 send "poweroff\r"
 expect { eof {} timeout { fail "did not power off" } }

@@ -1,0 +1,14 @@
+# Wi-Fi: iwd joins the network (iwctl), systemd-networkd asks it for an address.
+# A wired connection is preferred when both are there.
+[Match]
+Type=wlan
+
+[Network]
+DHCP=yes
+IPv6PrivacyExtensions=yes
+
+[DHCPv4]
+RouteMetric=600
+
+[IPv6AcceptRA]
+RouteMetric=600

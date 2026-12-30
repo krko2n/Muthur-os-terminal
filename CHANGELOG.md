@@ -9,6 +9,13 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 
 ## [Unreleased]
 
+### Added
+- Live ISO: hardware firmware, CPU microcode and Wi-Fi (`iwctl`), so it can get online on real computers.
+
+### Fixed
+- Live ISO and installed systems: SSH no longer runs and cloud-init is gone. Before, an installed computer accepted password logins over the network.
+- Installed systems can run a full Arch update: `muthur-install` creates the package signing keys, the image has Arch's mirrors, and a kernel update rebuilds the right initramfs.
+
 ### Planned
 - Prebuilt Arch package
 

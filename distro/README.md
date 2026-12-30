@@ -16,7 +16,39 @@ What Bare Core gives you when it boots:
 - the MUTHUR banner with readiness, uptime and memory
 - `muthur` CLI: `status`, `doctor`, `config`, `package`, `permissions`, `wiki`
 - the offline MUTHUR Manual and survival packs (`muthur wiki search <words>`)
-- `nano`, `less`, `htop`, `man`, networking via systemd-networkd
+- `nano`, `less`, `htop`, `man`
+- wired networking by itself, Wi-Fi with `iwctl` (below), and hardware
+  firmware and CPU microcode (every preset has these)
+- no SSH server running and no cloud-init
+
+## Join a Wi-Fi network
+
+From the terminal, as root (on an installed system put `sudo` in front):
+
+```bash
+iwctl device list                                # the card, usually wlan0
+iwctl station wlan0 scan
+iwctl station wlan0 get-networks
+iwctl station wlan0 connect "Network name"       # asks for the password
+ping -c 3 archlinux.org
+```
+
+A hidden network: `iwctl station wlan0 connect-hidden "Network name"`. The
+network is remembered, and `muthur-install` takes it along to the installed
+system. If `device list` shows nothing, `rfkill list` tells whether a switch or
+key has turned the radio off (`rfkill unblock wlan`).
+
+## SSH
+
+SSH is installed but switched off, on the live system and after installing.
+To let others log in to an installed system: `sudo systemctl enable --now sshd`.
+On live media root has no password, and SSH refuses empty passwords.
+
+## Updates
+
+An installed system has Arch's mirrors set up and its own package signing keys,
+made during the installation, so `sudo pacman -Syu` updates all of Arch. MUTHUR's
+own packages are not updated yet: there is no MUTHUR package server so far.
 
 ## Build
 
@@ -50,8 +82,10 @@ distro/test-iso.sh distro/out/muthur-os-*.iso
 
 Boots the ISO in QEMU on a serial console and fails unless: the MUTHUR banner
 appears, `muthur doctor` passes, the offline manual answers, the desktop app
-and WebKit are absent, and unknown commands exit 1. The full console
-transcript is saved next to the ISO.
+and WebKit are absent, unknown commands exit 1, SSH and cloud-init are off, the
+firmware is there, and `iwctl` joins a network between two simulated Wi-Fi
+radios. That shows the software works, not that any real Wi-Fi card does. The
+full console transcript is saved next to the ISO.
 
 To see the session preset, take a screenshot of the virtual screen once the
 desktop is up (several minutes without KVM):
@@ -83,9 +117,10 @@ can only install the terminal edition. It says so before it touches the disk.
 
 It erases the chosen disk (you must type its name unless `--yes`), copies the
 running live system onto it **offline**, removes the live-media settings
-(autologin, archiso boot hooks, the empty root password), creates your user in
-`wheel` with sudo, locks root, and installs systemd-boot (UEFI) or syslinux
-(BIOS). The desktop and kiosk editions run MUTHUR as your user instead of root.
+(autologin, archiso boot hooks, the empty root password, SSH if you had started
+it), creates the package signing keys, creates your user in `wheel` with sudo,
+locks root, and installs systemd-boot (UEFI) or syslinux (BIOS). The desktop and
+kiosk editions run MUTHUR as your user instead of root.
 
 Test the whole cycle in QEMU (BIOS unless `FIRMWARE=uefi`):
 
@@ -100,7 +135,9 @@ fails unless there is a real login prompt, the user can log in, `muthur doctor`
 passes, `/` is on the disk, root is locked and the user is in `wheel`. It also
 checks the edition: no graphical packages on `terminal`, MUTHUR running as the
 new user on `desktop` and `kiosk`, and the power key and SysRq off only on
-`kiosk`.
+`kiosk`. SSH and cloud-init must be off. Then it runs `pacman -Syu`, installs a
+package, reinstalls the kernel and boots once more, so it needs a network.
+GitHub runs it on every change to `distro/`, for BIOS and UEFI.
 
 ## Try it in a VM
 
@@ -124,7 +161,8 @@ new user on `desktop` and `kiosk`, and the power key and SysRq off only on
 ## Next steps
 
 Choosing the time zone, language and keyboard during the installation, and a
-prebuilt package repository, so an installed system can update MUTHUR.
+prebuilt package repository, so an installed system can update MUTHUR. Nothing
+has been tried on a physical computer yet. Secure Boot has to be off.
 
 The kiosk image has no VT switching, SysRq, power or suspend keys, and no
 serial root login. On live media, recovery is simply rebooting.
