@@ -141,26 +141,26 @@ if {[run {pacman -Q linux-firmware iwd wireless-regdb amd-ucode intel-ucode >/de
 if {[run {systemctl is-active -q iwd} IWD] != 0} { fail "the Wi-Fi service (iwd) is not running" }
 
 # Wi-Fi, the way the README says it: two simulated radios, one of them an access
-# point that hands out addresses.
-if {[run {modprobe mac80211_hwsim radios=2 && for i in $(seq 30); do iwctl device list | grep -q wlan1 && break; sleep 1; done; iwctl device list | grep -q wlan1} RADIOS] != 0} {
-    fail "iwd did not see the simulated radios"
+# point that hands out addresses. Their names are looked up, because iwd makes
+# its own interfaces and they need not end up as wlan0 and wlan1.
+proc wifi_fail {msg} {
+    run {iwctl device list; ip -br addr; journalctl -b -u iwd --no-pager | tail -n 30} WIFI_STATE
+    fail $msg
 }
-if {[run {mkdir -p /run/systemd/network && printf '[Match]
-Name=wlan1
-[Network]
-Address=10.42.0.1/24
-DHCPServer=yes
-' > /run/systemd/network/10-test-ap.network && networkctl reload} AP_ADDRESS] != 0} {
-    fail "could not prepare the test access point"
+if {[run {modprobe mac80211_hwsim radios=2 && for i in $(seq 60); do set -- $(ls /sys/class/net | grep '^wl'); [ $# -eq 2 ] && iwctl device $1 show | grep -qw station && iwctl device $2 show | grep -qw station && break; sleep 1; done; sleep 3; set -- $(ls /sys/class/net | grep '^wl'); sta=$1 ap=$2; echo "station=$sta access-point=$ap"; [ -n "$ap" ]} RADIOS] != 0} {
+    wifi_fail "iwd did not see the simulated radios"
 }
-if {[run {iwctl device wlan1 set-property Mode ap && sleep 2 && iwctl ap wlan1 start muthur-test muthur-wifi-pw && sleep 3} AP_START] != 0} {
-    fail "could not start the test access point"
+if {[run {mkdir -p /run/systemd/network && printf '[Match]\nName=%s\n[Network]\nAddress=10.42.0.1/24\nDHCPServer=yes\n' "$ap" > /run/systemd/network/10-test-ap.network && networkctl reload} AP_ADDRESS] != 0} {
+    wifi_fail "could not prepare the test access point"
 }
-if {[run {iwctl station wlan0 scan; sleep 10; iwctl --passphrase muthur-wifi-pw station wlan0 connect muthur-test} WIFI_JOIN] != 0} {
-    fail "iwctl could not join the Wi-Fi network"
+if {[run {iwctl device $ap set-property Mode ap && sleep 2 && iwctl ap $ap start muthur-test muthur-wifi-pw && sleep 3} AP_START] != 0} {
+    wifi_fail "could not start the test access point"
 }
-if {[run {for i in $(seq 60); do ip -4 addr show wlan0 | grep -q 'inet 10\.42\.' && break; sleep 1; done; ip -4 addr show wlan0 | grep -q 'inet 10\.42\.'} WIFI_ADDRESS] != 0} {
-    fail "no address on the Wi-Fi network"
+if {[run {for i in 1 2 3 4 5 6; do iwctl station $sta scan; sleep 5; iwctl --passphrase muthur-wifi-pw station $sta connect muthur-test && break; done; iwctl station $sta show | grep -qw connected} WIFI_JOIN] != 0} {
+    wifi_fail "iwctl could not join the Wi-Fi network"
+}
+if {[run {for i in $(seq 60); do ip -4 addr show $sta | grep -q 'inet 10\.42\.' && break; sleep 1; done; ip -4 addr show $sta | grep -q 'inet 10\.42\.'} WIFI_ADDRESS] != 0} {
+    wifi_fail "no address on the Wi-Fi network"
 }
 
 send "poweroff\r"
