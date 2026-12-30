@@ -1,7 +1,11 @@
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// Usage and summary of every command.
-pub const COMMANDS: [(&str, &str); 11] = [
+pub const COMMANDS: [(&str, &str); 12] = [
+    (
+        "shell",
+        "the full-screen interface: shells in tabs and panes",
+    ),
     ("status", "host, memory, uptime and terminal-only readiness"),
     ("doctor", "check this machine for everything MUTHUR needs"),
     ("config show", "print the resolved configuration"),
@@ -49,7 +53,7 @@ Commands:
 Aliases: info, sysinfo -> status; conf, settings -> config show;
          perms -> permissions list; pkg -> package; check -> doctor
 
-Planned: shell, exec
+Planned: exec
 
 GUI, AI, cloud, and network access are optional. Every command works offline.",
         commands.join("\n")

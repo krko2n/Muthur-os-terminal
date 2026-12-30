@@ -73,8 +73,8 @@ function crateTree(name) {
 
 const GRAPHICAL = /^(tauri|wry|tao|muda|winit|gtk|gdk|webkit|javascriptcore|soup|cairo|pango|x11|wayland|softbuffer|egui|iced)/;
 
-test('the shared core and the terminal program contain no graphical library', () => {
-  for (const crate of ['muthur-core', 'muthur-cli']) {
+test('the shared core, the text interface and the terminal program contain no graphical library', () => {
+  for (const crate of ['muthur-core', 'muthur-tui', 'muthur-cli']) {
     const tree = crateTree(crate);
     assert.ok(tree.size > 20, `${crate} was not read from Cargo.lock`);
     assert.deepEqual([...tree].filter((name) => GRAPHICAL.test(name)), [], crate);

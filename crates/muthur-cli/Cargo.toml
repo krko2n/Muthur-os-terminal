@@ -15,3 +15,8 @@ path = "src/main.rs"
 
 [dependencies]
 muthur-core = { path = "../muthur-core" }
+muthur-tui = { path = "../muthur-tui" }
+
+[dev-dependencies]
+# Same version as muthur-core uses.
+portable-pty = "0.9"
