@@ -126,7 +126,7 @@ export default function LeftPanel({ systemStats }: LeftPanelProps) {
           ref={canvasRef}
           width={200}
           height={40}
-          className="w-full h-[5vh] rounded-sm"
+          className="w-full h-[5vh] rounded-xs"
           style={{ background: 'rgba(var(--color-r),var(--color-g),var(--color-b),0.02)' }}
         />
       </div>

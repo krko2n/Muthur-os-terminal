@@ -1,6 +1,58 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss' source(none);
+@source './**/*.{js,ts,jsx,tsx}';
+@source '../index.html';
+
+@theme {
+  --color-muthur-bg: #05080d;
+  --color-muthur-primary: #00ff41;
+  --color-muthur-secondary: #aacfd1;
+  --color-muthur-accent: #ff006e;
+  --color-muthur-border: rgba(0, 255, 65, 0.15);
+  --color-muthur-panel: #05080d;
+  --color-muthur-dim: rgba(0, 255, 65, 0.4);
+  --color-muthur-faint: rgba(0, 255, 65, 0.08);
+
+  --font-mono: 'Share Tech Mono', 'Courier New', monospace;
+}
+
+/*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+
+  /* Below every utility. space-y-* has no specificity of its own. */
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+  }
+
+  /* The placeholder colour of Tailwind CSS v3. */
+  input::placeholder,
+  textarea::placeholder {
+    color: #9ca3af;
+  }
+}
+
+/*
+  Everything below is in the utilities layer, after the utilities themselves, so
+  that it keeps the precedence it had with Tailwind CSS v3: a rule wins by
+  specificity, then by order. Outside a layer, "* { padding: 0 }" would beat
+  every padding utility.
+*/
+@layer utilities {
 
 @font-face {
   font-family: 'Share Tech Mono';
@@ -125,9 +177,6 @@
 }
 
 * {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
   cursor: none !important;
 }
 
@@ -323,12 +372,6 @@ body.muthur-cinematic .custom-cursor {
   background: var(--color-accent);
 }
 
-/* Terminal */
-.xterm {
-  height: 100%;
-  padding: 8px;
-}
-
 button:focus-visible {
   outline: 1px solid var(--color-accent);
   outline-offset: 1px;
@@ -363,14 +406,6 @@ body:not(.muthur-performance) .terminal-container[data-pane='other'] {
 .pane-divider-horizontal { height: 9px; margin-top: -4px; }
 .pane-divider-horizontal::after { left: 0; right: 0; top: 4px; height: 1px; }
 
-.xterm-viewport {
-  background-color: transparent !important;
-}
-
-.xterm-screen {
-  background-color: transparent !important;
-}
-
 /* Panel styling - minimal, like eDEX */
 .panel {
   background: color-mix(in srgb, var(--color-panel) 92%, transparent);
@@ -388,6 +423,12 @@ body:not(.muthur-performance) .terminal-container[data-pane='other'] {
 }
 
 /* Thin scrollbar */
+/* Tailwind has utilities with these names. Their scrollbar-width would switch
+   the ::-webkit-scrollbar rules below off. */
+.scrollbar-thin {
+  scrollbar-width: auto;
+}
+
 .scrollbar-thin::-webkit-scrollbar {
   width: 3px;
 }
@@ -1145,4 +1186,21 @@ select option {
   .left-panel-optional {
     display: none;
   }
+}
+
+} /* @layer utilities */
+
+/* xterm.css has no layer, so what overrides it must not have one either. */
+/* Terminal */
+.xterm {
+  height: 100%;
+  padding: 8px;
+}
+
+.xterm-viewport {
+  background-color: transparent !important;
+}
+
+.xterm-screen {
+  background-color: transparent !important;
 }

@@ -7,25 +7,29 @@
     <link rel="preload" href="/fonts/ShareTechMono-Regular.woff2" as="font" type="font/woff2" crossorigin>
     <style>
       /* Pre-paint defaults; the theme variables take over once the app loads.
+         In a layer, so that the stylesheet's own body rules win over these.
          #root stays transparent so the dot-grid painted on body shows through. */
-      html,
-      body,
-      #root {
-        margin: 0;
-        width: 100%;
-        height: 100%;
-        overflow: hidden;
-      }
-      html,
-      body {
-        background: var(--color-bg, #05080d);
-        color: var(--color-accent, #00ff41);
-      }
-      #root {
-        color: inherit;
-      }
-      body {
-        color-scheme: dark;
+      @layer theme, base, components, utilities;
+      @layer base {
+        html,
+        body,
+        #root {
+          margin: 0;
+          width: 100%;
+          height: 100%;
+          overflow: hidden;
+        }
+        html,
+        body {
+          background: var(--color-bg, #05080d);
+          color: var(--color-accent, #00ff41);
+        }
+        #root {
+          color: inherit;
+        }
+        body {
+          color-scheme: dark;
+        }
       }
     </style>
   </head>

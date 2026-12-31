@@ -59,7 +59,12 @@ function terminalAppearance() {
     fontSize: Number.isFinite(fontSize) ? fontSize : 15,
     cursorStyle: (cursor === 'underline' || cursor === 'bar' ? cursor : 'block') as 'block' | 'underline' | 'bar',
     theme: {
-      background: 'transparent',
+      // xterm 6 reads hex and rgb() only; the keyword 'transparent' comes out black.
+      background: '#00000000',
+      scrollbarSliderBackground: `rgba(${rgb}, 0.4)`,
+      scrollbarSliderHoverBackground: accent,
+      scrollbarSliderActiveBackground: accent,
+      overviewRulerBorder: '#00000000',
       foreground: text,
       cursor: accent,
       cursorAccent: cssVar('--color-bg', '#05080d'),
@@ -117,6 +122,8 @@ export async function openShell(host: HTMLElement, events: ShellEvents, { folder
     cursorBlink: true,
     allowTransparency: true,
     scrollback: 5000,
+    // The width of the scrollbar (xterm names it after the ruler it can hold).
+    overviewRuler: { width: 6 },
   });
   const fitAddon = new FitAddon();
   terminal.loadAddon(fitAddon);

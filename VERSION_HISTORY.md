@@ -2,6 +2,14 @@
 
 Auto-generated from git log.
 
+6e27ecf fix(terminal): transparent background and thin scrollbars after the upgrades
+d1143f8 chore(deps): update Rust crates, toml 1.1 and scraper 0.27
+5e4f7fa chore(deps): Tailwind CSS 4
+f8ac145 chore(deps): Vite 8 and @vitejs/plugin-react 6
+ed7aee9 chore(deps): TypeScript 6
+ddb34ee chore(deps): update React, three.js, xterm 6, Tauri and CSS tooling
+a566f61 ci: update GitHub actions to their current major versions
+b5779c5 docs: auto-update generated docs [skip ci]
 d28a017 docs(kms): the light GUI on the trial ISO, measured and pictured
 22b7a49 test(distro): the install test expects the light GUI on the first screen
 0fa3136 docs: the light GUI, feature by feature, and what is unproven on real hardware
@@ -44,11 +52,3 @@ c02e236 feat(distro): open the text interface on the first screen and drop Node.
 d22c09f docs: auto-update generated docs [skip ci]
 ccc4be3 fix(install): install Xwayland on Debian, whose cage needs it
 45b26ec fix(install): boot into MUTHUR on Debian and Ubuntu
-1b399e0 docs(security): the installer no longer touches the seat group
-86ad248 fix(install): one launcher and one update path, without seatd
-17bb3ec docs: auto-update generated docs [skip ci]
-ca21a71 docs: the edition choice belongs to 0.2.0
-ff69ea0 test(distro): allow the journal's one normal restart
-d176fa4 fix(distro): do not start seatd on the images
-4ace07b fix(distro): installs that stopped halfway, and kiosk services
-cfa306a fix(distro): say why when the desktop cannot be removed

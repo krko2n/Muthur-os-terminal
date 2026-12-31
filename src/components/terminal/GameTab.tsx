@@ -52,7 +52,7 @@ export default function GameTab({ active, gameId, name, onClose }: GameTabProps)
       <div ref={tabSlot} className="flex-1 min-h-0 overflow-hidden" />
       {createPortal(<Game active={active} />, stage)}
       {fullscreen && createPortal(
-        <div className="fixed inset-0 z-[9500] bg-[var(--color-bg)] flex flex-col">
+        <div className="fixed inset-0 z-9500 bg-(--color-bg) flex flex-col">
           <div className="flex items-center justify-between px-4 py-2 border-b border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.15)]">
             <span className="text-[12px] font-mono tracking-widest text-muthur-primary">{name}</span>
             <div className="flex gap-2">

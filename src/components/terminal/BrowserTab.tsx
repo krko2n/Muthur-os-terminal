@@ -7,7 +7,7 @@ import type { Bookmark } from '../../theme';
 const HOME = 'muthur://manual';
 
 const BAR_BUTTON =
-  'px-3 py-1.5 text-sm border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.3)] text-muthur-primary hover:bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.1)] disabled:opacity-25 rounded-sm font-mono tracking-wider';
+  'px-3 py-1.5 text-sm border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.3)] text-muthur-primary hover:bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.1)] disabled:opacity-25 rounded-xs font-mono tracking-wider';
 
 interface BrowserTabProps {
   active: boolean;
@@ -81,7 +81,7 @@ export default function BrowserTab({ active, bookmarks, address = '', onAddress 
           }}
           onKeyDown={(event) => event.key === 'Enter' && navigate(draft)}
           placeholder="URL or search..."
-          className="flex-1 min-w-0 bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.03)] border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.25)] rounded-sm px-3 py-1.5 text-sm text-muthur-primary font-mono focus:outline-none focus:border-muthur-primary"
+          className="flex-1 min-w-0 bg-[rgba(var(--color-r),var(--color-g),var(--color-b),0.03)] border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.25)] rounded-xs px-3 py-1.5 text-sm text-muthur-primary font-mono focus:outline-hidden focus:border-muthur-primary"
         />
         <button type="button" onClick={() => navigate(draft)} className={BAR_BUTTON}>GO</button>
       </div>

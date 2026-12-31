@@ -213,7 +213,7 @@ function App() {
       <div className="scanline" />
       <div className="crt-overlay" />
       {greeting && (
-        <div className="fixed inset-0 flex items-center justify-center z-[9000] pointer-events-none">
+        <div className="fixed inset-0 flex items-center justify-center z-9000 pointer-events-none">
           <div className="text-muthur-primary font-mono text-[2vh] tracking-[0.3em] opacity-80 animate-pulse">
             {greeting}
           </div>

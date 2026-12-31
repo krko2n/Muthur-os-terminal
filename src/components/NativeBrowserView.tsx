@@ -173,7 +173,7 @@ export default function NativeBrowserView({ url, onNavigate }: NativeBrowserView
             <div className="text-muthur-accent text-sm tracking-[0.18em]">WEB REQUEST FAILED</div>
             <div className="text-[11px] text-muthur-secondary opacity-45">{getUrlHost(url)}</div>
           </div>
-          <div className="text-muthur-secondary opacity-78 text-sm leading-relaxed break-words">
+          <div className="text-muthur-secondary opacity-78 text-sm leading-relaxed wrap-break-word">
             {formatError(error)}
           </div>
           <div className="mt-3 text-xs text-muthur-secondary opacity-55 leading-relaxed">
@@ -228,7 +228,7 @@ export default function NativeBrowserView({ url, onNavigate }: NativeBrowserView
 
   return (
     <div ref={contentRef} className="flex-1 overflow-auto p-4 font-mono text-[14px] leading-relaxed scrollbar-thin">
-      <div className="sticky top-0 z-10 mb-3 pb-2 border-b border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.1)] bg-[rgba(5,8,13,0.94)] backdrop-blur-sm">
+      <div className="sticky top-0 z-10 mb-3 pb-2 border-b border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.1)] bg-[rgba(5,8,13,0.94)] backdrop-blur-xs">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[10px] tracking-widest text-muthur-secondary opacity-45">
@@ -460,7 +460,7 @@ function AsciiImage({ alt, url }: { alt: string; url: string }) {
   }
 
   return (
-    <pre className="my-1 leading-[1] text-[6px] font-mono overflow-x-auto" style={{ letterSpacing: 0 }}>
+    <pre className="my-1 leading-none text-[6px] font-mono overflow-x-auto" style={{ letterSpacing: 0 }}>
       {colorData.rows.map((row, ri) => (
         <div key={ri} style={{ height: '1.1em', whiteSpace: 'nowrap' }}>
           {row.map((cell, ci) => (

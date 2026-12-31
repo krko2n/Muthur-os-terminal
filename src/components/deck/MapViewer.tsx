@@ -189,7 +189,7 @@ export default function MapViewer({ maps }: { maps: OfflineMap[] }) {
         }}
       >
         <canvas ref={canvasRef} className="absolute inset-0" />
-        <span className="absolute left-1/2 top-1/2 w-[9px] h-[9px] -ml-[5px] -mt-[5px] border border-muthur-accent pointer-events-none" />
+        <span className="absolute left-1/2 top-1/2 w-[9px] h-[9px] ml-[-5px] mt-[-5px] border border-muthur-accent pointer-events-none" />
         {error && <span className="absolute left-[0.6em] right-[0.6em] bottom-[0.5em] text-[0.85em] status-warn pointer-events-none">{error}</span>}
       </div>
       <div className="flex items-center gap-[0.5em]">
