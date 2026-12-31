@@ -133,6 +133,7 @@ that has the keys (the last line names it). One key is kept for MUTHUR:
 | `G` | Open a web tab |
 | `B` | Panels on or off |
 | `M` | Choose a theme |
+| `K` | All commands: type to find one, arrows choose, `Enter` does it. The settings, themes, loadouts and layouts are in that list. |
 | `Q` | Power menu: leave, power off, restart |
 | `Esc` | Cancel |
 | Ctrl+Space | Send Ctrl+Space itself to the program in the pane |
@@ -190,20 +191,22 @@ What a screen of characters cannot reproduce, and what was left out:
 | Smooth line charts | Bar graphs, one column per reading, in the steps the font has |
 | Memory field of 320 dots | 42 dots on three lines (more would not be readable) |
 | Sounds | None |
-| On-screen keyboard | Not built: it is for touch and mouse |
+| On-screen keyboard | Not shown: it is for touch and mouse |
 | Mouse: clicking, dragging borders | Keys only |
 | File icons in a grid | Names in columns; folders in the theme colour |
 | Pictures in web pages | A line that says what the picture shows |
 | Shortcuts such as `Ctrl+Shift+T`, `F1` | Ctrl+Space, then a key (see above) |
-| Tabs restored at the next start | Not built |
-| Settings tab | `--theme`, the theme picker, and `config.toml` for the AI |
+| Tabs restored at the next start | The shells open in the folders they were in (a switch in the settings) |
+| Settings tab | One list with the same sections, opened from the commands: Ctrl+Space, `K`, "Settings". What is about pixels (typeface, letter size, layout shares, effects) only shows in the light GUI. |
 | Exact theme colours | Exact in kmscon and 24-bit terminals; nearest of 16 on the Linux console |
-| Boot presets (BIOS, CRT, silent) | One start sequence, built from real facts |
+| Boot presets (BIOS, CRT, silent) | The same four, chosen in the settings; every line is still a real fact |
 | The small game | Not built |
 
-A prototype of MUTHUR's own renderer shows this same interface as pixels,
-with the desktop edition's typeface and its glow, and still without a
-desktop: see [OWN_RENDERER.md](OWN_RENDERER.md).
+MUTHUR's light GUI, `muthur-kms`, shows this same interface as pixels and
+adds most of what this table says a screen of characters cannot do: the
+globe, smooth charts, file icons, the keyboard on the screen, the mouse, the
+typefaces and the glow, still without a desktop. See
+[OWN_RENDERER.md](OWN_RENDERER.md).
 
 ## How the shells are hosted
 

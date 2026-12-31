@@ -1,101 +1,176 @@
-# MUTHUR's own renderer (prototype)
+# MUTHUR's light GUI: its own renderer
 
 `muthur-kms` draws MUTHUR's interface as pixels, straight to the screen
-through the kernel's mode setting (DRM/KMS). There is no X, no Wayland, no
-browser and no desktop toolkit underneath: the program asks the kernel for the
-screen, paints into a buffer in memory, and the graphics card shows it.
+through the kernel's mode setting (DRM/KMS), and reads the keyboard and the
+mouse from the kernel itself. There is no X, no Wayland, no browser and no
+desktop toolkit underneath: the program asks the kernel for the screen, paints
+into a buffer in memory, and the graphics card shows it.
 
-This is a **prototype**. It exists to answer two questions before a full
-version is built: can the renderer show the same interface as `muthur shell`
-without a second copy of it, and what does it cost. Both are answered below.
-The Arch package, and so the ISO, carries it as an extra command for trying it
-on real machines. Nothing starts it by itself, and `muthur shell` does not
-need it.
+It is the same interface as `muthur shell`, with what a screen of pixels adds:
+the globe, smooth charts, file icons, a keyboard on the screen, a mouse
+pointer, the desktop edition's typefaces and its glow. The live ISO starts it
+on the first screen where it can draw, and the text interface where it cannot
+(see [distro/README.md](../distro/README.md#the-first-screen)). `muthur shell`
+does not need it.
 
-![The interface drawn by the prototype: the same panels and shells as the text interface, in the desktop edition's typeface, with a glow around everything that is lit](screenshots/own-renderer-prototype.png)
+It has only been run in virtual machines so far. What that leaves unproven is
+listed under [Not proven on real hardware](#not-proven-on-real-hardware).
+
+![An earlier state, the prototype: the same panels and shells as the text interface, before the globe, the charts, the icons and the keyboard were added](screenshots/own-renderer-prototype.png)
 
 ## One interface, two ways to show it
-
-Yes: it is the same interface code, not a copy.
 
 `muthur shell` draws into a grid of cells (Ratatui's buffer) and hands the
 cells that changed to a backend. For the text interface the backend writes
 them to a terminal. `muthur-kms` is a second backend that paints them as
-pixels. The interface cannot tell the two apart, so every panel, key, theme
-and shell of `muthur shell` is there without a line of it being repeated:
+pixels. Where a part of the screen is more than cells, the interface also
+describes a **picture** for it (a chart through these values, the globe at
+this turn, an icon, a frame around a key) and the place it covers in cells.
+A terminal ignores the pictures and shows the cells under them; the renderer
+draws them over the cells. So there is one interface, and nothing of it is
+written twice.
 
 | Part | Where | What it does |
 |---|---|---|
-| The interface | `crates/muthur-tui` | Unchanged. `muthur_tui::run_on` runs it on any backend. |
-| Cells to pixels | `crates/muthur-kms/src/raster.rs` | Typeface, colours, the glow, the cursor, what changed |
+| The interface | `crates/muthur-tui` | Panels, shells, settings, mouse targets, pictures as descriptions |
+| Cells to pixels | `crates/muthur-kms/src/raster.rs` | Typeface, colours, glow, scan lines, cursor, pointer, what changed |
+| Pictures | `crates/muthur-kms/src/pictures.rs`, `canvas.rs`, `globe.rs` | Charts, dots, icons, frames, large letters, the globe |
+| Typefaces | `crates/muthur-kms/src/fonts.rs` | The five typefaces of the desktop edition, cell size, fallbacks |
 | Drawn symbols | `crates/muthur-kms/src/shapes.rs` | Lines, blocks, shades and arrows that fill their cell exactly |
-| The second backend | `crates/muthur-kms/src/backend.rs` | Ratatui's cells in, pixels out |
-| The screen | `crates/muthur-kms/src/kms.rs` | DRM/KMS, graphics mode of the console, console switching |
+| The second backend | `crates/muthur-kms/src/backend.rs` | Ratatui's cells and the pictures in, pixels out |
+| The screens | `crates/muthur-kms/src/kms.rs` | DRM/KMS, buffer swaps, graphics mode of the console, console switching |
+| Keyboard and mouse | `crates/muthur-kms/src/input.rs` | The kernel's input devices, layouts, the pointer |
 | After a crash | `crates/muthur-kms/src/watch.rs` | The process that waits and puts the console right |
 
-The renderer is about 2,800 lines, tests included.
+The renderer is about 7,600 lines, tests included. At run time it needs the C
+library and nothing else: no libdrm, no libinput, no xkbcommon, no FreeType,
+no fontconfig, no Mesa.
 
-## What the prototype shows
+## Compared with the desktop edition
 
-- **Real shells.** The same pseudo-terminals as `muthur shell`: tabs, split
-  panes, vim, htop.
-- **Live panels.** All of them, since it is the same interface.
-- **What text cannot do:**
-  - a **glow** around everything that is lit, in the colour it is lit in;
-  - the **desktop edition's typeface** (Share Tech Mono) instead of the
-    console font, at any size (`--font-size`);
-  - lines that meet, bars that are solid and shades that are even tones,
-    because they are drawn and not taken from a font;
-  - the exact theme colours on the plain console, which has 16 of its own.
-- **Falling back to text.** Where it cannot draw (a terminal window, a remote
-  login, inside kmscon or tmux, no graphics card, a screen held by another
-  program) it starts the text interface instead and says why when that ends.
-- **Console switching.** Ctrl+Alt+F2 hands the screen to the other console;
-  coming back repaints everything.
-- **Letters as large as the screen needs.** 16 pixels on an ordinary monitor,
-  more on a sharper screen, from the size the screen reports.
-- **A console that comes back.** The renderer runs in a child process. If it
-  crashes or is killed, the process that waited puts the console back to text
-  and says so.
+Every feature of the desktop edition, and what the light GUI does about it.
+"Text too" means `muthur shell` has it as well.
 
-## Trying it
+| Desktop edition | Light GUI |
+|---|---|
+| Layout: header, left panel, terminal, right panel, deck | The same division, from 120 by 34 cells (960 by 612 pixels with the usual letters). Smaller screens get the text interface's division. |
+| Header with CPU, RAM, network, uptime, power, host, clock | Works. Text too. |
+| Large clock, date, uptime, power, online state | Works, the clock in large letters of the chosen typeface. |
+| Hardware (maker, model, type) | Works. Text too. |
+| CPU line chart | Works: a smooth line over a faint fill. |
+| Memory field of 320 dots | Works: 40 by 8 dots. |
+| Storage bars and the process list | Works. Text too. |
+| Globe with earthquakes and the space station, its two modes and refresh | Works: coastlines drawn in at the start, turning, marks from the same two public feeds, `QUAKES`, `STATION`, `REFRESH`. Without a network it says so and shows no marks. |
+| Network panel with a chart mirrored for down and up | Works. |
+| Assistant (`# goal`, `wiki`, `web`, `fetch`, local AI) | Works. Text too. |
+| Shells in tabs and split panes | Works. Text too. |
+| Web tabs | Pages as text. Text too. Pictures in pages are a line that says what they show (see below). |
+| File manager: icons in a grid or a list, hidden files, opening files | Works: nine kinds of icon, `HIDDEN`, `LIST`/`GRID`, a click chooses and a second one opens. |
+| Keyboard on the screen: 14 layouts, privacy, gaming preset | Works: the same 14 layout files, keys light up as they are typed, a click types, `PRIVACY` hides typing, `WASD ARROWS` is the gaming preset. |
+| Settings tab | Works, as one list with the same sections: style, loadouts, layout, system, notes, bookmarks, keys. Text too (Ctrl+Space, `K`, "Settings"). |
+| Command palette (F1) | Works: F1 or Ctrl+Shift+K. Text too, behind Ctrl+Space and `K`. |
+| Shortcuts (Ctrl+Shift+T, W, D, S, C, V, L, P, Ctrl+Shift+arrows) | Work, because the GUI reads the keyboard itself. Ctrl+Space and a key works as well. |
+| Mouse: tabs, panes, buttons, wheel, selecting text, middle-click paste | Works. Programs that ask for the mouse (htop, vim) get it; Shift keeps it for selecting. |
+| Copy and paste | Works inside MUTHUR: what is selected is copied, Ctrl+Shift+V or the middle button pastes. There is no other program to share a clipboard with. |
+| Mouse pointer in the theme colour | Works: one arrow. The desktop's choice of pointer shapes is not built. |
+| 19 themes | Work. Text too. |
+| Own colours | A switch for colours saved in `interface.toml`. Editing them in the GUI is not built: it needs a colour picker. |
+| Typefaces (5) | Work: Share Tech Mono, Orbitron, Rajdhani, Audiowide, BIOS. |
+| Terminal profiles (6): letter size and cursor shape | Work: block, underline and bar cursors; a profile with larger or smaller letters changes the size of the cells. |
+| Layout presets (5) and borders dragged with the mouse | Work, within the same limits as the desktop's sliders. |
+| Loadouts (8) | Work. |
+| Glow | Works. |
+| Scan lines | Work. The desktop's flicker and glitch animations are not built: they would repaint the whole screen many times a second on the processor. |
+| Performance mode | Works: no glow, no scan lines, the globe stands still. |
+| Cinematic mode | Works as more contrast. |
+| Start sequence and its presets (core, BIOS, CRT, silent) | Work. Text too. |
+| Greeting after the start | Works as a line at the bottom. The panels sliding in is not built. |
+| Power menu with a countdown | Works. Text too. The desktop's full-screen shutdown animation is not built. |
+| Tabs restored at the next start | Works: the shells open in the folders they were in. Text too. |
+| Settings exported and imported | Works: `~/muthur-settings.toml`. Text too. |
+| Notes and bookmarks | Work, in the settings. Text too. |
+| Sounds and sound packs | Not built. The GUI has no sound output, and where the ten sound files come from is not settled. |
+| The three games | Not built. They are canvas programs of the desktop app and would each have to be written again. |
+| Offline map viewer (MBTiles) | Not built. It needs a reader for the map database and a decoder for its picture tiles, which the GUI does not have. |
+| Pictures in web pages | Not built, for the same reason: no picture decoder. |
+| First-run setup card | Not built. The same choices are in the settings. |
+| Offline pack tab | Not built. `muthur pack` and the assistant's `wiki` reach the packs. |
+
+## Keyboard and mouse
+
+The GUI reads the keyboard and the mouse from the kernel's input devices
+(`/dev/input/event*`) and takes the keyboard away from the console while it
+runs, so that nothing typed in MUTHUR reaches the login behind it.
+
+- **Layouts.** The 14 layouts of the on-screen keyboard are also the key maps
+  of the real one, chosen in the settings or with the button on the keyboard
+  panel. Right Alt is AltGr where the layout has a third level. Not built:
+  dead keys and compose sequences, and the Caps Lock light.
+- **Shortcuts.** It can tell Ctrl+Shift+T from Ctrl+T, which a console cannot.
+- **Other consoles.** Ctrl+Alt+F1 to F12 switch consoles, as they do on a
+  text console; coming back repaints everything.
+- **Mice.** Mice, tablets and touch screens (a touch is the left button), and
+  touchpads (a tap clicks, two fingers scroll). New devices are found within
+  two seconds of being plugged in.
+- **Permissions.** Root may read the devices. Another user needs to be in the
+  group `input`. Without that the keys come from the console as before, there
+  is no mouse, and the program says so when it ends.
+
+## Screens
+
+- Every connected screen of every graphics card is used. The first one
+  decides the size of the interface; the others show the same picture, as
+  large as fits, with black bars where the shape differs.
+- Each screen has two buffers that are swapped when the screen has finished
+  showing a frame, so nothing tears. `MUTHUR_KMS_REPORT=1 muthur-kms` prints,
+  at the end, how many frames were shown that way.
+- Only the parts of the screen that changed are painted.
+- Plugging a screen in or out while it runs is not built: start it again.
+
+## Starting it
 
 ```bash
-cd src-tauri
-cargo build --release -p muthur-kms
-# On a console of the machine itself (not in a terminal window):
-./target/release/muthur-kms
+muthur-kms                    # on a console of the machine itself
+muthur-kms --screens          # the cards, screens and input devices it finds
+muthur-kms --can-draw         # exit code 0 where it could draw; changes nothing
+muthur-kms --help             # every option
 ```
 
-It needs to be allowed to open `/dev/dri/card*`: root, the `video` group, or
-a login on the machine's own console. Options: `--font-size <pixels>`,
-`--no-glow`, `--theme <name>`, `--no-boot`. Keys are those of `muthur shell`.
+Options: `--font-size <pixels>`, `--no-glow`, `--theme <name>`, `--no-boot`.
+The keys are those of `muthur shell`, plus the shortcuts above.
 
-On a system that already shows `muthur shell` on its first screen, switch to
-the second screen with Ctrl+Alt+F2, log in and type `muthur-kms`. Leaving it
-(Ctrl+Space, `Q`, `L`) gives the text login back, and Ctrl+Alt+F1 returns to
-the first screen.
+Where it cannot draw (a terminal window, a remote login, inside kmscon or
+tmux, no graphics card, a screen held by another program) it starts the text
+interface instead and says why when that ends.
 
-`muthur-kms --screens` lists the graphics cards, their drivers and the screens
-it finds, without drawing anything:
+The renderer runs in a child process. If it crashes or is killed, the process
+that waited puts the console back to text, gives it its keyboard back and says
+so. `muthur-kms --reset-console` does the same by hand.
+
+`muthur-kms --screens` shows what it would use, without drawing:
 
 ```text
 /dev/dri/card0: driver bochs-drm
   Virtual-1: connected, 1600x900 at 75 Hz, 400x220 mm, letters of 17 pixels
+input devices:
+  keyboard (AT Translated Set 2 keyboard)
+  tablet or touch screen (QEMU QEMU USB Tablet)
+  mouse (ImExPS/2 Generic Explorer Mouse)
 ```
 
-If something goes wrong on a machine, this output says what it was tried on.
-
-Without a machine to run it on, the same drawing code can write one frame of
-the real interface into a picture:
+Without a machine to run it on, the same drawing code writes one frame of the
+real interface into a picture, optionally with a settings file:
 
 ```bash
-cargo run --release -p muthur-kms --example picture -- out.ppm 1600 900
+cd src-tauri
+cargo run --release -p muthur-kms --example picture -- out.ppm 1600 900 17 settings.toml
 ```
 
 ## What it costs
 
-Measured on 2026-12-30 with the release build, at 1600x900.
+Measured on 2026-12-30 with the release build of the prototype, at 1600x900,
+before the pictures, the second buffer for each screen and the input reading
+were added. The full GUI has not been measured yet.
 
 | | Text interface | Own renderer | Own renderer, no glow |
 |---|---|---|---|
@@ -123,54 +198,66 @@ Measured on 2026-12-30 with the release build, at 1600x900.
   in 1.5 ms. At 3840x2160: 70 ms and 4 ms. Only the parts of the screen that
   changed are painted.
 
-## What a full version still needs
+## Not proven on real hardware
 
-**Keyboard.** Keys come from the kernel's console, as for the text interface.
-Layouts therefore work as on the console (`vconsole.conf`), but the console
-cannot tell some combinations apart (Ctrl+Shift, Ctrl+Arrow), sends no key
-releases and has few dead keys. A full version reads the keyboard itself
-(evdev with xkbcommon layouts), and the mouse with it.
+Everything above was run in QEMU virtual machines without hardware
+acceleration, on QEMU's `VGA` and `bochs-display` cards. Not tried, and so not
+known:
 
-**Fonts.** One typeface is built in; it covers Latin with Czech and the like.
-Other symbols come from DejaVu, Liberation or Noto Sans Mono if they are
-installed, else they are a hollow box. Missing: fonts shipped for other
-scripts, a bold face (bold is the same letter drawn twice), marks that
-combine with a letter, right-to-left text, emoji, and sharper small letters
-(a `~` at 16 pixels looks close to a dash).
+- **Real graphics cards.** Intel, AMD and Nvidia hardware, laptops' built-in
+  panels, screens sharper than 1600 by 900, rotation, screen blanking. The
+  renderer only uses what every kernel graphics driver has (a plain buffer,
+  classic mode setting, the buffer swap), so it does not depend on a make of
+  card, but no real card has shown its picture yet.
+- **Two screens on one card.** Two cards with one screen each were run. Two
+  outputs of the same card use the same code and were not run.
+- **Real keyboards, mice, touchpads and touch screens.** QEMU's keyboard,
+  mouse and tablet were run. The touchpad and touch-screen handling is only
+  covered by tests that feed it recorded-style events.
+- **Speed.** Without acceleration the numbers only compare one build with
+  another.
+- **An installed system.** The ISO was booted, and it logs in as root. A
+  system installed from it starts the GUI the same way for the user it
+  created; that was not run.
 
-**Graphics cards.** It uses what every kernel graphics driver has (a plain
-buffer and classic mode setting) and paints on the processor, so it does not
-depend on a make of card. It was only run on QEMU's virtual card. Not tried:
-Intel, AMD and Nvidia hardware, more than one screen (it uses the first that
-is connected), plugging a screen in or out, rotation, screen blanking.
-Painting is not tied to the screen's refresh yet, so fast scrolling can tear.
-Machines whose screen has no kernel mode setting fall back to text.
+## What is still missing
 
-**Falling back to text.** Done at the start. Not done: when the screen fails
-later, and a way to choose text on purpose from `muthur shell` itself.
-
-**Permissions.** It runs as root and as an ordinary user who logged in on the
-console (the login service lets that user open the card). An ordinary user
-who came another way, for example through `su`, was not tried. Taking the
-screen through the login service itself, as desktops do, is not built.
-
-**Effects.** Only the glow is built. The globe, scan lines, smooth charts,
-pictures in web pages and icons are now possible but are not there.
-
-**Packaging.** The Arch package installs the command `muthur-kms`; the
-Debian package and the installer script do not yet. Nothing starts it at boot.
-The typeface (SIL Open Font License, `crates/muthur-kms/fonts/OFL.txt`) is the
-one the desktop edition already ships.
+- Dead keys and compose sequences; the Caps Lock light.
+- Screens plugged in or out while it runs.
+- Fonts for scripts beyond Latin with Czech and the like: other symbols come
+  from DejaVu, Liberation or Noto Sans Mono if installed, else they are a
+  hollow box. No bold face (bold is the letter drawn twice), no marks that
+  combine with a letter, no right-to-left text, no emoji.
+- Taking the screen and the input devices through the login service, as
+  desktops do, instead of needing root or the groups `video` and `input`.
+- The Debian package and `install.sh` do not install `muthur-kms`; the Arch
+  package and the ISO do.
+- `muthur-install` puts the user it creates into the group `input` only for
+  the desktop and kiosk editions. On an installed text-only system that user
+  therefore gets the GUI with the console's keys and without a mouse, until
+  `sudo usermod -aG input <user>` and a new login.
+- The features marked "Not built" in the table above.
 
 ## Testing
 
-- `crates/muthur-kms` has 28 tests that need no graphics card: cells to
-  pixels, the typeface, drawn symbols, the glow and how far it reaches, the
-  cursor, sending only what changed, colours, the backend under Ratatui, the
-  size of letters for a screen, and the process that waits for the renderer.
-- `kms.rs` talks to a real screen and has no automated test. It was run by
-  hand in a virtual machine (Arch Linux, QEMU's `VGA` device, 1600x900):
-  start sequence, shells with vim and htop, theme picker, switching to
-  another console and back, leaving (the console returns to text), the fall
-  back to text inside kmscon, a hard kill (`kill -9`: the console came back
-  as text), and all of it again as an ordinary user.
+- `crates/muthur-kms` has 79 tests that need no graphics card: cells to
+  pixels, typefaces and profiles, drawn symbols, every kind of picture, the
+  globe, the glow, scan lines, the cursor shapes, the pointer, the copy for a
+  second screen, sending only what changed, the backend under Ratatui, key
+  codes to keys in every layout, mice, tablets and touchpads from their
+  events, the size of letters for a screen, and the process that waits for
+  the renderer.
+- `crates/muthur-tui/tests/interface.rs` runs the interface on a screen of
+  pixels with real shells: the pictures it reports, mouse on tabs, panes,
+  tiles, keys and borders, wheel and selection, the globe against stand-in
+  feeds, the settings and the restored tabs.
+- `kms.rs` and the device reading in `input.rs` talk to a real machine and
+  have no automated test of their own. `distro/test-iso.sh` boots the ISO in
+  a virtual machine and checks that the GUI starts on the first screen, that
+  the console's keyboard is off while it runs, that the text interface takes
+  over when the GUI is killed, when it cannot draw and when text is chosen.
+- By hand in a virtual machine (QEMU, 1600 by 900): typing through the
+  devices, the tablet and the mouse pointer, clicks on the on-screen keys,
+  wheel, drag selection, the palette and the settings, switching to another
+  console and back, leaving, a hard kill, two graphics cards, and the German
+  layout.
