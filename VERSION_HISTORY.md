@@ -2,9 +2,14 @@
 
 Auto-generated from git log.
 
+42d742b test: pass where /bin/sh is bash, as on Arch Linux
+66e1d47 test(tui): do not depend on the folder's depth or the machine's load
+5ea0bf7 docs: auto-update generated docs [skip ci]
 c26fd71 docs: auto-update generated docs [skip ci]
 2010965 docs: auto-update generated docs [skip ci]
 4dd6db1 ci: remove the temporary repeated boot test
+ca71b1d docs: update the README line count
+c9a4bfc feat(tui): lay the text interface out like the desktop edition
 5e9cd16 docs: update README counters
 c029006 test(tui): wait for the prompt before typing or reading the cursor
 264b476 ci: temporary repeated boot test
@@ -47,8 +52,3 @@ f962ebf chore(release): prepare 0.2.0 and make the release pipeline work
 df5c748 feat(terminal): split panes
 bcd314b docs: auto-update generated docs [skip ci]
 c84a686 fix(uninstall): switch greetd off when it was only there for MUTHUR
-63fb61a docs: auto-update generated docs [skip ci]
-2bbf1cb feat(terminal): tabs come back after a restart
-cf301e8 fix(shortcuts): Ctrl+Shift+Tab in the desktop app
-f0bb75d Restore uninstall README section lost in merge
-319d965 docs: auto-update generated docs [skip ci]
