@@ -423,6 +423,12 @@ body:not(.muthur-performance) .terminal-container[data-pane='other'] {
 }
 
 /* Thin scrollbar */
+/* Tailwind has utilities with these names. Their scrollbar-width would switch
+   the ::-webkit-scrollbar rules below off. */
+.scrollbar-thin {
+  scrollbar-width: auto;
+}
+
 .scrollbar-thin::-webkit-scrollbar {
   width: 3px;
 }

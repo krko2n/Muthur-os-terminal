@@ -557,4 +557,27 @@ describe('interface', { concurrency: 6 }, () => {
     assert.deepEqual(page.failures, []);
     await page.close();
   });
+
+  test('the page shows through the terminal, and spacing and scrollbar styles apply', async () => {
+    const page = await open();
+    const found = await page.evaluate(() => {
+      const style = (selector) => getComputedStyle(document.querySelector(selector));
+      const probe = document.createElement('div');
+      probe.innerHTML = '<div class="space-y-2 p-4"><p>a</p><p>b</p></div><div class="scrollbar-thin"></div>';
+      document.body.append(probe);
+      const [spaced, thin] = probe.children;
+      return {
+        terminal: style('.xterm-scrollable-element').backgroundColor,
+        padding: getComputedStyle(spaced).paddingTop,
+        gap: spaced.children[1].offsetTop - spaced.children[0].offsetTop - spaced.children[0].offsetHeight,
+        scrollbar: getComputedStyle(thin).scrollbarWidth,
+      };
+    });
+    assert.equal(found.terminal, 'rgba(0, 0, 0, 0)', 'the terminal paints over the background');
+    assert.equal(found.padding, '16px', 'the global reset beats the padding utilities');
+    assert.equal(found.gap, 8, 'the global reset beats space-y');
+    assert.equal(found.scrollbar, 'auto', 'scrollbar-width switches the styled scrollbar off');
+    assert.deepEqual(page.failures, []);
+    await page.close();
+  });
 });
