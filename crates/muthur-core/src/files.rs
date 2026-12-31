@@ -51,13 +51,24 @@ fn validate_user_filesystem_path(raw_path: &str, require_dir: bool) -> Result<Pa
     Ok(canonical)
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FileEntry {
-    name: String,
-    path: String,
-    is_dir: bool,
-    size: u64,
-    modified: Option<u64>,
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+    pub size: u64,
+    pub modified: Option<u64>,
+}
+
+/// The order of the file manager: folders first, then by name without
+/// regard to case.
+pub fn sort_entries(entries: &mut [FileEntry]) {
+    entries.sort_by(|a, b| {
+        b.is_dir
+            .cmp(&a.is_dir)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.name.cmp(&b.name))
+    });
 }
 
 fn read_entries(path: &Path, show_hidden: bool) -> std::io::Result<Vec<FileEntry>> {
@@ -101,10 +112,10 @@ pub async fn list_directory(
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionInfo {
-    user: String,
-    home: String,
+    pub user: String,
+    pub home: String,
     /// Set when MUTHUR was started from a certain folder in a terminal.
-    launch_folder: Option<String>,
+    pub launch_folder: Option<String>,
 }
 
 pub fn get_session_info() -> SessionInfo {

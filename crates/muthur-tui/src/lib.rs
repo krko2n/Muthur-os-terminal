@@ -9,19 +9,28 @@
 //! - [`keys`]: what a key press means, and how keys reach a shell
 //! - [`screen`]: the terminal emulator behind every pane
 //! - [`panels`], [`ui`]: what is drawn around the shells
-//! - [`theme`]: colours and symbols for kmscon and for the plain console
+//! - [`ask`], [`files`], [`web`]: the assistant, the file manager, web tabs
+//! - [`boot`]: the start sequence
+//! - [`theme`]: the themes, and colours and symbols for kmscon and for the
+//!   plain console
 //! - [`app`]: the state of it all, driven by events
 
 pub mod app;
+pub mod ask;
+pub mod boot;
+pub mod files;
 pub mod keys;
 pub mod layout;
 pub mod panels;
 pub mod screen;
 pub mod terminal;
+pub mod text;
 pub mod theme;
 pub mod ui;
+pub mod web;
 
-use app::{App, AppEvent};
+use app::{App, AppEvent, Setup};
+use keys::PowerAction;
 use ratatui_core::layout::Rect;
 use ratatui_core::terminal::Terminal;
 use ratatui_crossterm::crossterm::event;
@@ -29,10 +38,11 @@ use ratatui_crossterm::CrosstermBackend;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 use std::io::{self, BufWriter, IsTerminal};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use terminal::TerminalGuard;
-use theme::{Capabilities, ColorDepth, GlyphSet};
+use theme::{theme_by_id, Capabilities, ColorDepth, GlyphSet, Theme};
 
 /// The screen is redrawn at most this often, however fast shells print.
 const FRAME: Duration = Duration::from_millis(16);
@@ -45,6 +55,34 @@ const QUEUED_EVENTS: usize = 64;
 pub struct Options {
     pub colors: Option<ColorDepth>,
     pub glyphs: Option<GlyphSet>,
+    /// The theme for this run; `None` is the one chosen in the interface.
+    pub theme: Option<Theme>,
+    /// Start without the start sequence.
+    pub no_boot: bool,
+}
+
+/// Where the interface keeps what was chosen in it: beside the settings the
+/// user writes, in a file of its own so that those are never rewritten.
+pub fn settings_path() -> PathBuf {
+    muthur_core::config::config_path().with_file_name("interface.toml")
+}
+
+/// The theme named in the interface's own settings, if there is one.
+pub fn saved_theme(path: &Path) -> Option<Theme> {
+    let text = std::fs::read_to_string(path).ok()?;
+    text.lines().find_map(|line| {
+        let (name, value) = line.split_once('=')?;
+        (name.trim() == "theme").then(|| theme_by_id(value.trim().trim_matches('"')))?
+    })
+}
+
+/// Writes the chosen theme to the interface's own settings.
+pub fn save_theme(path: &Path, id: &str) -> Result<(), String> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+    }
+    let text = format!("# Written by muthur shell.\ntheme = \"{id}\"\n");
+    std::fs::write(path, text).map_err(|error| error.to_string())
 }
 
 /// Time until the clock shows the next second.
@@ -79,7 +117,23 @@ pub fn run(options: Options) -> io::Result<()> {
     let mut terminal = Terminal::new(CrosstermBackend::new(output))?;
     let size = terminal.size()?;
     let screen = Rect::new(0, 0, size.width, size.height);
-    let mut app = App::new(events.clone(), capabilities, screen).map_err(io::Error::other)?;
+    let settings = settings_path();
+    let setup = Setup {
+        theme: options
+            .theme
+            .or_else(|| saved_theme(&settings))
+            .unwrap_or(theme::MOTHER),
+        boot: !options.no_boot,
+        power: Box::new(|action| {
+            muthur_core::power::power_action(match action {
+                PowerAction::Off => "poweroff",
+                PowerAction::Restart => "reboot",
+            })
+        }),
+        settings: Some(settings),
+        ..Setup::new(capabilities)
+    };
+    let mut app = App::new(events.clone(), setup, screen).map_err(io::Error::other)?;
 
     let stop = events.clone();
     std::thread::spawn(move || {
@@ -109,6 +163,8 @@ pub fn run(options: Options) -> io::Result<()> {
             next_tick = now + until_next_second();
             changed = true;
         }
+        // The start sequence and a countdown move without any event.
+        let moving = app.advance(now);
         let held = app.finish_overdue_updates(now);
         let draw_at = drawn_at.map_or(now, |at| at + FRAME);
         if changed && now >= draw_at {
@@ -127,8 +183,8 @@ pub fn run(options: Options) -> io::Result<()> {
         if changed {
             wake = wake.min(draw_at);
         }
-        if let Some(held) = held {
-            wake = wake.min(held);
+        for due in [held, moving].into_iter().flatten() {
+            wake = wake.min(due);
             changed = true;
         }
         match queue.recv_timeout(wake.saturating_duration_since(Instant::now())) {

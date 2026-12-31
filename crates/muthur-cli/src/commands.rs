@@ -8,7 +8,7 @@ use muthur_core::paths::{pack_dirs, pack_roots};
 use muthur_core::permissions::render_known_permissions;
 use muthur_core::text::{pad_end, trim};
 use muthur_core::{config, status, wiki};
-use muthur_tui::theme::{ColorDepth, GlyphSet};
+use muthur_tui::theme::{theme_by_id, ColorDepth, GlyphSet, THEMES};
 use std::io;
 use std::path::Path;
 
@@ -33,19 +33,23 @@ Usage:
 
 const SHELL_USAGE: &str = "muthur shell
 
-The full-screen text interface: real shells in tabs and split panes, with live
-system and network panels. It runs on a console or in any terminal and needs
-no desktop.
+The full-screen text interface, laid out like the desktop edition: real shells
+in tabs and split panes, the system panel, the network, the assistant, the
+file manager and web pages as text. It runs on a console or in any terminal
+and needs no desktop.
 
 Usage:
   muthur shell                      start it
+  muthur shell --theme <name>           theme for this run (see below)
+  muthur shell --no-boot                skip the start sequence
   muthur shell --colors <16|256|full>   colours to use instead of the detected ones
   muthur shell --glyphs <plain|rich>    plain draws with console-font symbols only
 
 Keys: Ctrl+Space opens the commands, the next key picks one.
   T new tab        W close            N P next, previous tab   1-9 go to tab
   D split right    S split down       Arrows other pane        R resize
-  PgUp scroll back B panels on, off   Q quit                   Esc cancel
+  PgUp scroll back A ask the AI       F file manager           G web tab
+  B panels on, off M theme            Q power menu             Esc cancel
   Ctrl+Space twice sends Ctrl+Space to the program in the pane.";
 
 const WIKI_USAGE: &str = "muthur wiki
@@ -77,11 +81,34 @@ fn unreadable(error: io::Error) -> Reply {
 /// Starts the full-screen interface and returns when it ends.
 pub fn shell(args: &[String]) -> Reply {
     let mut options = muthur_tui::Options::default();
+    let themes = || {
+        let names: Vec<&str> = THEMES.iter().map(|theme| theme.id).collect();
+        names.join(" ")
+    };
     let mut args = args.iter().map(String::as_str);
     while let Some(arg) = args.next() {
+        match arg {
+            "--help" | "-h" => return Reply::ok(format!("{SHELL_USAGE}\n\nThemes: {}", themes())),
+            "--no-boot" => {
+                options.no_boot = true;
+                continue;
+            }
+            _ => {}
+        }
         let value = args.next();
         match (arg, value) {
-            ("--help" | "-h", _) => return Reply::ok(SHELL_USAGE),
+            ("--theme", Some(name)) => match theme_by_id(name) {
+                Some(theme) => options.theme = Some(theme),
+                None => {
+                    return Reply::error(format!(
+                        "muthur shell: there is no theme \"{name}\". Themes: {}",
+                        themes()
+                    ))
+                }
+            },
+            ("--theme", None) => {
+                return Reply::error(format!("muthur shell: --theme needs a name: {}", themes()))
+            }
             ("--colors", Some("16")) => options.colors = Some(ColorDepth::Ansi16),
             ("--colors", Some("256")) => options.colors = Some(ColorDepth::Ansi256),
             ("--colors", Some("full")) => options.colors = Some(ColorDepth::TrueColor),

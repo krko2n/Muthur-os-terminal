@@ -11,7 +11,24 @@ use ratatui_crossterm::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyMo
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Confirm {
     ClosePane,
-    Quit,
+}
+
+/// What the power menu can do to the machine.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PowerAction {
+    Off,
+    Restart,
+}
+
+/// A step in the theme picker.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThemeStep {
+    Previous,
+    Next,
+    /// Keep the theme that is shown.
+    Keep,
+    /// Back to the theme from before the picker.
+    Revert,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -27,6 +44,12 @@ pub enum Mode {
     Scroll,
     /// Waiting for y or n.
     Confirm(Confirm),
+    /// The power menu: leave, power off or restart.
+    Power,
+    /// The machine is about to be powered off or restarted; any key stops it.
+    Countdown(PowerAction),
+    /// The arrows try the themes.
+    Themes,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,13 +80,26 @@ pub enum Action {
     Resize(Side),
     Scroll(ScrollBy),
     TogglePanels,
-    Quit,
+    /// Type into the assistant panel.
+    Ask,
+    /// Use the file manager.
+    Files,
+    /// Open a web tab.
+    Web,
+    /// The theme picker was opened.
+    OpenThemes,
+    Theme(ThemeStep),
+    /// Leave MUTHUR; the shells are closed.
+    Leave,
+    /// Count down to a power action.
+    Countdown(PowerAction),
+    CancelCountdown,
     /// The answer to a question was yes.
     Confirmed(Confirm),
 }
 
 /// One line of the key help: the key and what it does.
-pub const COMMANDS: [(&str, &str); 12] = [
+pub const COMMANDS: [(&str, &str); 16] = [
     ("T", "new tab"),
     ("W", "close"),
     ("N P", "next, previous tab"),
@@ -73,8 +109,12 @@ pub const COMMANDS: [(&str, &str); 12] = [
     ("Arrows", "other pane"),
     ("R", "resize"),
     ("PgUp", "scroll back"),
+    ("A", "ask AI"),
+    ("F", "files"),
+    ("G", "web tab"),
     ("B", "panels"),
-    ("Q", "quit"),
+    ("M", "theme"),
+    ("Q", "power"),
     ("Esc", "cancel"),
 ];
 
@@ -145,6 +185,34 @@ impl Keys {
                     _ => Action::None,
                 }
             }
+            Mode::Power => {
+                self.mode = Mode::Normal;
+                let action = match key.code {
+                    KeyCode::Char('l' | 'L') => return Action::Leave,
+                    KeyCode::Char('p' | 'P') => PowerAction::Off,
+                    KeyCode::Char('r' | 'R') => PowerAction::Restart,
+                    _ => return Action::None,
+                };
+                self.mode = Mode::Countdown(action);
+                Action::Countdown(action)
+            }
+            Mode::Countdown(_) => {
+                self.mode = Mode::Normal;
+                Action::CancelCountdown
+            }
+            Mode::Themes => match key.code {
+                KeyCode::Left | KeyCode::Up => Action::Theme(ThemeStep::Previous),
+                KeyCode::Right | KeyCode::Down => Action::Theme(ThemeStep::Next),
+                KeyCode::Enter => {
+                    self.mode = Mode::Normal;
+                    Action::Theme(ThemeStep::Keep)
+                }
+                KeyCode::Esc | KeyCode::Char('q') => {
+                    self.mode = Mode::Normal;
+                    Action::Theme(ThemeStep::Revert)
+                }
+                _ => Action::None,
+            },
         }
     }
 
@@ -165,7 +233,17 @@ impl Keys {
                 'd' => Action::SplitRight,
                 's' => Action::SplitDown,
                 'b' => Action::TogglePanels,
-                'q' => Action::Quit,
+                'a' => Action::Ask,
+                'f' => Action::Files,
+                'g' => Action::Web,
+                'm' => {
+                    self.mode = Mode::Themes;
+                    Action::OpenThemes
+                }
+                'q' => {
+                    self.mode = Mode::Power;
+                    Action::None
+                }
                 'r' => {
                     self.mode = Mode::Resize;
                     Action::None
@@ -351,7 +429,9 @@ mod tests {
             (letter('d'), Action::SplitRight),
             (letter('s'), Action::SplitDown),
             (letter('b'), Action::TogglePanels),
-            (letter('q'), Action::Quit),
+            (letter('a'), Action::Ask),
+            (letter('F'), Action::Files),
+            (letter('g'), Action::Web),
             (key(KeyCode::Left), Action::Focus(Side::Left)),
             (key(KeyCode::Down), Action::Focus(Side::Down)),
             (letter('x'), Action::None),
@@ -429,16 +509,76 @@ mod tests {
     }
 
     #[test]
+    fn the_power_menu_leaves_at_once_and_counts_down_to_the_rest() {
+        assert_eq!(command(letter('q')), (Action::None, Mode::Power));
+        let power = |pressed| {
+            let mut keys = Keys { mode: Mode::Power };
+            (keys.press(pressed), keys.mode)
+        };
+        assert_eq!(power(letter('l')), (Action::Leave, Mode::Normal));
+        assert_eq!(
+            power(letter('P')),
+            (
+                Action::Countdown(PowerAction::Off),
+                Mode::Countdown(PowerAction::Off)
+            )
+        );
+        assert_eq!(
+            power(letter('r')),
+            (
+                Action::Countdown(PowerAction::Restart),
+                Mode::Countdown(PowerAction::Restart)
+            )
+        );
+        // Anything else closes the menu, and any key stops a countdown.
+        for pressed in [letter('y'), key(KeyCode::Enter), key(KeyCode::Esc)] {
+            assert_eq!(power(pressed), (Action::None, Mode::Normal));
+            let mut keys = Keys {
+                mode: Mode::Countdown(PowerAction::Off),
+            };
+            assert_eq!(keys.press(pressed), Action::CancelCountdown);
+            assert_eq!(keys.mode, Mode::Normal);
+        }
+    }
+
+    #[test]
+    fn the_theme_picker_keeps_the_arrows_until_a_choice_is_made() {
+        assert_eq!(command(letter('m')), (Action::OpenThemes, Mode::Themes));
+        let mut keys = Keys { mode: Mode::Themes };
+        assert_eq!(
+            keys.press(key(KeyCode::Right)),
+            Action::Theme(ThemeStep::Next)
+        );
+        assert_eq!(
+            keys.press(key(KeyCode::Up)),
+            Action::Theme(ThemeStep::Previous)
+        );
+        assert_eq!(keys.press(letter('x')), Action::None);
+        assert_eq!(keys.mode, Mode::Themes);
+        assert_eq!(
+            keys.press(key(KeyCode::Enter)),
+            Action::Theme(ThemeStep::Keep)
+        );
+        assert_eq!(keys.mode, Mode::Normal);
+        keys.mode = Mode::Themes;
+        assert_eq!(
+            keys.press(key(KeyCode::Esc)),
+            Action::Theme(ThemeStep::Revert)
+        );
+        assert_eq!(keys.mode, Mode::Normal);
+    }
+
+    #[test]
     fn only_y_confirms() {
         for (pressed, action) in [
-            (letter('y'), Action::Confirmed(Confirm::Quit)),
-            (letter('Y'), Action::Confirmed(Confirm::Quit)),
+            (letter('y'), Action::Confirmed(Confirm::ClosePane)),
+            (letter('Y'), Action::Confirmed(Confirm::ClosePane)),
             (letter('n'), Action::None),
             (key(KeyCode::Enter), Action::None),
             (key(KeyCode::Esc), Action::None),
         ] {
             let mut keys = Keys {
-                mode: Mode::Confirm(Confirm::Quit),
+                mode: Mode::Confirm(Confirm::ClosePane),
             };
             assert_eq!(keys.press(pressed), action, "{pressed:?}");
             assert_eq!(keys.mode, Mode::Normal);

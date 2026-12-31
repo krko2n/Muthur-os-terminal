@@ -49,8 +49,8 @@ Goal: `muthur` works from a TTY after install, with no display server.
   (`crates/muthur-core`) shared by the desktop app and the native `muthur`
   program (`crates/muthur-cli`).
 - [x] `muthur shell`: the full-screen text interface (shells in tabs and split
-  panes, system panels), see [TEXT_INTERFACE.md](TEXT_INTERFACE.md). First
-  version; AI, file and web panels come later.
+  panes, system panels), see [TEXT_INTERFACE.md](TEXT_INTERFACE.md). The
+  assistant, the file manager, web tabs, themes and the start sequence are in.
 - [x] The terminal-only ISO and systems installed from it open `muthur shell`
   on the first screen.
 - [x] The Debian and Arch packages and the live ISO ship the native program.

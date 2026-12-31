@@ -88,21 +88,224 @@ impl Capabilities {
 /// The colours of one MUTHUR theme, as the desktop edition names them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Theme {
+    /// The name in settings and on the command line.
+    pub id: &'static str,
+    /// The name on the screen.
+    pub label: &'static str,
     pub accent: Rgb,
     pub background: Rgb,
     pub text: Rgb,
+    /// Green, orange and red of readings: fine, worth a look, dangerous.
+    pub ok: Rgb,
     pub warn: Rgb,
     pub danger: Rgb,
 }
 
+/// The themes of the desktop edition, in its order. The status colours are
+/// what its `getStatusColors` gives for each of them.
+pub const THEMES: [Theme; 19] = [
+    Theme {
+        id: "mother",
+        label: "MOTHER",
+        accent: Rgb(0x00, 0xff, 0x41),
+        background: Rgb(0x05, 0x08, 0x0d),
+        text: Rgb(0xaa, 0xcf, 0xd1),
+        ok: Rgb(0x00, 0xff, 0x41),
+        warn: Rgb(0xff, 0xb1, 0x3b),
+        danger: Rgb(0xff, 0x3b, 0x53),
+    },
+    Theme {
+        id: "terminal",
+        label: "GREEN TERMINAL",
+        accent: Rgb(0x00, 0xff, 0x41),
+        background: Rgb(0x00, 0x00, 0x00),
+        text: Rgb(0x7d, 0xff, 0x9a),
+        ok: Rgb(0x00, 0xff, 0x41),
+        warn: Rgb(0xff, 0xb0, 0x00),
+        danger: Rgb(0xff, 0x30, 0x30),
+    },
+    Theme {
+        id: "greyops",
+        label: "GREY OPS",
+        accent: Rgb(0xb4, 0xba, 0xc0),
+        background: Rgb(0x0a, 0x0b, 0x0c),
+        text: Rgb(0xd5, 0xd9, 0xdd),
+        ok: Rgb(0x30, 0xd1, 0x58),
+        warn: Rgb(0xff, 0x9f, 0x0a),
+        danger: Rgb(0xff, 0x3b, 0x30),
+    },
+    Theme {
+        id: "amber",
+        label: "AMBER",
+        accent: Rgb(0xff, 0xb1, 0x3b),
+        background: Rgb(0x07, 0x07, 0x05),
+        text: Rgb(0xf0, 0xd2, 0xa0),
+        ok: Rgb(0x3d, 0xdc, 0x68),
+        warn: Rgb(0xff, 0xb1, 0x3b),
+        danger: Rgb(0xff, 0x4d, 0x2f),
+    },
+    Theme {
+        id: "cryo",
+        label: "CRYO",
+        accent: Rgb(0x48, 0xdd, 0xff),
+        background: Rgb(0x03, 0x09, 0x0d),
+        text: Rgb(0xbc, 0xef, 0xff),
+        ok: Rgb(0x3d, 0xdc, 0x68),
+        warn: Rgb(0xff, 0xb1, 0x3b),
+        danger: Rgb(0xff, 0x4b, 0x6a),
+    },
+    Theme {
+        id: "surgical",
+        label: "SURGICAL",
+        accent: Rgb(0x98, 0xff, 0xd3),
+        background: Rgb(0x04, 0x10, 0x0d),
+        text: Rgb(0xdc, 0xff, 0xf1),
+        ok: Rgb(0x98, 0xff, 0xd3),
+        warn: Rgb(0xff, 0xb1, 0x3b),
+        danger: Rgb(0xff, 0x55, 0x70),
+    },
+    Theme {
+        id: "noir",
+        label: "NOIR",
+        accent: Rgb(0xf6, 0xf1, 0xdc),
+        background: Rgb(0x05, 0x05, 0x05),
+        text: Rgb(0xd4, 0xd0, 0xbd),
+        ok: Rgb(0x3d, 0xdc, 0x68),
+        warn: Rgb(0xff, 0xb1, 0x3b),
+        danger: Rgb(0xff, 0x36, 0x4f),
+    },
+    Theme {
+        id: "bios",
+        label: "BIOS BLUE",
+        accent: Rgb(0xf6, 0xf4, 0xdf),
+        background: Rgb(0x00, 0x1a, 0xa8),
+        text: Rgb(0xc8, 0xf7, 0xff),
+        ok: Rgb(0x7d, 0xff, 0x9a),
+        warn: Rgb(0xff, 0xc9, 0x4d),
+        danger: Rgb(0xff, 0x7a, 0x85),
+    },
+    Theme {
+        id: "crt",
+        label: "CRT REC",
+        accent: Rgb(0x39, 0xff, 0x14),
+        background: Rgb(0x02, 0x07, 0x03),
+        text: Rgb(0x70, 0xd5, 0x5e),
+        ok: Rgb(0x39, 0xff, 0x14),
+        warn: Rgb(0xff, 0xb1, 0x3b),
+        danger: Rgb(0xff, 0x3b, 0x3b),
+    },
+    Theme {
+        id: "phosphor",
+        label: "PHOSPHOR",
+        accent: Rgb(0xa7, 0xff, 0x5c),
+        background: Rgb(0x06, 0x08, 0x05),
+        text: Rgb(0xd5, 0xff, 0xbe),
+        ok: Rgb(0xa7, 0xff, 0x5c),
+        warn: Rgb(0xff, 0xb1, 0x3b),
+        danger: Rgb(0xff, 0x3b, 0x3b),
+    },
+    Theme {
+        id: "oxide",
+        label: "OXIDE RED",
+        accent: Rgb(0xff, 0x49, 0x3f),
+        background: Rgb(0x0a, 0x05, 0x05),
+        text: Rgb(0xff, 0xd8, 0xca),
+        ok: Rgb(0x3d, 0xdc, 0x68),
+        warn: Rgb(0xff, 0xb1, 0x3b),
+        danger: Rgb(0xff, 0x3b, 0x3b),
+    },
+    Theme {
+        id: "void",
+        label: "VOID CYAN",
+        accent: Rgb(0x7d, 0xf6, 0xff),
+        background: Rgb(0x05, 0x07, 0x0d),
+        text: Rgb(0xd7, 0xf3, 0xff),
+        ok: Rgb(0x3d, 0xdc, 0x68),
+        warn: Rgb(0xff, 0xb1, 0x3b),
+        danger: Rgb(0xff, 0x4d, 0x8b),
+    },
+    Theme {
+        id: "field",
+        label: "FIELD KIT",
+        accent: Rgb(0xc7, 0xf3, 0x6a),
+        background: Rgb(0x06, 0x09, 0x05),
+        text: Rgb(0xdc, 0xe8, 0xb2),
+        ok: Rgb(0x3d, 0xdc, 0x68),
+        warn: Rgb(0xff, 0xb1, 0x3b),
+        danger: Rgb(0xff, 0x3b, 0x3b),
+    },
+    Theme {
+        id: "hazmat",
+        label: "HAZMAT",
+        accent: Rgb(0xff, 0xe4, 0x5c),
+        background: Rgb(0x08, 0x08, 0x02),
+        text: Rgb(0xff, 0xf2, 0xb5),
+        ok: Rgb(0x3d, 0xdc, 0x68),
+        warn: Rgb(0xff, 0xb1, 0x3b),
+        danger: Rgb(0xff, 0x49, 0x3f),
+    },
+    Theme {
+        id: "medbay",
+        label: "MEDBAY",
+        accent: Rgb(0xb6, 0xff, 0xf2),
+        background: Rgb(0x03, 0x0a, 0x0c),
+        text: Rgb(0xe9, 0xff, 0xfb),
+        ok: Rgb(0x3d, 0xdc, 0x68),
+        warn: Rgb(0xff, 0xb1, 0x3b),
+        danger: Rgb(0xff, 0x55, 0x70),
+    },
+    Theme {
+        id: "deepsea",
+        label: "DEEP SEA",
+        accent: Rgb(0x67, 0xc7, 0xff),
+        background: Rgb(0x02, 0x07, 0x0f),
+        text: Rgb(0xcf, 0xe8, 0xff),
+        ok: Rgb(0x3d, 0xdc, 0x68),
+        warn: Rgb(0xff, 0xb1, 0x3b),
+        danger: Rgb(0xff, 0x3b, 0x3b),
+    },
+    Theme {
+        id: "signal",
+        label: "SIGNAL RED",
+        accent: Rgb(0xff, 0x6b, 0x4a),
+        background: Rgb(0x09, 0x05, 0x04),
+        text: Rgb(0xff, 0xd8, 0xce),
+        ok: Rgb(0x3d, 0xdc, 0x68),
+        warn: Rgb(0xff, 0xb1, 0x3b),
+        danger: Rgb(0xff, 0x3b, 0x3b),
+    },
+    Theme {
+        id: "phantom",
+        label: "PHANTOM",
+        accent: Rgb(0x00, 0xf0, 0xff),
+        background: Rgb(0x0a, 0x0e, 0x17),
+        text: Rgb(0xd8, 0xee, 0xf4),
+        ok: Rgb(0x3d, 0xdc, 0x68),
+        warn: Rgb(0xff, 0xb1, 0x3b),
+        danger: Rgb(0xff, 0x3b, 0x6e),
+    },
+    Theme {
+        id: "neon",
+        label: "NEON",
+        accent: Rgb(0xff, 0x2d, 0x6b),
+        background: Rgb(0x05, 0x05, 0x08),
+        text: Rgb(0xf0, 0xea, 0xf8),
+        ok: Rgb(0x3d, 0xdc, 0x68),
+        warn: Rgb(0xff, 0xb1, 0x3b),
+        danger: Rgb(0xff, 0x3b, 0x3b),
+    },
+];
+
 /// MOTHER, the main theme: green on near-black.
-pub const MOTHER: Theme = Theme {
-    accent: Rgb(0x00, 0xff, 0x41),
-    background: Rgb(0x05, 0x08, 0x0d),
-    text: Rgb(0xaa, 0xcf, 0xd1),
-    warn: Rgb(0xff, 0xb1, 0x3b),
-    danger: Rgb(0xff, 0x3b, 0x53),
-};
+pub const MOTHER: Theme = THEMES[0];
+
+/// The theme with this id, whatever the case of the letters.
+pub fn theme_by_id(id: &str) -> Option<Theme> {
+    THEMES
+        .iter()
+        .find(|theme| theme.id.eq_ignore_ascii_case(id.trim()))
+        .copied()
+}
 
 /// What a piece of the interface is, which decides its colour.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -111,10 +314,12 @@ pub enum Role {
     Text,
     /// Names of values, and anything that should stay in the background.
     Label,
-    /// The theme colour: what is active or fine.
+    /// The theme colour: what is active.
     Accent,
     /// Lines, headings and what is inactive.
     AccentDim,
+    /// A reading that is fine.
+    Ok,
     Warn,
     Danger,
     /// Dark text on the theme colour: the active tab and pane.
@@ -200,16 +405,68 @@ pub struct CellAttributes {
     pub inverse: bool,
 }
 
+/// The numbers of the console colours that stand for a theme.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ConsoleRoles {
+    /// `None` is the console's own black.
+    background: Option<u8>,
+    text: u8,
+    label: u8,
+    accent: u8,
+    accent_dim: u8,
+    ok: u8,
+    warn: u8,
+    danger: u8,
+}
+
+impl ConsoleRoles {
+    /// The nearest colour is not always the readable one, so each role looks
+    /// in its own part of the 16: values among the bright colours, what
+    /// stays in the background among the dark ones.
+    fn of(theme: &Theme) -> ConsoleRoles {
+        let bright = |color: Rgb| nearest(color, 9..16);
+        let background = Some(nearest(theme.background, 0..8)).filter(|index| *index != 0);
+        let accent = bright(theme.accent);
+        // The tint of the text decides the colour of labels; text without a
+        // tint gets grey labels and white values.
+        let Rgb(red, green, blue) = theme.text;
+        let low = red.min(green).min(blue);
+        let chroma = red.max(green).max(blue) - low;
+        let (text, label) = if chroma < 24 {
+            (15, 7)
+        } else {
+            let pure = |channel: u8| (u32::from(channel - low) * 170 / u32::from(chroma)) as u8;
+            let tint = nearest(Rgb(pure(red), pure(green), pure(blue)), 1..7);
+            (7, tint)
+        };
+        ConsoleRoles {
+            background,
+            text,
+            label: if Some(label) == background { 7 } else { label },
+            accent,
+            accent_dim: accent - 8,
+            ok: bright(theme.ok),
+            warn: bright(theme.warn),
+            danger: bright(theme.danger),
+        }
+    }
+}
+
 /// Turns roles and cell colours into what the screen can show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette {
     pub theme: Theme,
     pub depth: ColorDepth,
+    console: ConsoleRoles,
 }
 
 impl Palette {
     pub fn new(theme: Theme, depth: ColorDepth) -> Self {
-        Palette { theme, depth }
+        Palette {
+            theme,
+            depth,
+            console: ConsoleRoles::of(&theme),
+        }
     }
 
     fn label(&self) -> Rgb {
@@ -233,7 +490,7 @@ impl Palette {
     /// number can name.
     pub fn background(&self) -> Color {
         match self.depth {
-            ColorDepth::Ansi16 => Color::Reset,
+            ColorDepth::Ansi16 => self.console.background.map_or(Color::Reset, Color::Indexed),
             _ => self.rgb(self.theme.background),
         }
     }
@@ -241,22 +498,34 @@ impl Palette {
     pub fn style(&self, role: Role) -> Style {
         let base = Style::new().bg(self.background());
         if self.depth == ColorDepth::Ansi16 {
-            // Chosen by hand: the nearest colour is not always the readable one.
-            return match role {
-                Role::Text => base.fg(Color::Indexed(7)),
-                Role::Label => base.fg(Color::Indexed(6)),
-                Role::Accent => base.fg(Color::Indexed(10)),
-                Role::AccentDim => base.fg(Color::Indexed(2)),
-                Role::Warn => base.fg(Color::Indexed(11)),
-                Role::Danger => base.fg(Color::Indexed(9)),
-                Role::Selected => Style::new().fg(Color::Indexed(0)).bg(Color::Indexed(2)),
+            let console = &self.console;
+            let number = match role {
+                Role::Text => console.text,
+                Role::Label => console.label,
+                Role::Accent => console.accent,
+                Role::AccentDim => console.accent_dim,
+                Role::Ok => console.ok,
+                Role::Warn => console.warn,
+                Role::Danger => console.danger,
+                Role::Selected => {
+                    // A background has to be one of the dark colours.
+                    let fill = match console.accent_dim {
+                        fill if Some(fill) == console.background => 7,
+                        fill => fill,
+                    };
+                    return Style::new()
+                        .fg(Color::Indexed(console.background.unwrap_or(0)))
+                        .bg(Color::Indexed(fill));
+                }
             };
+            return base.fg(Color::Indexed(number));
         }
         match role {
             Role::Text => base.fg(self.rgb(self.theme.text)),
             Role::Label => base.fg(self.rgb(self.label())),
             Role::Accent => base.fg(self.rgb(self.theme.accent)),
             Role::AccentDim => base.fg(self.rgb(self.accent_dim())),
+            Role::Ok => base.fg(self.rgb(self.theme.ok)),
             Role::Warn => base.fg(self.rgb(self.theme.warn)),
             Role::Danger => base.fg(self.rgb(self.theme.danger)),
             Role::Selected => Style::new()
@@ -328,7 +597,7 @@ impl Palette {
             };
         }
         let background = match bg {
-            Resolved::Rgb(color) if color == self.theme.background => Color::Reset,
+            Resolved::Rgb(color) if color == self.theme.background => self.background(),
             _ => Color::Indexed(background),
         };
         Style::new().fg(Color::Indexed(text)).bg(background)
@@ -371,6 +640,7 @@ impl Resolved {
 /// The symbols the interface draws with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Glyphs {
+    pub set: GlyphSet,
     pub horizontal: &'static str,
     pub vertical: &'static str,
     pub bar_full: &'static str,
@@ -381,6 +651,8 @@ pub struct Glyphs {
     pub up: &'static str,
     /// Marks text that was cut short.
     pub more: &'static str,
+    /// A lit and an unlit dot of the memory field.
+    pub dots: [&'static str; 2],
 }
 
 impl Glyphs {
@@ -395,6 +667,7 @@ impl Glyphs {
 /// What the console fonts have in common, the Latin-2 ones included: those
 /// make room for accented letters by dropping the half blocks.
 const PLAIN: Glyphs = Glyphs {
+    set: GlyphSet::Plain,
     horizontal: "─",
     vertical: "│",
     bar_full: "█",
@@ -403,9 +676,11 @@ const PLAIN: Glyphs = Glyphs {
     down: "↓",
     up: "↑",
     more: "~",
+    dots: ["█", "░"],
 };
 
 const RICH: Glyphs = Glyphs {
+    set: GlyphSet::Rich,
     horizontal: "─",
     vertical: "│",
     bar_full: "█",
@@ -414,6 +689,7 @@ const RICH: Glyphs = Glyphs {
     down: "↓",
     up: "↑",
     more: "…",
+    dots: ["■", "·"],
 };
 
 #[cfg(test)]
@@ -459,6 +735,87 @@ mod tests {
         // 47 is #00ff5f, the nearest of the 256.
         assert_eq!(accent(ColorDepth::Ansi256), Some(Color::Indexed(47)));
         assert_eq!(accent(ColorDepth::Ansi16), Some(Color::Indexed(10)));
+    }
+
+    #[test]
+    fn every_theme_of_the_desktop_edition_is_there_under_its_name() {
+        assert_eq!(THEMES.len(), 19);
+        assert_eq!(MOTHER.id, "mother");
+        for (index, theme) in THEMES.iter().enumerate() {
+            assert_eq!(theme_by_id(theme.id), Some(*theme));
+            assert!(!theme.label.is_empty());
+            assert!(
+                THEMES[..index].iter().all(|other| other.id != theme.id),
+                "{} is there twice",
+                theme.id
+            );
+            // On a 24-bit screen a theme has exactly its colours.
+            let palette = Palette::new(*theme, ColorDepth::TrueColor);
+            let Rgb(red, green, blue) = theme.accent;
+            assert_eq!(
+                palette.style(Role::Accent).fg,
+                Some(Color::Rgb(red, green, blue))
+            );
+            let Rgb(red, green, blue) = theme.background;
+            assert_eq!(palette.background(), Color::Rgb(red, green, blue));
+        }
+        assert_eq!(theme_by_id(" Amber "), theme_by_id("amber"));
+        assert_eq!(theme_by_id("pink"), None);
+    }
+
+    #[test]
+    fn every_theme_stays_readable_in_the_16_colours_of_the_console() {
+        let number = |color: Option<Color>| match color {
+            Some(Color::Indexed(index)) => index,
+            Some(Color::Reset) => 0,
+            other => panic!("not a console colour: {other:?}"),
+        };
+        for theme in THEMES {
+            let palette = Palette::new(theme, ColorDepth::Ansi16);
+            let background = number(Some(palette.background()));
+            assert!(background < 8, "{}: background {background}", theme.id);
+            for role in [
+                Role::Text,
+                Role::Label,
+                Role::Accent,
+                Role::AccentDim,
+                Role::Ok,
+                Role::Warn,
+                Role::Danger,
+            ] {
+                let style = palette.style(role);
+                assert!(number(style.fg) < 16);
+                assert_ne!(
+                    number(style.fg),
+                    background,
+                    "{}: {role:?} has the colour of the background",
+                    theme.id
+                );
+                assert_eq!(number(style.bg), background, "{}: {role:?}", theme.id);
+                assert_eq!(style.add_modifier, Modifier::empty());
+            }
+            let selected = palette.style(Role::Selected);
+            assert!(number(selected.bg) < 8, "{}", theme.id);
+            assert_ne!(number(selected.fg), number(selected.bg), "{}", theme.id);
+            assert_ne!(
+                number(selected.bg),
+                background,
+                "{}: what is selected does not stand out",
+                theme.id
+            );
+        }
+        // Themes are told apart there as far as 16 colours allow.
+        let accents: std::collections::HashSet<u8> = THEMES
+            .iter()
+            .map(|theme| {
+                number(
+                    Palette::new(*theme, ColorDepth::Ansi16)
+                        .style(Role::Accent)
+                        .fg,
+                )
+            })
+            .collect();
+        assert!(accents.len() >= 5, "{accents:?}");
     }
 
     #[test]

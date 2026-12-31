@@ -24,10 +24,10 @@ struct OllamaResponse {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct OfflineWikiHit {
-    title: String,
-    source: String,
-    snippet: String,
-    score: usize,
+    pub title: String,
+    pub source: String,
+    pub snippet: String,
+    pub score: usize,
 }
 
 #[derive(Debug, Deserialize)]

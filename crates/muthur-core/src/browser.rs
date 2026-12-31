@@ -598,6 +598,63 @@ pub fn to_plain_text(doc: &BrowserDocument) -> String {
     text
 }
 
+const SEARCH_URL: &str = "https://lite.duckduckgo.com/lite/?q=";
+
+/// Turns what was typed in an address bar into an address: a site or a
+/// search. The same rules as `resolveAddress` of the desktop edition.
+pub fn resolve_address(input: &str, home: &str) -> String {
+    let text = input.trim();
+    if text.is_empty() {
+        return home.to_string();
+    }
+    let lower = text.to_ascii_lowercase();
+    if ["http://", "https://", "muthur://"]
+        .iter()
+        .any(|scheme| lower.starts_with(scheme))
+    {
+        return text.to_string();
+    }
+    if looks_like_host(text) {
+        return format!("https://{text}");
+    }
+    let mut address = SEARCH_URL.to_string();
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' => address.push(char::from(byte)),
+            b'-' | b'_' | b'.' | b'!' | b'~' | b'*' | b'\'' | b'(' | b')' => {
+                address.push(char::from(byte))
+            }
+            other => address.push_str(&format!("%{other:02X}")),
+        }
+    }
+    address
+}
+
+/// `name.tld`, with an optional port and whatever follows the name.
+fn looks_like_host(text: &str) -> bool {
+    let end = text.find(['/', '?', '#']).unwrap_or(text.len());
+    let (host, port) = match text[..end].split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (&text[..end], None),
+    };
+    if port.is_some_and(|port| port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit())) {
+        return false;
+    }
+    let labels: Vec<&str> = host.split('.').collect();
+    let Some((top, names)) = labels.split_last() else {
+        return false;
+    };
+    !names.is_empty()
+        && names.iter().all(|label| {
+            !label.is_empty()
+                && label
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        })
+        && top.len() >= 2
+        && top.bytes().all(|byte| byte.is_ascii_alphabetic())
+}
+
 /// Plain text, JSON and similar files: shown as they are.
 pub fn plain_document(body: &str, url: &str) -> BrowserDocument {
     let mut code = body.to_string();
@@ -629,7 +686,41 @@ pub fn truncate_on_char_boundary(text: &mut String, max: usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_html, plain_document, to_plain_text, TextBlock, MAX_HTML_BYTES};
+    use super::{
+        parse_html, plain_document, resolve_address, to_plain_text, TextBlock, MAX_HTML_BYTES,
+        SEARCH_URL,
+    };
+
+    #[test]
+    fn an_address_bar_entry_is_a_site_or_a_search() {
+        let home = "muthur://home";
+        assert_eq!(resolve_address("  ", home), home);
+        assert_eq!(resolve_address("muthur://manual", home), "muthur://manual");
+        assert_eq!(resolve_address("http://a.test/x", home), "http://a.test/x");
+        assert_eq!(
+            resolve_address("archlinux.org/packages?q=vim", home),
+            "https://archlinux.org/packages?q=vim"
+        );
+        assert_eq!(
+            resolve_address("localhost:8080", home),
+            format!("{SEARCH_URL}localhost%3A8080")
+        );
+        assert_eq!(
+            resolve_address("example.org:8080/a", home),
+            "https://example.org:8080/a"
+        );
+        for (typed, query) in [
+            ("arch linux", "arch%20linux"),
+            ("node.js tutorial", "node.js%20tutorial"),
+            ("1.5+2", "1.5%2B2"),
+            ("nostromo", "nostromo"),
+            ("what is 1+1?", "what%20is%201%2B1%3F"),
+            ("file.c", "file.c"),
+            ("voda žlutá", "voda%20%C5%BElut%C3%A1"),
+        ] {
+            assert_eq!(resolve_address(typed, home), format!("{SEARCH_URL}{query}"));
+        }
+    }
 
     #[test]
     fn extracts_title_headings_paragraphs_and_numbered_links() {

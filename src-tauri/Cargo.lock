@@ -2645,6 +2645,7 @@ dependencies = [
  "ratatui-core",
  "ratatui-crossterm",
  "signal-hook 0.4.7",
+ "tokio",
  "unicode-width",
 ]
 

@@ -248,7 +248,7 @@ muthur --help                              # everything else
 
 ### Text interface
 
-`muthur shell` is MUTHUR without a desktop: real shells in tabs and split panes with live system and network panels, drawn with characters. It runs on the Linux console, in kmscon, over SSH and in any terminal, with 16 colours and a plain console font if that is all there is. **Ctrl+Space** opens the commands (`T` new tab, `D` and `S` split, arrows move between panes, `R` resize, `PgUp` scroll back, `Q` quit). See [docs/TEXT_INTERFACE.md](docs/TEXT_INTERFACE.md).
+`muthur shell` is MUTHUR without a desktop, laid out like the desktop edition and drawn with characters: real shells in tabs and split panes, the system panel, the network, the assistant, the file manager, web pages as text, the 19 themes and the start sequence. It runs on the Linux console, in kmscon, over SSH and in any terminal, with 16 colours and a plain console font if that is all there is. **Ctrl+Space** opens the commands (`T` new tab, `D` and `S` split, arrows move between panes, `A` assistant, `F` files, `G` web tab, `M` theme, `Q` power menu). See [docs/TEXT_INTERFACE.md](docs/TEXT_INTERFACE.md).
 
 ### Live ISO
 
@@ -596,8 +596,8 @@ MIT - see [LICENSE](LICENSE).
 ---
 
 <!-- MUTHUR-STATS:START -->
-![Lines of Code](https://img.shields.io/badge/lines%20of%20code-37%2C968-c9d1d9?style=flat-square&labelColor=161b22)
-![Project Files](https://img.shields.io/badge/project%20files-283-c9d1d9?style=flat-square&labelColor=161b22)
+![Lines of Code](https://img.shields.io/badge/lines%20of%20code-42%2C868-c9d1d9?style=flat-square&labelColor=161b22)
+![Project Files](https://img.shields.io/badge/project%20files-288-c9d1d9?style=flat-square&labelColor=161b22)
 <!-- MUTHUR-STATS:END -->
 
 </div>

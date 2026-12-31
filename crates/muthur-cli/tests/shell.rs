@@ -21,9 +21,15 @@ struct Terminal {
 }
 
 impl Terminal {
-    /// Starts `muthur shell` on a terminal of that size and type. Afterwards
-    /// the same terminal reports the exit code and its own settings.
+    /// Starts `muthur shell` without its start sequence on a terminal of
+    /// that size and type.
     fn start(columns: u16, rows: u16, term: &str) -> Terminal {
+        Terminal::start_with(columns, rows, term, "--no-boot")
+    }
+
+    /// Starts `muthur shell` with `options`. Afterwards the same terminal
+    /// reports the exit code and its own settings.
+    fn start_with(columns: u16, rows: u16, term: &str, options: &str) -> Terminal {
         let pair = native_pty_system()
             .openpty(PtySize {
                 rows,
@@ -33,12 +39,22 @@ impl Terminal {
             })
             .expect("a terminal");
         let mut command = CommandBuilder::new("/bin/sh");
-        command.args(["-c", "\"$MUTHUR\" shell; echo \"exit=$?\"; stty -a"]);
+        // The prompt is set on the command itself: where /bin/sh is bash, a
+        // shell that only runs a script drops PS1 from what it passes on.
+        let script =
+            format!("PS1='ready> ' \"$MUTHUR\" shell {options}; echo \"exit=$?\"; stty -a");
+        command.args(["-c", &script]);
+        // A home of its own: no saved theme, no settings of the developer.
+        let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("muthur-shell-home");
+        std::fs::create_dir_all(home.join("logs")).expect("a home folder");
+        std::fs::write(home.join("logbook.txt"), "").expect("a file in it");
+        command.env("HOME", &home);
+        command.env_remove("XDG_CONFIG_HOME");
+        command.env_remove("MUTHUR_CONFIG");
         command.env("MUTHUR", env!("CARGO_BIN_EXE_muthur"));
         command.env("TERM", term);
         command.env_remove("COLORTERM");
         command.env("SHELL", "/bin/sh");
-        command.env("PS1", "ready> ");
         command.env_remove("ENV");
         command.cwd("/");
         let child = pair
@@ -156,10 +172,21 @@ fn alive(pid: u32) -> bool {
 
 #[test]
 fn it_starts_hosts_shells_and_gives_the_terminal_back() {
-    let mut terminal = Terminal::start(120, 40, "xterm-256color");
-    terminal.wait("the interface and its first prompt", |screen| {
-        screen.contains(" MUTHUR ") && screen.contains("ready>")
+    // Started as a user starts it: the start sequence comes first and ends
+    // by itself.
+    let mut terminal = Terminal::start_with(120, 40, "xterm-256color", "");
+    terminal.wait("the start sequence", |screen| {
+        screen.contains("SESSION HANDOFF") && screen.contains("MUTHUR CORE // COLD START")
     });
+    assert!(!terminal.text().contains("ready>"));
+    terminal.wait(
+        "the interface, its first prompt and the greeting",
+        |screen| {
+            screen.contains(" MUTHUR ")
+                && screen.contains("ready>")
+                && screen.contains("Welcome back, ")
+        },
+    );
     assert!(
         terminal.contains(b"\x1b[?1049h"),
         "it takes a screen of its own"
@@ -182,12 +209,45 @@ fn it_starts_hosts_shells_and_gives_the_terminal_back() {
             .any(|line| line.contains('│') && line.ends_with("right-5"))
     });
 
-    // Ctrl+Space, Q asks; Y leaves.
-    terminal.send("\0q");
-    terminal.wait("the question", |screen| {
-        screen.contains("Close all 2 shells and leave MUTHUR?")
+    // The file manager in the deck shows where the focused shell is: the
+    // home folder of this test.
+    terminal.wait("the file manager", |screen| {
+        screen.contains("─ FILE MANAGER ─ ")
+            && screen.contains(" logs/")
+            && screen.contains(" logbook.txt")
     });
-    terminal.send("y");
+
+    // Ctrl+Space, Q opens the power menu; L leaves.
+    terminal.send("\0q");
+    terminal.wait("the power menu", |screen| {
+        screen.contains("L leave MUTHUR   P power off   R restart")
+    });
+    terminal.send("l");
+    terminal.expect_restored("exit=0");
+}
+
+#[test]
+fn a_key_skips_the_start_sequence_and_a_theme_can_be_named() {
+    let mut terminal =
+        Terminal::start_with(100, 30, "xterm-256color", "--theme amber --colors full");
+    terminal.wait("the start sequence", |screen| {
+        screen.contains("C O R E   W A K E")
+    });
+    terminal.send(" ");
+    terminal.wait("the first prompt", |screen| screen.contains("ready>"));
+    // The colours on the wire are those of the amber theme.
+    let amber = muthur_tui::theme::theme_by_id("amber").expect("the theme exists");
+    let colour = |theme: muthur_tui::theme::Theme| {
+        format!(
+            "38;2;{};{};{}",
+            theme.accent.0, theme.accent.1, theme.accent.2
+        )
+    };
+    assert!(terminal.contains(colour(amber).as_bytes()));
+    assert!(!terminal.contains(colour(MOTHER).as_bytes()));
+    terminal.send("\0q");
+    terminal.wait("the power menu", |screen| screen.contains("L leave MUTHUR"));
+    terminal.send("l");
     terminal.expect_restored("exit=0");
 }
 
@@ -278,10 +338,10 @@ fn the_plain_console_is_sent_only_what_it_can_show() {
         );
     }
 
-    // Still in command mode from above, so Q alone asks to leave.
+    // Still in command mode from above, so Q alone opens the power menu.
     terminal.send("q");
-    terminal.wait("the question", |screen| screen.contains("leave MUTHUR?"));
-    terminal.send("y");
+    terminal.wait("the power menu", |screen| screen.contains("L leave MUTHUR"));
+    terminal.send("l");
     terminal.expect_restored("exit=0");
     // That console has no second screen, so the first one is wiped instead.
     assert!(terminal.contains(b"\x1b[2J"));
@@ -309,6 +369,8 @@ fn wrong_options_are_refused_before_the_screen_is_touched() {
         ["shell", "--colors", "7"],
         ["shell", "--glyphs", ""],
         ["shell", "--fast", "x"],
+        ["shell", "--theme", "pink"],
+        ["shell", "--no-boot", "--theme"],
     ] {
         let output = std::process::Command::new(env!("CARGO_BIN_EXE_muthur"))
             .args(arguments)
@@ -316,6 +378,36 @@ fn wrong_options_are_refused_before_the_screen_is_touched() {
             .expect("muthur runs");
         assert_eq!(output.status.code(), Some(1), "{arguments:?}");
         assert_eq!(output.stdout, b"", "{arguments:?}");
-        assert!(String::from_utf8_lossy(&output.stderr).contains("muthur shell --help"));
+        let message = String::from_utf8_lossy(&output.stderr).into_owned();
+        // The message says where the options are, or names the themes.
+        assert!(
+            message.contains("muthur shell --help") || message.contains("mother terminal"),
+            "{message}"
+        );
     }
+}
+
+#[test]
+fn the_help_names_the_new_keys_and_every_theme() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_muthur"))
+        .args(["shell", "--help"])
+        .output()
+        .expect("muthur runs");
+    assert_eq!(output.status.code(), Some(0));
+    let help = String::from_utf8_lossy(&output.stdout);
+    for expected in [
+        "--theme <name>",
+        "--no-boot",
+        "A ask the AI",
+        "G web tab",
+        "Q power menu",
+    ] {
+        assert!(help.contains(expected), "no {expected:?} in\n{help}");
+    }
+    let themes = help.lines().last().unwrap_or_default();
+    assert!(themes.starts_with("Themes: mother terminal"), "{themes}");
+    assert_eq!(
+        themes.split(' ').count(),
+        1 + muthur_tui::theme::THEMES.len()
+    );
 }
