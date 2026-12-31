@@ -630,9 +630,14 @@ fn old_output_can_be_read_again() {
 #[test]
 fn pasted_text_is_typed_into_the_shell() {
     let mut it = Interface::start(80, 25, CONSOLE);
-    it.app.handle(AppEvent::Input(Event::Paste(
-        "echo pasted-$((2+2))\n".into(),
-    )));
+    // No line end in the paste: a shell that knows a paste from typing (bash)
+    // rightly waits for Enter before it runs pasted text, others (dash) do not.
+    it.app
+        .handle(AppEvent::Input(Event::Paste("echo pasted-$((2+2))".into())));
+    it.wait("the pasted text at the prompt", |it| {
+        it.focused_text().contains("ready> echo pasted-$((2+2))")
+    });
+    it.key(KeyCode::Enter);
     it.wait("the pasted command to run", |it| {
         it.focused_text().contains("\npasted-4\n")
     });
