@@ -2,18 +2,25 @@
 
 Auto-generated from git log.
 
+c26fd71 docs: auto-update generated docs [skip ci]
 2010965 docs: auto-update generated docs [skip ci]
 4dd6db1 ci: remove the temporary repeated boot test
+5e9cd16 docs: update README counters
 c029006 test(tui): wait for the prompt before typing or reading the cursor
 264b476 ci: temporary repeated boot test
 f6b5ef5 test(distro): start iwd after the simulated radios exist
+a868be2 docs: update README counters
 b5bb07a test(distro): keep the simulated radios' interfaces in the Wi-Fi test
 0bd4934 docs: auto-update generated docs [skip ci]
 2357ccc test(distro): check the microcode without depending on the runner's CPU
 58b7930 test(distro): look up the Wi-Fi interface names instead of assuming them
+b6a31de docs: update README counters
+815aa16 chore: keep the line endings of tauri.conf.json
 9548457 docs: update README counters
 88ad55f build(deps): update field-offset to 0.3.8
 5c4fa5e chore(deps): update field-offset, 0.3.6 was yanked
+631010f fix(distro): reset the screen before falling back to the plain console
+c02e236 feat(distro): open the text interface on the first screen and drop Node.js from the packages
 82fb43d feat: add muthur shell, the full-screen text interface
 728bb1a feat: share the backend in a Rust library and add a native muthur program
 57e7993 fix(distro): make the live ISO and installed system usable on real computers
@@ -45,10 +52,3 @@ c84a686 fix(uninstall): switch greetd off when it was only there for MUTHUR
 cf301e8 fix(shortcuts): Ctrl+Shift+Tab in the desktop app
 f0bb75d Restore uninstall README section lost in merge
 319d965 docs: auto-update generated docs [skip ci]
-6fcaf19 docs(readme): screenshots of the current interface
-5a5b599 fix(setup): mark the selected theme and keep its name readable
-091e767 Update README code stats
-e3104d8 Undo boot setup on uninstall
-87d8808 docs: auto-update generated docs [skip ci]
-4b9e991 docs: auto-update generated docs [skip ci]
-4cdab2a docs: auto-update generated docs [skip ci]
