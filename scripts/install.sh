@@ -438,10 +438,24 @@ install_rust() {
     fi
 }
 
+# The interface is built with Vite 8, which needs Node.js 20.19+ or 22.12+.
+node_is_new_enough() {
+    local major minor
+    IFS=. read -r major minor _ <<< "$(node --version 2>/dev/null | tr -d v)"
+    case "$major" in
+        20) [ "$minor" -ge 19 ] ;;
+        22) [ "$minor" -ge 12 ] ;;
+        *)  [ "${major:-0}" -ge 23 ] 2>/dev/null ;;
+    esac
+}
+
 install_node() {
-    if command -v node &>/dev/null; then
+    if command -v node &>/dev/null && node_is_new_enough; then
         info "Node.js $(node --version)"
     else
+        if command -v node &>/dev/null; then
+            warn "Node.js $(node --version) is too old to build MUTHUR"
+        fi
         step "Installing Node.js via nvm..."
 
         # nvm refuses to run when PREFIX/NPM_CONFIG_PREFIX are set.
