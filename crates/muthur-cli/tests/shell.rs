@@ -39,7 +39,10 @@ impl Terminal {
             })
             .expect("a terminal");
         let mut command = CommandBuilder::new("/bin/sh");
-        let script = format!("\"$MUTHUR\" shell {options}; echo \"exit=$?\"; stty -a");
+        // The prompt is set on the command itself: where /bin/sh is bash, a
+        // shell that only runs a script drops PS1 from what it passes on.
+        let script =
+            format!("PS1='ready> ' \"$MUTHUR\" shell {options}; echo \"exit=$?\"; stty -a");
         command.args(["-c", &script]);
         // A home of its own: no saved theme, no settings of the developer.
         let home = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("muthur-shell-home");
@@ -52,7 +55,6 @@ impl Terminal {
         command.env("TERM", term);
         command.env_remove("COLORTERM");
         command.env("SHELL", "/bin/sh");
-        command.env("PS1", "ready> ");
         command.env_remove("ENV");
         command.cwd("/");
         let child = pair
