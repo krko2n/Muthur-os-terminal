@@ -199,14 +199,25 @@ disk_problem() {
     [ -z "$used" ] || echo "$disk is in use ($used)"
 }
 
+# File system and label on $1, read from the disk itself: what lsblk knows comes
+# from udev, which can be a moment behind, and "nothing" would then be wrong.
+file_system() {
+    local type label
+    type="$(blkid -p -s TYPE -o value "$1" 2>/dev/null || true)"
+    label="$(blkid -p -s LABEL -o value "$1" 2>/dev/null || true)"
+    if [ -n "$type" ]; then echo "$type${label:+ $label}"; else lsblk -dno FSTYPE,LABEL "$1" | sed 's/  */ /g; s/^ //; s/ $//'; fi
+}
+
 # What is on a disk, for the person who has to decide whether it may go.
 disk_contents() {
-    local parts whole
-    parts="$(lsblk -no NAME,SIZE,FSTYPE,LABEL "$1" | sed 1d)"
-    whole="$(lsblk -dno FSTYPE,LABEL "$1" | sed 's/^ *//; s/ *$//')"
+    local parts part size whole
+    parts="$(lsblk -lnpo NAME,SIZE,TYPE "$1" | awk '$3 == "part" { print $1, $2 }')"
     if [ -n "$parts" ]; then
-        sed 's/^/     /' <<< "$parts"
+        while read -r part size; do
+            echo "     ${part##*/} $size $(file_system "$part")"
+        done <<< "$parts"
     else
+        whole="$(file_system "$1")"
         echo "     ${whole:-nothing that is recognised}"
     fi
 }

@@ -44,9 +44,11 @@ disk_problem() { case "$1" in
 lsblk() { case "$*" in
   "-dnpro NAME,TYPE") printf '/dev/%s disk\\n' sda sdb sdc sdd sde zram0; echo "/dev/sr0 rom" ;;
   "-dno PATH,SIZE,TRAN,MODEL "*) echo "\${!#}   500G sata   Disk" ;;
-  "-no NAME,SIZE,FSTYPE,LABEL /dev/sda") printf 'sda\\nsda1 499G ntfs Windows\\n' ;;
-  "-no NAME,SIZE,FSTYPE,LABEL "*) echo disk ;;
+  "-lnpo NAME,SIZE,TYPE /dev/sda") printf '/dev/sda 500G disk\\n/dev/sda1 499G part\\n' ;;
+  "-lnpo NAME,SIZE,TYPE "*) echo "\${!#} 500G disk" ;;
+  "-dno FSTYPE,LABEL /dev/sda1") echo "ntfs   Windows" ;;
   *) ;; esac; }
+blkid() { return 2; }
 `;
 
 test('a choice: Enter takes the default, any case is understood, a part lists what contains it', () => {
@@ -64,6 +66,13 @@ test('a choice given as an option is checked before anything happens', () => {
   assert.notEqual(wrong.status, 0);
   assert.match(wrong.stderr, /unknown time zone: Mars\/Base/);
   assert.doesNotMatch(wrong.stdout, /went on/);
+});
+
+test('what is on a disk is read from the disk, not from a list that may be behind', () => {
+  // lsblk of DISKS knows no file system on /dev/sdb, as right after it was made.
+  const blkid = 'blkid() { case "$*" in *TYPE*/dev/sdb) echo ext4 ;; *LABEL*/dev/sdb) echo HOLIDAYS ;; *) return 2 ;; esac; }';
+  assert.equal(run(`${DISKS} ${blkid}; disk_contents /dev/sdb`).stdout, '     ext4 HOLIDAYS\n');
+  assert.equal(run(`${DISKS} disk_contents /dev/sdb`).stdout, '     nothing that is recognised\n');
 });
 
 test('an end of input never counts as an answer', () => {
