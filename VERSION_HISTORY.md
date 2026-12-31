@@ -2,8 +2,22 @@
 
 Auto-generated from git log.
 
+2010965 docs: auto-update generated docs [skip ci]
+4dd6db1 ci: remove the temporary repeated boot test
+c029006 test(tui): wait for the prompt before typing or reading the cursor
+264b476 ci: temporary repeated boot test
+f6b5ef5 test(distro): start iwd after the simulated radios exist
+b5bb07a test(distro): keep the simulated radios' interfaces in the Wi-Fi test
+0bd4934 docs: auto-update generated docs [skip ci]
+2357ccc test(distro): check the microcode without depending on the runner's CPU
+58b7930 test(distro): look up the Wi-Fi interface names instead of assuming them
+9548457 docs: update README counters
 88ad55f build(deps): update field-offset to 0.3.8
+5c4fa5e chore(deps): update field-offset, 0.3.6 was yanked
+82fb43d feat: add muthur shell, the full-screen text interface
 728bb1a feat: share the backend in a Rust library and add a native muthur program
+57e7993 fix(distro): make the live ISO and installed system usable on real computers
+6e2c9cc ci: temporary dump of upstream archiso files
 5e0d291 chore(release): 0.2.0
 d22c09f docs: auto-update generated docs [skip ci]
 ccc4be3 fix(install): install Xwayland on Debian, whose cage needs it
@@ -38,17 +52,3 @@ e3104d8 Undo boot setup on uninstall
 87d8808 docs: auto-update generated docs [skip ci]
 4b9e991 docs: auto-update generated docs [skip ci]
 4cdab2a docs: auto-update generated docs [skip ci]
-592323b fix(terminal): closing a tab returns to the one used before
-23d3020 fix(terminal): open files and tabs in their folder, show start errors
-648cd54 chore: stop tracking generated Tauri schemas
-090e21a docs: bring README, changelog and roadmap up to date
-0251ea4 fix(desktop): terminal, panels, web tabs, globe and settings
-cb0f82b fix(packaging): kys on systemd, honest offline pack manifest
-59c4c22 feat(packs): real survival field notes, corrected manual
-d758fd8 refactor(backend): split main.rs into modules
-aa0a86e docs: auto-update generated docs [skip ci]
-a361a09 fix(gui): queued terminal commands always wait for Enter
-2ead422 docs: auto-update generated docs [skip ci]
-54f6e7c test(distro): read the mount check from its exit code
-836542e docs: refresh README stats
-c681183 fix(distro): unmount the install target cleanly
