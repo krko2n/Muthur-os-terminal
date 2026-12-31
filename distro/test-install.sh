@@ -26,6 +26,7 @@ set -euo pipefail
 ISO="${1:?usage: distro/test-install.sh <iso> [workdir]}"
 WORK="${2:-$(mktemp -d)}"
 mkdir -p "$WORK"
+WORK="$(cd "$WORK" && pwd)"
 DISK="$WORK/muthur-disk.qcow2"
 for tool in qemu-system-x86_64 qemu-img expect; do
     command -v "$tool" >/dev/null || { echo "test-install: $tool not installed" >&2; exit 1; }
@@ -62,6 +63,12 @@ if [ -n "$UPDATES" ]; then
     ln -sfn tampered "$UPDATES/current"
     (cd "$UPDATES" && exec python3 -m http.server --bind 127.0.0.1 "${UPDATE_PORT:-8017}" >"$WORK/updates.log" 2>&1) &
     trap 'kill %1' EXIT
+    export UPDATES_LOG="$WORK/updates.log"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        (: <"/dev/tcp/127.0.0.1/${UPDATE_PORT:-8017}") 2>/dev/null && break
+        sleep 1
+    done
+    kill -0 %1 2>/dev/null || { cat "$UPDATES_LOG" >&2; echo "test-install: the update server did not start" >&2; exit 1; }
 fi
 
 rm -f "$DISK"
@@ -205,13 +212,15 @@ if {$env(UPDATES) ne ""} {
     set new_version {pacman -Q muthur-cli-git | grep -q ' 99\.1-1$'}
     if {[run "test -f /usr/share/pacman/keyrings/muthur.gpg && tail -n1 /etc/pacman.conf | grep -q muthur-repo" SOURCE] != 0} { fail "the installed system has no update source" }
     if {[run "$sudo muthur-update --yes $secret" TAMPERED] == 0} { fail "a changed package was accepted" }
+    # Refused for what it is, not because nobody could reach the server.
+    if {[catch {exec grep -qE {GET /current/muthur-cli-git-99\.1-1-[^ ]*zst .* 200} $env(UPDATES_LOG)}]} { fail "the changed package was never fetched, so the refusal proves nothing" }
     if {[run $new_version REFUSED] == 0} { fail "the changed package was installed" }
     serve good
     if {[run "$sudo muthur-update --yes $secret" MUTHUR_UPDATE] != 0} { fail "MUTHUR could not be updated" }
     if {[run "$new_version && test -f /usr/share/muthur/update-test" ARRIVED] != 0} { fail "the update of MUTHUR did not arrive" }
     # The version from the ISO is not on the server any more: the installer kept
     # it, so there is a way back all the same.
-    exec sh -c "rm $env(UPDATES)/good/muthur-cli-git-0*"
+    exec sh -c "rm -f $env(UPDATES)/good/muthur-cli-git-0*"
     if {[run "$sudo muthur-update --undo --yes $secret" UNDO] != 0} { fail "the update could not be taken back" }
     if {[run $new_version UNDONE] == 0} { fail "the update is still there after going back" }
     if {[run "$sudo muthur-update --yes $secret" UPDATE_AGAIN] != 0} { fail "MUTHUR could not be updated again" }
