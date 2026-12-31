@@ -2,7 +2,9 @@
 
 Auto-generated from git log.
 
+2010965 docs: auto-update generated docs [skip ci]
 4dd6db1 ci: remove the temporary repeated boot test
+c029006 test(tui): wait for the prompt before typing or reading the cursor
 264b476 ci: temporary repeated boot test
 f6b5ef5 test(distro): start iwd after the simulated radios exist
 b5bb07a test(distro): keep the simulated radios' interfaces in the Wi-Fi test
@@ -12,6 +14,7 @@ b5bb07a test(distro): keep the simulated radios' interfaces in the Wi-Fi test
 9548457 docs: update README counters
 88ad55f build(deps): update field-offset to 0.3.8
 5c4fa5e chore(deps): update field-offset, 0.3.6 was yanked
+82fb43d feat: add muthur shell, the full-screen text interface
 728bb1a feat: share the backend in a Rust library and add a native muthur program
 57e7993 fix(distro): make the live ISO and installed system usable on real computers
 6e2c9cc ci: temporary dump of upstream archiso files
@@ -49,6 +52,3 @@ e3104d8 Undo boot setup on uninstall
 87d8808 docs: auto-update generated docs [skip ci]
 4b9e991 docs: auto-update generated docs [skip ci]
 4cdab2a docs: auto-update generated docs [skip ci]
-592323b fix(terminal): closing a tab returns to the one used before
-23d3020 fix(terminal): open files and tabs in their folder, show start errors
-648cd54 chore: stop tracking generated Tauri schemas
