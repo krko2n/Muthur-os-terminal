@@ -27,3 +27,5 @@ drm = "0.15"
 fontdue = "0.9"
 # Two console ioctls (graphics mode and leaving it) that nothing else wraps.
 libc = "0.2"
+# Reads the outlines of the countries for the globe.
+serde_json = "1"

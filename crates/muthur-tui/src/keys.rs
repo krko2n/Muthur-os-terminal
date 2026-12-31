@@ -50,6 +50,8 @@ pub enum Mode {
     Countdown(PowerAction),
     /// The arrows try the themes.
     Themes,
+    /// The command palette is open: typing finds a command.
+    Palette,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,10 +98,22 @@ pub enum Action {
     CancelCountdown,
     /// The answer to a question was yes.
     Confirmed(Confirm),
+    /// Open the command palette.
+    Palette,
+    /// A key for the command palette.
+    PaletteKey(KeyEvent),
+    /// Copy what is selected in the shell.
+    Copy,
+    /// Paste what was copied last.
+    Paste,
+    /// The file manager as a list, or as tiles.
+    FileView,
+    /// Show, or stop showing, which keys are pressed on the keyboard panel.
+    Privacy,
 }
 
 /// One line of the key help: the key and what it does.
-pub const COMMANDS: [(&str, &str); 16] = [
+pub const COMMANDS: [(&str, &str); 17] = [
     ("T", "new tab"),
     ("W", "close"),
     ("N P", "next, previous tab"),
@@ -114,6 +128,7 @@ pub const COMMANDS: [(&str, &str); 16] = [
     ("G", "web tab"),
     ("B", "panels"),
     ("M", "theme"),
+    ("K", "all commands"),
     ("Q", "power"),
     ("Esc", "cancel"),
 ];
@@ -137,6 +152,50 @@ fn arrow(code: KeyCode) -> Option<Side> {
 #[derive(Debug, Default)]
 pub struct Keys {
     pub mode: Mode,
+    /// The keyboard tells Ctrl+Shift+T from Ctrl+T: the shortcuts of the
+    /// desktop edition work as well as Ctrl+Space.
+    pub shortcuts: bool,
+    /// The focused shell shows a full-screen program, which gets F1.
+    pub full_screen: bool,
+    /// The focused shell shares its tab with others.
+    pub split: bool,
+    /// Typing goes to a shell.
+    pub in_shell: bool,
+}
+
+/// The shortcut of the desktop edition a key is, if it is one. Keys that
+/// shells and full-screen programs use themselves are left to them.
+fn shortcut(key: &KeyEvent, keys: &Keys) -> Option<Action> {
+    let has = |modifier| key.modifiers.contains(modifier);
+    if has(KeyModifiers::ALT) || has(KeyModifiers::SUPER) {
+        return None;
+    }
+    let (control, shift) = (has(KeyModifiers::CONTROL), has(KeyModifiers::SHIFT));
+    match key.code {
+        KeyCode::Tab if control && shift => Some(Action::PreviousTab),
+        KeyCode::BackTab if control => Some(Action::PreviousTab),
+        KeyCode::Tab if control => Some(Action::NextTab),
+        // Editors use these to select words, so they are only taken in a
+        // split.
+        code if control && shift && arrow(code).is_some() => {
+            arrow(code).filter(|_| keys.split).map(Action::Focus)
+        }
+        KeyCode::Char(letter) if control && shift => match letter.to_ascii_lowercase() {
+            't' => Some(Action::NewTab),
+            'w' => Some(Action::ClosePane),
+            'd' => Some(Action::SplitRight),
+            's' => Some(Action::SplitDown),
+            'c' => Some(Action::Copy),
+            'v' => Some(Action::Paste),
+            'l' => Some(Action::FileView),
+            'p' => Some(Action::Privacy),
+            'k' => Some(Action::Palette),
+            _ => None,
+        },
+        KeyCode::F(1) if !control && !shift => (!keys.full_screen).then_some(Action::Palette),
+        KeyCode::Char('k' | 'K') if control => (!keys.in_shell).then_some(Action::Palette),
+        _ => None,
+    }
 }
 
 impl Keys {
@@ -151,7 +210,15 @@ impl Keys {
                 self.mode = Mode::Command;
                 Action::None
             }
-            Mode::Normal => Action::Forward(key),
+            Mode::Normal => match shortcut(&key, self).filter(|_| self.shortcuts) {
+                Some(Action::Palette) => {
+                    self.mode = Mode::Palette;
+                    Action::Palette
+                }
+                Some(action) => action,
+                None => Action::Forward(key),
+            },
+            Mode::Palette => Action::PaletteKey(key),
             Mode::Command => {
                 self.mode = Mode::Normal;
                 self.command(key)
@@ -248,6 +315,12 @@ impl Keys {
                     self.mode = Mode::Resize;
                     Action::None
                 }
+                'k' => {
+                    self.mode = Mode::Palette;
+                    Action::Palette
+                }
+                'c' => Action::Copy,
+                'v' => Action::Paste,
                 '[' => {
                     self.mode = Mode::Scroll;
                     Action::None
@@ -358,6 +431,41 @@ fn control_byte(character: char) -> Option<u8> {
         '?' | '8' => Some(0x7f),
         _ => None,
     }
+}
+
+/// What the mouse did, for a program that asked to be told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mouse {
+    /// A button went down: 0 left, 1 middle, 2 right.
+    Down(u8),
+    Up(u8),
+    /// The pointer moved with a button held.
+    Drag(u8),
+    WheelUp,
+    WheelDown,
+}
+
+/// The bytes that tell a program about the mouse at a cell of its screen,
+/// counted from 0. `sgr` is the newer form, which most programs ask for;
+/// the old one cannot name cells beyond column 222.
+pub fn encode_mouse(mouse: Mouse, column: u16, row: u16, sgr: bool) -> Vec<u8> {
+    let (button, released) = match mouse {
+        Mouse::Down(button) => (button, false),
+        Mouse::Up(button) => (button, true),
+        Mouse::Drag(button) => (button + 32, false),
+        Mouse::WheelUp => (64, false),
+        Mouse::WheelDown => (65, false),
+    };
+    if sgr {
+        let end = if released { 'm' } else { 'M' };
+        return format!("\x1b[<{button};{};{}{end}", column + 1, row + 1).into_bytes();
+    }
+    let place = |cell: u16| u8::try_from(cell + 33).ok();
+    let (Some(x), Some(y)) = (place(column), place(row)) else {
+        return Vec::new();
+    };
+    let button = if released { 3 } else { button };
+    vec![0x1b, b'[', b'M', button + 32, x, y]
 }
 
 /// Pasted text as a program expects it: marked as a paste when it asked for
@@ -490,7 +598,10 @@ mod tests {
             (Action::Scroll(ScrollBy::PageUp), Mode::Scroll)
         );
 
-        let mut keys = Keys { mode: Mode::Scroll };
+        let mut keys = Keys {
+            mode: Mode::Scroll,
+            ..Keys::default()
+        };
         assert_eq!(
             keys.press(key(KeyCode::Up)),
             Action::Scroll(ScrollBy::Lines(1))
@@ -512,7 +623,10 @@ mod tests {
     fn the_power_menu_leaves_at_once_and_counts_down_to_the_rest() {
         assert_eq!(command(letter('q')), (Action::None, Mode::Power));
         let power = |pressed| {
-            let mut keys = Keys { mode: Mode::Power };
+            let mut keys = Keys {
+                mode: Mode::Power,
+                ..Keys::default()
+            };
             (keys.press(pressed), keys.mode)
         };
         assert_eq!(power(letter('l')), (Action::Leave, Mode::Normal));
@@ -535,6 +649,7 @@ mod tests {
             assert_eq!(power(pressed), (Action::None, Mode::Normal));
             let mut keys = Keys {
                 mode: Mode::Countdown(PowerAction::Off),
+                ..Keys::default()
             };
             assert_eq!(keys.press(pressed), Action::CancelCountdown);
             assert_eq!(keys.mode, Mode::Normal);
@@ -544,7 +659,10 @@ mod tests {
     #[test]
     fn the_theme_picker_keeps_the_arrows_until_a_choice_is_made() {
         assert_eq!(command(letter('m')), (Action::OpenThemes, Mode::Themes));
-        let mut keys = Keys { mode: Mode::Themes };
+        let mut keys = Keys {
+            mode: Mode::Themes,
+            ..Keys::default()
+        };
         assert_eq!(
             keys.press(key(KeyCode::Right)),
             Action::Theme(ThemeStep::Next)
@@ -579,6 +697,7 @@ mod tests {
         ] {
             let mut keys = Keys {
                 mode: Mode::Confirm(Confirm::ClosePane),
+                ..Keys::default()
             };
             assert_eq!(keys.press(pressed), action, "{pressed:?}");
             assert_eq!(keys.mode, Mode::Normal);
@@ -591,6 +710,7 @@ mod tests {
         released.kind = KeyEventKind::Release;
         let mut keys = Keys {
             mode: Mode::Command,
+            ..Keys::default()
         };
         assert_eq!(keys.press(released), Action::None);
         assert_eq!(keys.mode, Mode::Command);

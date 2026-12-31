@@ -37,6 +37,9 @@ pub struct Regions {
     pub right_edge: Option<Rect>,
     /// The file manager below everything, on a tall screen.
     pub deck: Option<Rect>,
+    /// The keyboard on the screen, beside the file manager: only where the
+    /// screen is divided as on the desktop.
+    pub keyboard: Option<Rect>,
     pub tabs: Rect,
     /// Where the panes of the active tab are.
     pub panes: Rect,
@@ -90,6 +93,7 @@ pub fn regions(area: Rect, panels: Option<bool>) -> Option<Regions> {
         right,
         right_edge,
         deck,
+        keyboard: None,
         tabs: Rect::new(centre.x, centre.y, centre.width, 1),
         panes: Rect::new(centre.x, centre.y + 1, centre.width, centre.height - 1),
         footer,
@@ -178,6 +182,8 @@ pub fn tab_labels(names: &[String], active: usize, width: u16, more: &str) -> (V
     )
 }
 
+/// Draws the tab bar. Returns where each tab that is shown is, by its
+/// number, and the first column after the last of them.
 pub fn draw_tabs(
     buffer: &mut Buffer,
     area: Rect,
@@ -185,13 +191,15 @@ pub fn draw_tabs(
     active: usize,
     palette: &Palette,
     glyphs: &Glyphs,
-) {
+) -> (Vec<(usize, Rect)>, u16) {
+    let mut places = Vec::new();
     if area.is_empty() {
-        return;
+        return (places, area.x);
     }
     let (labels, first) = tab_labels(names, active, area.width, glyphs.more);
     let mut x = area.x;
     for (offset, label) in labels.iter().enumerate() {
+        let from = x;
         let role = if first + offset == active {
             Role::Selected
         } else {
@@ -200,12 +208,14 @@ pub fn draw_tabs(
         let room = usize::from(area.right().saturating_sub(x));
         x = buffer
             .set_stringn(x, area.y, label, room, palette.style(role))
-            .0
-            + 1;
+            .0;
+        places.push((first + offset, Rect::new(from, area.y, x - from, 1)));
+        x += 1;
         if x >= area.right() {
             break;
         }
     }
+    (places, x.min(area.right()))
 }
 
 /// The line above a pane in a tab with several. The focused one is filled
@@ -355,6 +365,11 @@ pub fn draw_footer(
                 PowerAction::Restart => " RESTART ",
             },
             format!("in {} s   any key cancels", content.seconds),
+            String::new(),
+        ),
+        Mode::Palette => (
+            " COMMANDS ",
+            "Type to find   Arrows choose   Enter do it   Esc back".to_string(),
             String::new(),
         ),
         Mode::Themes => (

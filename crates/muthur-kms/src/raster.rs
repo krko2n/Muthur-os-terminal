@@ -1,17 +1,18 @@
 //! From cells to pixels. The interface draws into a grid of cells, as it does
 //! for a terminal; this turns every cell into pixels with a real typeface and
-//! adds what a terminal cannot do: the glow around everything that is lit.
+//! adds what a terminal cannot do: the glow around everything that is lit,
+//! pictures over the cells, the lines of a tube screen and a mouse pointer.
 //!
 //! Nothing here knows about a screen. The picture is kept in memory and
-//! [`Raster::compose`] writes the part that changed into any buffer of
-//! 32-bit pixels, which is what makes it testable without a graphics card.
+//! [`Raster::compose_frame`] brings the part that changed up to date, which is
+//! what makes it testable without a graphics card.
 
+use crate::canvas::Canvas;
+use crate::fonts::Fonts;
+use crate::pictures;
 use crate::shapes::{self, Coverage};
-use fontdue::{Font, FontSettings};
-use std::collections::HashMap;
-
-/// The typeface of the desktop edition's terminal.
-const SHARE_TECH_MONO: &[u8] = include_bytes!("../fonts/ShareTechMono-Regular.ttf");
+use muthur_tui::graphics::{CursorShape, Look, Picture, Typeface};
+use ratatui_core::layout::Rect;
 
 /// Red, green, blue.
 pub type Rgb = [u8; 3];
@@ -97,78 +98,43 @@ impl Glow {
     }
 }
 
-/// One symbol of a font, as ink.
-struct Glyph {
-    /// Where its top left corner is, from the top left of the cell.
-    left: i32,
-    top: i32,
-    width: usize,
-    coverage: Vec<u8>,
+/// What a cell shows, kept so that it can be painted again when a picture
+/// over it changes or goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Shown {
+    /// The symbol and up to two marks that join it; `\0` for none.
+    symbol: [char; 3],
+    wide: bool,
+    fg: Rgb,
+    bg: Rgb,
+    ink: Ink,
 }
 
-/// The typefaces, and every symbol drawn from them so far.
-struct Fonts {
-    /// Each face with the size at which its letters are one cell wide. The
-    /// first is the typeface of the interface; the others fill its gaps.
-    faces: Vec<(Font, f32)>,
-    cell: (usize, usize),
-    baseline: i32,
-    glyphs: HashMap<char, Option<Glyph>>,
-}
+const EMPTY: Shown = Shown {
+    symbol: [' ', '\0', '\0'],
+    wide: false,
+    fg: [0; 3],
+    bg: [0; 3],
+    ink: Ink {
+        bold: false,
+        underline: false,
+        crossed: false,
+    },
+};
 
-impl Fonts {
-    /// The cell is as wide as the letters at about `size` pixels, to the
-    /// nearest even number so that it covers whole pixels of the glow layer.
-    fn new(size: f32, more: &[Vec<u8>]) -> Result<Fonts, String> {
-        let load = |bytes: &[u8]| Font::from_bytes(bytes, FontSettings::default());
-        let main = load(SHARE_TECH_MONO)?;
-        // The width of a letter for every pixel of size.
-        let advance = |font: &Font| font.metrics('M', 100.0).advance_width / 100.0;
-        let width = ((size * advance(&main) / 2.0).round() * 2.0).max(4.0);
-        let size = width / advance(&main);
-        let line = main
-            .horizontal_line_metrics(size)
-            .ok_or("the typeface has no line height")?;
-        let letters = line.ascent - line.descent;
-        let height = ((letters + line.line_gap) / 2.0).ceil() * 2.0;
-        let baseline = (line.ascent + (height - letters) / 2.0).round() as i32;
-
-        let mut faces = vec![(main, size)];
-        for bytes in more {
-            // A font that cannot be read is left out; the others still work.
-            if let Ok(font) = load(bytes) {
-                let wide = advance(&font);
-                if wide > 0.0 {
-                    faces.push((font, width / wide));
-                }
-            }
-        }
-        Ok(Fonts {
-            faces,
-            cell: (width as usize, height as usize),
-            baseline,
-            glyphs: HashMap::new(),
-        })
-    }
-
-    /// The symbol from the first face that has it.
-    fn glyph(&mut self, symbol: char) -> Option<&Glyph> {
-        let (faces, baseline) = (&self.faces, self.baseline);
-        self.glyphs
-            .entry(symbol)
-            .or_insert_with(|| {
-                let (font, size) = faces.iter().find(|(font, _)| font.has_glyph(symbol))?;
-                let (metrics, coverage) = font.rasterize(symbol, *size);
-                Some(Glyph {
-                    left: metrics.xmin,
-                    top: baseline - metrics.ymin - metrics.height as i32,
-                    width: metrics.width,
-                    coverage,
-                })
-            })
-            .as_ref()
-    }
-}
+/// The mouse pointer of the desktop edition: an arrow in the theme colour,
+/// 32 pixels square, that points with the pixel at [`POINTER_TIP`].
+const POINTER_SIZE: usize = 32;
+const POINTER_TIP: (usize, usize) = (6, 2);
+const POINTER_OUTLINE: [(f32, f32); 7] = [
+    (6.0, 2.0),
+    (6.0, 22.0),
+    (11.0, 17.0),
+    (15.0, 25.0),
+    (18.0, 23.5),
+    (14.0, 16.0),
+    (20.0, 16.0),
+];
 
 /// The picture of the interface, and what of it has changed.
 pub struct Raster {
@@ -179,18 +145,36 @@ pub struct Raster {
     /// Where the grid starts: what is left over is shared by both sides.
     origin: (usize, usize),
     fonts: Fonts,
+    /// Font files of the system, kept for a change of typeface.
+    system_fonts: Vec<Vec<u8>>,
+    /// The size of letters that suits the screen.
+    letter: f32,
+    look: Look,
     /// The sharp picture, one `0x00RRGGBB` per pixel.
     picture: Vec<u32>,
     /// Only what is lit, at half the size: the glow is blurred from this.
     light: Vec<Rgb>,
-    /// The text colour of every cell, for the cursor.
-    text: Vec<Rgb>,
+    /// What every cell shows.
+    cells: Vec<Shown>,
+    /// The cells painted since the pictures were last laid over them.
+    touched: Vec<(u16, u16)>,
+    pictures: Vec<Picture>,
     ink: Coverage,
     glow: Option<Glow>,
-    /// What changed since the last [`compose`](Self::compose), as rectangles.
+    /// The lines of a tube screen: every other row a little darker.
+    lines: bool,
+    /// What changed since the last [`compose_frame`](Self::compose_frame), as
+    /// rectangles.
     changed: Vec<Area>,
     cursor: Option<(u16, u16)>,
     cursor_drawn: Option<(u16, u16)>,
+    /// Where the mouse pointer points, in pixels.
+    pointer: Option<(usize, usize)>,
+    pointer_drawn: Option<(usize, usize)>,
+    /// The pointer as colour and how opaque it is, for each of its pixels.
+    pointer_art: Vec<(Rgb, u8)>,
+    /// The finished picture, four bytes a pixel: blue, green, red, unused.
+    frame: Vec<u8>,
 }
 
 /// The size of letters, in pixels, for a screen `height` pixels high that says
@@ -219,6 +203,62 @@ pub fn letter_size(height: usize, millimetres: Option<u32>) -> f32 {
     wanted.max(ORDINARY).min(most).floor().clamp(10.0, 64.0)
 }
 
+/// The mouse pointer in `color`: a dark arrow with a lit outline and a dot.
+fn pointer_art(color: Rgb) -> Vec<(Rgb, u8)> {
+    let size = POINTER_SIZE;
+    let mut picture = vec![0u32; size * size];
+    let mut light = vec![[0u8; 3]; (size / 2) * (size / 2)];
+    let mut canvas = Canvas {
+        picture: &mut picture,
+        light: &mut light,
+        width: size,
+        clip: Area {
+            x: 0,
+            y: 0,
+            width: size,
+            height: size,
+        },
+        lit: false,
+    };
+    // Drawn in white on black: how white a pixel is says how much of the
+    // outline covers it.
+    let mut outline = POINTER_OUTLINE.to_vec();
+    outline.push(POINTER_OUTLINE[0]);
+    canvas.path(&outline, 1.6, [255; 3], 1.0);
+    canvas.ring((10.0, 10.0), 1.5, 1.5, [255; 3], 1.0);
+    let inside = |x: f32, y: f32| {
+        let mut crossings = 0;
+        for (at, from) in POINTER_OUTLINE.iter().enumerate() {
+            let to = POINTER_OUTLINE[(at + 1) % POINTER_OUTLINE.len()];
+            if (from.1 > y) != (to.1 > y) {
+                let cross = from.0 + (y - from.1) / (to.1 - from.1) * (to.0 - from.0);
+                if cross > x {
+                    crossings += 1;
+                }
+            }
+        }
+        crossings % 2 == 1
+    };
+    picture
+        .iter()
+        .enumerate()
+        .map(|(at, pixel)| {
+            let line = u32::from(*pixel as u8);
+            let (x, y) = ((at % size) as f32 + 0.5, (at / size) as f32 + 0.5);
+            // The arrow itself is nearly half dark, under its outline.
+            let body = if inside(x, y) { 115 } else { 0 };
+            let opaque = line + body * (255 - line) / 255;
+            let shade = |part: u8| {
+                (u32::from(part) * line)
+                    .checked_div(opaque)
+                    .unwrap_or(0)
+                    .min(255) as u8
+            };
+            (color.map(shade), opaque as u8)
+        })
+        .collect()
+}
+
 impl Raster {
     /// A picture for a screen of `width` by `height` pixels with letters of
     /// about `font_size` pixels. `more_fonts` are font files for the symbols
@@ -230,8 +270,43 @@ impl Raster {
         more_fonts: &[Vec<u8>],
         glow: Option<Glow>,
     ) -> Result<Raster, String> {
-        let fonts = Fonts::new(font_size, more_fonts)?;
-        let (cell_width, cell_height) = fonts.cell;
+        let look = Look {
+            effects: true,
+            ..Look::default()
+        };
+        let mut raster = Raster {
+            size: (width, height),
+            columns: 0,
+            rows: 0,
+            origin: (0, 0),
+            fonts: Fonts::new(font_size, Typeface::default(), more_fonts)?,
+            system_fonts: more_fonts.to_vec(),
+            letter: font_size,
+            look,
+            picture: vec![0; width * height],
+            light: vec![[0; 3]; width.div_ceil(2) * height.div_ceil(2)],
+            cells: Vec::new(),
+            touched: Vec::new(),
+            pictures: Vec::new(),
+            ink: Coverage::default(),
+            glow,
+            lines: false,
+            changed: Vec::new(),
+            cursor: None,
+            cursor_drawn: None,
+            pointer: None,
+            pointer_drawn: None,
+            pointer_art: pointer_art([0, 255, 65]),
+            frame: vec![0; width * height * 4],
+        };
+        raster.lay_out()?;
+        Ok(raster)
+    }
+
+    /// Divides the screen into cells of the typeface's size and empties it.
+    fn lay_out(&mut self) -> Result<(), String> {
+        let (width, height) = self.size;
+        let (cell_width, cell_height) = self.fonts.cell;
         let columns = (width / cell_width).min(usize::from(u16::MAX));
         let rows = (height / cell_height).min(usize::from(u16::MAX));
         if columns == 0 || rows == 0 {
@@ -239,30 +314,66 @@ impl Raster {
                 "a screen of {width}x{height} has no room for letters of {cell_width}x{cell_height}"
             ));
         }
-        let origin = (
+        self.columns = columns as u16;
+        self.rows = rows as u16;
+        self.origin = (
             ((width - columns * cell_width) / 2) & !1,
             ((height - rows * cell_height) / 2) & !1,
         );
-        Ok(Raster {
-            size: (width, height),
-            columns: columns as u16,
-            rows: rows as u16,
-            origin,
-            fonts,
-            picture: vec![0; width * height],
-            light: vec![[0; 3]; width.div_ceil(2) * height.div_ceil(2)],
-            text: vec![[0; 3]; columns * rows],
-            ink: Coverage::default(),
-            glow,
-            changed: vec![Area {
-                x: 0,
-                y: 0,
-                width,
-                height,
-            }],
-            cursor: None,
-            cursor_drawn: None,
-        })
+        self.picture.fill(0);
+        self.light.fill([0; 3]);
+        self.cells = vec![EMPTY; columns * rows];
+        self.touched.clear();
+        self.pictures.clear();
+        self.cursor = None;
+        self.redraw_all();
+        Ok(())
+    }
+
+    /// Takes over a new look. Returns true when the number of cells changed
+    /// with it: everything has to be drawn again then.
+    pub fn restyle(&mut self, look: &Look) -> bool {
+        if *look == self.look {
+            return false;
+        }
+        let before = std::mem::replace(&mut self.look, *look);
+        if look.accent != before.accent {
+            self.pointer_art = pointer_art([look.accent.0, look.accent.1, look.accent.2]);
+        }
+        self.lines = look.effects;
+        self.redraw_all();
+        if look.typeface == before.typeface && look.letter == before.letter {
+            return false;
+        }
+        // The first profile is 15 pixels on the desktop: the others are
+        // larger or smaller than what suits this screen by as much.
+        let size = match look.letter {
+            Some(letter) => (self.letter * f32::from(letter) / 15.0).clamp(8.0, 72.0),
+            None => self.letter,
+        };
+        let Ok(fonts) = Fonts::new(size, look.typeface, &self.system_fonts) else {
+            return false;
+        };
+        let grid = (self.fonts.cell, self.grid());
+        self.fonts = fonts;
+        let cells = std::mem::take(&mut self.cells);
+        let pictures = std::mem::take(&mut self.pictures);
+        if self.lay_out().is_err() {
+            return false;
+        }
+        if grid != (self.fonts.cell, self.grid()) {
+            return true;
+        }
+        // The same cells in other letters.
+        self.cells = cells;
+        for y in 0..self.rows {
+            for x in 0..self.columns {
+                self.paint_cell(x, y);
+            }
+        }
+        self.touched.clear();
+        self.show(pictures);
+        false
     }
 
     /// How many cells fit: columns and rows.
@@ -291,6 +402,42 @@ impl Raster {
         }
     }
 
+    /// Where the cells are on the screen, for whoever reads the mouse.
+    pub fn measures(&self) -> crate::input::Grid {
+        crate::input::Grid {
+            size: self.size,
+            origin: self.origin,
+            cell: self.fonts.cell,
+            cells: (self.columns, self.rows),
+        }
+    }
+
+    /// The cell a pixel of the screen is in; the nearest one for a pixel in
+    /// the margin around the grid.
+    pub fn cell_at(&self, x: usize, y: usize) -> (u16, u16) {
+        let (width, height) = self.fonts.cell;
+        let column = x.saturating_sub(self.origin.0) / width;
+        let row = y.saturating_sub(self.origin.1) / height;
+        (
+            column.min(usize::from(self.columns) - 1) as u16,
+            row.min(usize::from(self.rows) - 1) as u16,
+        )
+    }
+
+    /// The pixels the cells of `area` cover, cut to the grid.
+    fn pixels_of(&self, area: Rect) -> Option<Area> {
+        let right = area.right().min(self.columns);
+        let bottom = area.bottom().min(self.rows);
+        if area.x >= right || area.y >= bottom {
+            return None;
+        }
+        let first = self.cell_area(area.x, area.y, usize::from(right - area.x));
+        Some(Area {
+            height: first.height * usize::from(bottom - area.y),
+            ..first
+        })
+    }
+
     fn mark(&mut self, area: Area) {
         // Cells arrive row by row: neighbours on a row become one rectangle.
         if let Some(last) = self.changed.last_mut() {
@@ -302,13 +449,18 @@ impl Raster {
         self.changed.push(area);
     }
 
+    /// The glow, when it is switched on.
+    fn shine(&self) -> Option<Glow> {
+        self.glow.filter(|_| self.look.effects)
+    }
+
     /// The rectangles to write for what changed: each with the reach of its
     /// light around it. A clock that ticks in one corner while a reading
     /// changes in another is two small parts, not the screen between them.
     fn parts(&mut self) -> Vec<Area> {
         let changed = std::mem::take(&mut self.changed);
         let size = self.size;
-        let reach = self.glow.map(Glow::reach);
+        let reach = self.shine().map(Glow::reach);
         let lit = |area: Area| reach.map_or(area, |reach| area.grown(reach, size));
         let Some(around) = changed.iter().copied().reduce(Area::joined) else {
             return Vec::new();
@@ -345,11 +497,32 @@ impl Raster {
         self.cursor = cursor.filter(|(x, y)| *x < self.columns && *y < self.rows);
     }
 
+    /// Where the mouse pointer points, in pixels of the screen; `None` hides
+    /// it.
+    pub fn set_pointer(&mut self, pointer: Option<(usize, usize)>) {
+        let (width, height) = self.size;
+        self.pointer = pointer.map(|(x, y)| (x.min(width - 1), y.min(height - 1)));
+    }
+
+    /// The pixels the pointer's picture covers when it points at `tip`.
+    fn pointer_area(&self, tip: (usize, usize)) -> Area {
+        let x = tip.0.saturating_sub(POINTER_TIP.0);
+        let y = tip.1.saturating_sub(POINTER_TIP.1);
+        Area {
+            x,
+            y,
+            width: POINTER_SIZE.min(self.size.0 - x),
+            height: POINTER_SIZE.min(self.size.1 - y),
+        }
+    }
+
     /// Everything is sent to the screen again with the next
-    /// [`compose`](Self::compose): for a screen that lost its picture.
+    /// [`compose_frame`](Self::compose_frame): for a screen that lost its
+    /// picture.
     pub fn redraw_all(&mut self) {
         let (width, height) = self.size;
-        self.mark(Area {
+        self.changed.clear();
+        self.changed.push(Area {
             x: 0,
             y: 0,
             width,
@@ -357,14 +530,46 @@ impl Raster {
         });
     }
 
-    /// Paints one cell: its background, and `symbol` on it in `fg`.
+    /// Sets what one cell shows, and paints it: its background, and `symbol`
+    /// on it in `fg`.
     pub fn draw_cell(&mut self, x: u16, y: u16, symbol: &str, fg: Rgb, bg: Rgb, ink: Ink) {
         if x >= self.columns || y >= self.rows {
             return;
         }
-        // One symbol per cell; marks that combine with it are left out.
-        let character = symbol.chars().next().unwrap_or(' ');
-        let wide = unicode_width::UnicodeWidthStr::width(symbol) > 1 && x + 1 < self.columns;
+        let mut characters = symbol.chars();
+        let mut shown = Shown {
+            symbol: ['\0'; 3],
+            wide: unicode_width::UnicodeWidthStr::width(symbol) > 1 && x + 1 < self.columns,
+            fg,
+            bg,
+            ink,
+        };
+        shown.symbol[0] = characters.next().unwrap_or(' ');
+        // Marks that join the symbol; more than two are left out.
+        for (place, mark) in shown.symbol[1..].iter_mut().zip(characters) {
+            *place = mark;
+        }
+        self.cells[usize::from(y) * usize::from(self.columns) + usize::from(x)] = shown;
+        self.paint_cell(x, y);
+        self.touched.push((x, y));
+    }
+
+    /// The text colour of a cell.
+    fn text_color(&self, x: u16, y: u16) -> Rgb {
+        self.cells[usize::from(y) * usize::from(self.columns) + usize::from(x)].fg
+    }
+
+    /// Paints one cell as it was last set.
+    fn paint_cell(&mut self, x: u16, y: u16) {
+        let shown = self.cells[usize::from(y) * usize::from(self.columns) + usize::from(x)];
+        let Shown {
+            symbol,
+            wide,
+            fg,
+            bg,
+            ink,
+        } = shown;
+        let character = symbol[0];
         let area = self.cell_area(x, y, if wide { 2 } else { 1 });
         let (width, height) = (area.width, area.height);
         let cell_width = self.fonts.cell.0 as i32;
@@ -373,27 +578,34 @@ impl Raster {
         if character == ' ' {
             // Nothing to draw.
         } else if !shapes::draw(character, &mut self.ink) {
-            match self.fonts.glyph(character) {
-                Some(glyph) => {
-                    for (at, amount) in glyph.coverage.iter().enumerate() {
-                        let column = glyph.left + (at % glyph.width.max(1)) as i32;
-                        let row = glyph.top + (at / glyph.width.max(1)) as i32;
-                        self.ink.put(column, row, *amount);
-                        if ink.bold {
-                            // The typeface has one weight: bold is the same
-                            // letter again, one pixel to the right.
-                            self.ink.put(column + 1, row, *amount);
+            let advance = if wide { cell_width * 2 } else { cell_width };
+            // The symbol, then the marks that join it: those are placed from
+            // where the symbol ends.
+            let parts = [(character, 0), (symbol[1], advance), (symbol[2], advance)];
+            for (part, shift) in parts.into_iter().filter(|(part, _)| *part != '\0') {
+                match self.fonts.glyph(part) {
+                    Some(glyph) => {
+                        for (at, amount) in glyph.coverage.iter().enumerate() {
+                            let column = shift + glyph.left + (at % glyph.width.max(1)) as i32;
+                            let row = glyph.top + (at / glyph.width.max(1)) as i32;
+                            self.ink.put(column, row, *amount);
+                            if ink.bold {
+                                // The typeface has one weight: bold is the same
+                                // letter again, one pixel to the right.
+                                self.ink.put(column + 1, row, *amount);
+                            }
                         }
                     }
-                }
-                // No typeface has it: a hollow box, as tall as a capital.
-                None => {
-                    let (top, bottom) = (self.fonts.baseline * 3 / 10, self.fonts.baseline);
-                    let (left, right) = (1, width as i32 - 1);
-                    self.ink.fill(left, top, right, top + 1, 255);
-                    self.ink.fill(left, bottom - 1, right, bottom, 255);
-                    self.ink.fill(left, top, left + 1, bottom, 255);
-                    self.ink.fill(right - 1, top, right, bottom, 255);
+                    // No typeface has it: a hollow box, as tall as a capital.
+                    None if shift == 0 => {
+                        let (top, bottom) = (self.fonts.baseline * 3 / 10, self.fonts.baseline);
+                        let (left, right) = (1, width as i32 - 1);
+                        self.ink.fill(left, top, right, top + 1, 255);
+                        self.ink.fill(left, bottom - 1, right, bottom, 255);
+                        self.ink.fill(left, top, left + 1, bottom, 255);
+                        self.ink.fill(right - 1, top, right, bottom, 255);
+                    }
+                    None => {}
                 }
             }
         }
@@ -452,10 +664,97 @@ impl Raster {
                 };
             }
         }
-        for column in 0..if wide { 2 } else { 1 } {
-            let at = usize::from(y) * usize::from(self.columns) + usize::from(x + column);
-            self.text[at] = fg;
+        self.mark(area);
+    }
+
+    /// Lays the pictures of a frame over its cells, in place of those of the
+    /// frame before. Only pictures that changed, and those whose cells were
+    /// painted since, are drawn again.
+    pub fn show(&mut self, pictures: Vec<Picture>) {
+        let touches = |a: Rect, b: Rect| a.intersects(b);
+        let before = std::mem::take(&mut self.pictures);
+        // Cells that show through again where a picture went or changed.
+        let mut bare: Vec<Rect> = before
+            .iter()
+            .filter(|old| !pictures.contains(old))
+            .map(|old| old.area)
+            .collect();
+        let touched = std::mem::take(&mut self.touched);
+        let mut again: Vec<bool> = pictures
+            .iter()
+            .map(|picture| {
+                !before.contains(picture)
+                    || touched
+                        .iter()
+                        .any(|(x, y)| picture.area.contains((*x, *y).into()))
+            })
+            .collect();
+        // A picture that is drawn again has its cells painted first, which
+        // spoils every picture that shares cells with it.
+        loop {
+            let mut more = false;
+            for at in 0..pictures.len() {
+                if again[at] {
+                    continue;
+                }
+                let area = pictures[at].area;
+                let spoiled = bare.iter().any(|bare| touches(*bare, area))
+                    || (0..pictures.len())
+                        .any(|other| again[other] && touches(pictures[other].area, area));
+                if spoiled {
+                    again[at] = true;
+                    more = true;
+                }
+            }
+            if !more {
+                break;
+            }
         }
+        bare.extend(
+            pictures
+                .iter()
+                .zip(&again)
+                .filter(|(_, again)| **again)
+                .map(|(picture, _)| picture.area),
+        );
+        for area in &bare {
+            for y in area.top()..area.bottom().min(self.rows) {
+                for x in area.left()..area.right().min(self.columns) {
+                    self.paint_cell(x, y);
+                }
+            }
+        }
+        for (picture, _) in pictures.iter().zip(&again).filter(|(_, again)| **again) {
+            self.draw_picture(picture);
+        }
+        self.pictures = pictures;
+    }
+
+    fn draw_picture(&mut self, picture: &Picture) {
+        let Some(area) = self.pixels_of(picture.area) else {
+            return;
+        };
+        let cell = self.fonts.cell;
+        let mut canvas = Canvas {
+            picture: &mut self.picture,
+            light: &mut self.light,
+            width: self.size.0,
+            clip: area,
+            lit: true,
+        };
+        // The place of the whole picture, also where the grid cuts it off.
+        let first = (
+            self.origin.0 + usize::from(picture.area.x) * cell.0,
+            self.origin.1 + usize::from(picture.area.y) * cell.1,
+        );
+        let place = (
+            first.0 as f32,
+            first.1 as f32,
+            (usize::from(picture.area.width) * cell.0) as f32,
+            (usize::from(picture.area.height) * cell.1) as f32,
+        );
+        let cell = (cell.0 as f32, cell.1 as f32);
+        pictures::draw(&mut canvas, &mut self.fonts, &picture.kind, place, cell);
         self.mark(area);
     }
 
@@ -497,37 +796,61 @@ impl Raster {
             .collect()
     }
 
-    /// Writes what has changed since the last call into `screen`: rows of
-    /// `pitch` bytes, four bytes a pixel as blue, green, red and one unused.
-    /// Returns the rectangles that were written; none if nothing changed.
-    pub fn compose(&mut self, screen: &mut [u8], pitch: usize) -> Vec<Area> {
+    /// Brings the finished picture up to date with what has changed since
+    /// the last call. Returns the rectangles that changed; none if nothing
+    /// did.
+    pub fn compose_frame(&mut self) -> Vec<Area> {
         if self.cursor != self.cursor_drawn {
             for (x, y) in [self.cursor, self.cursor_drawn].into_iter().flatten() {
                 self.mark(self.cell_area(x, y, 1));
             }
             self.cursor_drawn = self.cursor;
         }
+        if self.pointer != self.pointer_drawn {
+            for tip in [self.pointer, self.pointer_drawn].into_iter().flatten() {
+                self.mark(self.pointer_area(tip));
+            }
+            self.pointer_drawn = self.pointer;
+        }
         let parts = self.parts();
         for part in &parts {
-            self.write(*part, screen, pitch);
+            self.write(*part);
         }
         parts
     }
 
-    /// Writes the pixels of `area`: the sharp picture, the glow of what is
-    /// lit in and around it, and the cursor.
-    fn write(&self, area: Area, screen: &mut [u8], pitch: usize) {
+    /// The finished picture: rows of the screen's width, four bytes a pixel
+    /// as blue, green, red and one unused.
+    pub fn frame(&self) -> &[u8] {
+        &self.frame
+    }
+
+    /// Writes what has changed since the last call into `screen`: rows of
+    /// `pitch` bytes, four bytes a pixel as blue, green, red and one unused.
+    /// Returns the rectangles that were written; none if nothing changed.
+    pub fn compose(&mut self, screen: &mut [u8], pitch: usize) -> Vec<Area> {
+        let parts = self.compose_frame();
+        copy_parts(&self.frame, self.size.0, &parts, screen, pitch);
+        parts
+    }
+
+    /// Finishes the pixels of `area`: the sharp picture, the glow of what is
+    /// lit in and around it, the lines of the tube, the cursor and the mouse
+    /// pointer.
+    fn write(&mut self, area: Area) {
         let (width, _) = self.size;
         let glow = self
-            .glow
+            .shine()
             .map(|glow| (self.blurred(area, glow), area.width.div_ceil(2)));
+        let contrast = self.look.contrast;
         for y in area.y..area.bottom() {
-            let row = &mut screen[y * pitch + area.x * 4..y * pitch + area.right() * 4];
+            let row = &mut self.frame[(y * width + area.x) * 4..(y * width + area.right()) * 4];
             let sharp = &self.picture[y * width + area.x..y * width + area.right()];
             let light = glow.as_ref().map(|(light, light_width)| {
                 let start = (y - area.y) / 2 * light_width;
                 &light[start..start + light_width]
             });
+            let dimmed = self.lines && y % 2 == 1;
             for (at, (pixel, sharp)) in row.as_chunks_mut::<4>().0.iter_mut().zip(sharp).enumerate()
             {
                 let mut color = [(sharp >> 16) as u8, (sharp >> 8) as u8, *sharp as u8];
@@ -545,24 +868,173 @@ impl Raster {
                         *part += (dark * u32::from(shine) / 255) as u8;
                     }
                 }
+                if contrast {
+                    // Away from the middle grey by a twelfth.
+                    color = color.map(|part| {
+                        let part = i32::from(part);
+                        (part + (part - 128) / 12).clamp(0, 255) as u8
+                    });
+                }
+                if dimmed {
+                    // 3 in 100 darker, as the desktop edition's scan lines.
+                    color = color.map(|part| (u32::from(part) * 248 / 256) as u8);
+                }
                 *pixel = [color[2], color[1], color[0], 0];
             }
         }
-        // The cursor is a block in the colour of the text there, laid over
-        // what was just written.
+        self.write_cursor(area);
+        self.write_pointer(area);
+    }
+
+    /// The cursor, laid over what was just written: a block, a line under
+    /// the letter or a bar before it, in the colour of the text there.
+    fn write_cursor(&mut self, area: Area) {
         let Some((x, y)) = self.cursor else {
             return;
         };
-        let text = self.text[usize::from(y) * usize::from(self.columns) + usize::from(x)];
-        let cell = self.cell_area(x, y, 1);
+        let text = self.text_color(x, y);
+        let mut cell = self.cell_area(x, y, 1);
+        let thin = (cell.height / 8).max(2);
+        let solid = match self.look.cursor {
+            CursorShape::Block => false,
+            CursorShape::Underline => {
+                cell.y += cell.height - thin;
+                cell.height = thin;
+                true
+            }
+            CursorShape::Bar => {
+                cell.width = thin;
+                true
+            }
+        };
+        let width = self.size.0;
         for y in cell.y.max(area.y)..cell.bottom().min(area.bottom()) {
             for x in cell.x.max(area.x)..cell.right().min(area.right()) {
-                let pixel = &mut screen[y * pitch + x * 4..y * pitch + x * 4 + 3];
+                let pixel = &mut self.frame[(y * width + x) * 4..(y * width + x) * 4 + 3];
                 // Blue, green, red: the other way round from the colour.
                 for (part, text) in pixel.iter_mut().zip(text.iter().rev()) {
-                    *part = ((u32::from(*part) + u32::from(*text) * 3) / 4) as u8;
+                    *part = if solid {
+                        *text
+                    } else {
+                        ((u32::from(*part) + u32::from(*text) * 3) / 4) as u8
+                    };
                 }
             }
+        }
+    }
+
+    fn write_pointer(&mut self, area: Area) {
+        let Some(tip) = self.pointer else {
+            return;
+        };
+        let place = self.pointer_area(tip);
+        let width = self.size.0;
+        for y in place.y.max(area.y)..place.bottom().min(area.bottom()) {
+            for x in place.x.max(area.x)..place.right().min(area.right()) {
+                let (color, opaque) =
+                    self.pointer_art[(y - place.y) * POINTER_SIZE + (x - place.x)];
+                if opaque == 0 {
+                    continue;
+                }
+                let opaque = u32::from(opaque);
+                let pixel = &mut self.frame[(y * width + x) * 4..(y * width + x) * 4 + 3];
+                for (part, color) in pixel.iter_mut().zip(color.iter().rev()) {
+                    let under = u32::from(*part) * (255 - opaque) / 255;
+                    *part = (under + u32::from(*color) * opaque / 255).min(255) as u8;
+                }
+            }
+        }
+    }
+}
+
+/// Copies the rectangles `parts` of a finished picture, `width` pixels a
+/// row, into a screen with rows of `pitch` bytes.
+pub fn copy_parts(frame: &[u8], width: usize, parts: &[Area], screen: &mut [u8], pitch: usize) {
+    for part in parts {
+        for y in part.y..part.bottom() {
+            let from = &frame[(y * width + part.x) * 4..(y * width + part.right()) * 4];
+            let start = y * pitch + part.x * 4;
+            screen[start..start + from.len()].copy_from_slice(from);
+        }
+    }
+}
+
+/// Where a picture of `from` pixels lies on a screen of `size` pixels: as
+/// large as fits without changing its shape, in the middle.
+pub fn fit(from: (usize, usize), size: (usize, usize)) -> Area {
+    let ((wide, tall), (width, height)) = (from, size);
+    let (fit_width, fit_height) = if from == size || wide == 0 || tall == 0 {
+        size
+    } else if width * tall <= height * wide {
+        (width, (tall * width / wide).max(1))
+    } else {
+        ((wide * height / tall).max(1), height)
+    };
+    Area {
+        x: (width - fit_width) / 2,
+        y: (height - fit_height) / 2,
+        width: fit_width,
+        height: fit_height,
+    }
+}
+
+/// The pixels of the screen that show the rectangle `part` of the picture.
+pub fn fitted(from: (usize, usize), size: (usize, usize), part: Area) -> Area {
+    let place = fit(from, size);
+    if from.0 == 0 || from.1 == 0 {
+        return place;
+    }
+    let x = place.x + part.x * place.width / from.0;
+    let y = place.y + part.y * place.height / from.1;
+    let right = place.x + (part.right() * place.width).div_ceil(from.0);
+    let bottom = place.y + (part.bottom() * place.height).div_ceil(from.1);
+    Area {
+        x,
+        y,
+        width: right.min(place.right()).saturating_sub(x),
+        height: bottom.min(place.bottom()).saturating_sub(y),
+    }
+}
+
+/// Fills the rectangle `place` of a screen of `size` pixels, with rows of
+/// `pitch` bytes, from a finished picture of `from` pixels that is shown as
+/// large as fits. Around the picture the screen is black.
+pub fn copy_fitted(
+    frame: &[u8],
+    from: (usize, usize),
+    screen: &mut [u8],
+    pitch: usize,
+    size: (usize, usize),
+    place: Area,
+) {
+    let picture = fit(from, size);
+    let same = picture.width == from.0 && picture.height == from.1;
+    let right = place.right().min(size.0);
+    for y in place.y..place.bottom().min(size.1) {
+        let row = &mut screen[y * pitch + place.x * 4..y * pitch + right * 4];
+        if !(picture.y..picture.bottom()).contains(&y) {
+            row.fill(0);
+            continue;
+        }
+        let line = (y - picture.y) * from.1 / picture.height * from.0;
+        if same && picture.x <= place.x && right <= picture.right() {
+            let start = (line + place.x - picture.x) * 4;
+            row.copy_from_slice(&frame[start..start + row.len()]);
+            continue;
+        }
+        for (at, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let x = place.x + at;
+            *pixel = if (picture.x..picture.right()).contains(&x) {
+                let start = (line + (x - picture.x) * from.0 / picture.width) * 4;
+                [
+                    frame[start],
+                    frame[start + 1],
+                    frame[start + 2],
+                    frame[start + 3],
+                ]
+            } else {
+                [0; 4]
+            };
         }
     }
 }

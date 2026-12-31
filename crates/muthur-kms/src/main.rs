@@ -1,8 +1,9 @@
-//! `muthur-kms`: MUTHUR's interface on its own renderer. A prototype: see
-//! docs/OWN_RENDERER.md for what it shows and what a full version needs.
+//! `muthur-kms`: MUTHUR's interface on its own renderer. See
+//! docs/OWN_RENDERER.md for what it shows and what is not proven yet.
 
 use muthur_kms::backend::PixelBackend;
-use muthur_kms::kms::{screens, Before, Console, Screen};
+use muthur_kms::input::{devices, Desk, Reader};
+use muthur_kms::kms::{can_draw, screens, Before, Console, Screen};
 use muthur_kms::raster::{letter_size, Glow, Raster};
 use muthur_kms::watch::{Child, End};
 use muthur_tui::terminal::TerminalGuard;
@@ -12,16 +13,23 @@ use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 use std::io;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 const USAGE: &str = "\
-muthur-kms: MUTHUR's interface drawn by its own renderer (prototype)
+muthur-kms: MUTHUR's interface drawn by its own renderer
 
 Usage: muthur-kms [options]
 
 Draws the interface of `muthur shell` as pixels, straight to the screen
-through the kernel: no X, no Wayland, no browser. It needs a console of the
+through the kernel: no X, no Wayland, no browser. On top of the text it
+shows what the desktop edition shows: the globe, charts, file icons, a
+keyboard on the screen, and a mouse pointer. It needs a console of the
 machine itself and a graphics card with kernel mode setting. Where it cannot
 draw, it starts the text interface instead and says why when that ends.
+
+The keyboard and the mouse are read from the input devices, for which the
+user has to be in the group `input`; otherwise the keys come from the
+console and there is no mouse.
 
 Options:
   --font-size <pixels>  size of the letters, 10 to 64 (default: from the
@@ -29,10 +37,17 @@ Options:
   --no-glow             leave out the glow around what is lit
   --theme <name>        colours for this run, as in `muthur shell --theme`
   --no-boot             start without the start sequence
-  --screens             list the graphics cards and screens it finds, and stop
+  --screens             list the graphics cards, screens, keyboards and mice
+                        it finds, and stop
+  --can-draw            say whether it could draw here, and stop: the exit
+                        code is 0 where it could. Changes nothing on screen
   -h, --help            show this help
 
-Keys are those of `muthur shell`: Ctrl+Space, then one key.";
+Keys are those of `muthur shell`: Ctrl+Space, then one key; and those of the
+desktop edition: F1 lists every command.
+
+With MUTHUR_KMS_REPORT set, it says when it ends how the frames got onto the
+screens: for finding out what a graphics card supports.";
 
 /// Fonts of the system for the symbols the built-in typeface lacks, where
 /// the common distributions keep them. The first that has a symbol is used.
@@ -50,6 +65,8 @@ struct Options {
     font_size: Option<f32>,
     /// Only say what there is to draw on.
     screens: bool,
+    /// Only say whether drawing would work.
+    can_draw: bool,
     glow: Option<Glow>,
     interface: muthur_tui::Options,
 }
@@ -59,6 +76,7 @@ fn parse(arguments: impl Iterator<Item = String>) -> Result<Option<Options>, Str
     let mut options = Options {
         font_size: None,
         screens: false,
+        can_draw: false,
         glow: Some(Glow::DEFAULT),
         interface: muthur_tui::Options::default(),
     };
@@ -69,6 +87,7 @@ fn parse(arguments: impl Iterator<Item = String>) -> Result<Option<Options>, Str
             "--no-glow" => options.glow = None,
             "--no-boot" => options.interface.no_boot = true,
             "--screens" => options.screens = true,
+            "--can-draw" => options.can_draw = true,
             "--font-size" => {
                 let size = arguments.next().and_then(|size| size.parse::<f32>().ok());
                 let size = size.filter(|size| (10.0..=64.0).contains(size));
@@ -107,19 +126,39 @@ fn pixels(options: &Options) -> Result<io::Result<()>, String> {
 }
 
 fn draw(console: Console, screen: Screen, raster: Raster, options: &Options) -> io::Result<()> {
-    // Keys still come from the console, as they do for the text interface.
     let guard = TerminalGuard::enter()?;
     screen.follow_console_switches(&console)?;
-    let mut terminal = Terminal::new(PixelBackend::new(raster, screen))?;
+    // The keyboard and the mouse are read from their devices. Where that
+    // is not allowed, the keys come from the console, as they do for the
+    // text interface, and there is no mouse.
+    let desk = Arc::new(Desk::new(raster.measures()));
+    let reader = Reader::open(
+        Arc::clone(&desk),
+        Box::new(screen.away()),
+        Box::new(Console::switch_to),
+    );
+    let (input, without_mouse): (Option<muthur_tui::Input>, _) = match reader {
+        Ok(mut reader) => match console.keys_off() {
+            Ok(()) => (Some(Box::new(move || reader.event())), None),
+            Err(error) => (None, Some(format!("the console keeps its keys ({error})"))),
+        },
+        Err(reason) => (None, Some(reason)),
+    };
+    let backend = PixelBackend::new(raster, screen).with_desk(desk);
+    let mut terminal = Terminal::new(backend)?;
     let capabilities = Capabilities {
         depth: ColorDepth::TrueColor,
         glyphs: GlyphSet::Rich,
+        pictures: true,
     };
-    let result = muthur_tui::run_on(&mut terminal, capabilities, options.interface);
+    let result = muthur_tui::run_on(&mut terminal, capabilities, options.interface, input);
     // The screen goes back to the console, then the console to its text.
     drop(terminal);
     drop(console);
     drop(guard);
+    if let Some(reason) = without_mouse {
+        eprintln!("muthur-kms: the keys came from the console and there was no mouse: {reason}");
+    }
     result
 }
 
@@ -174,10 +213,22 @@ fn main() -> ExitCode {
         }
     };
     if options.screens {
-        for line in screens() {
+        for line in screens().into_iter().chain(devices()) {
             println!("{line}");
         }
         return ExitCode::SUCCESS;
+    }
+    if options.can_draw {
+        return match can_draw() {
+            Ok(screen) => {
+                println!("{screen}");
+                ExitCode::SUCCESS
+            }
+            Err(reason) => {
+                eprintln!("muthur-kms: {reason}");
+                ExitCode::FAILURE
+            }
+        };
     }
     match guarded(&options) {
         Ok(code) => ExitCode::from(code),
@@ -200,7 +251,9 @@ mod tests {
     fn options_are_read_and_wrong_ones_refused() {
         let plain = options(&[]).expect("no options is fine").expect("no help");
         assert_eq!((plain.font_size, plain.glow), (None, Some(Glow::DEFAULT)));
-        assert!(!plain.screens);
+        assert!(!plain.screens && !plain.can_draw);
+        let asked = options(&["--can-draw"]).expect("known").expect("no help");
+        assert!(asked.can_draw);
         assert_eq!(plain.interface, muthur_tui::Options::default());
 
         let chosen = options(&[

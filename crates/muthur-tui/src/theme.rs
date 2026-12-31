@@ -55,6 +55,9 @@ pub enum GlyphSet {
 pub struct Capabilities {
     pub depth: ColorDepth,
     pub glyphs: GlyphSet,
+    /// The screen is made of pixels and shows pictures beside the cells:
+    /// see [`crate::graphics`].
+    pub pictures: bool,
 }
 
 impl Capabilities {
@@ -81,7 +84,11 @@ impl Capabilities {
         } else {
             GlyphSet::Rich
         };
-        Capabilities { depth, glyphs }
+        Capabilities {
+            depth,
+            glyphs,
+            pictures: false,
+        }
     }
 }
 
@@ -495,6 +502,20 @@ impl Palette {
         }
     }
 
+    /// The colour of a role as the theme has it, for what is drawn in
+    /// pixels.
+    pub fn color(&self, role: Role) -> Rgb {
+        match role {
+            Role::Text => self.theme.text,
+            Role::Label => self.label(),
+            Role::Accent | Role::Selected => self.theme.accent,
+            Role::AccentDim => self.accent_dim(),
+            Role::Ok => self.theme.ok,
+            Role::Warn => self.theme.warn,
+            Role::Danger => self.theme.danger,
+        }
+    }
+
     pub fn style(&self, role: Role) -> Style {
         let base = Style::new().bg(self.background());
         if self.depth == ColorDepth::Ansi16 {
@@ -706,6 +727,7 @@ mod tests {
         let plain = Capabilities {
             depth: ColorDepth::Ansi16,
             glyphs: GlyphSet::Plain,
+            pictures: false,
         };
         assert_eq!(detect(Some("linux"), None), plain);
         assert_eq!(detect(Some("linux"), Some("truecolor")), plain);
@@ -715,7 +737,8 @@ mod tests {
             detect(Some("xterm-256color"), None),
             Capabilities {
                 depth: ColorDepth::Ansi256,
-                glyphs: GlyphSet::Rich
+                glyphs: GlyphSet::Rich,
+                pictures: false,
             }
         );
         assert_eq!(

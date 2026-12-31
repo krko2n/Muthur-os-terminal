@@ -15,6 +15,7 @@ pub mod doctor;
 pub mod env;
 pub mod fetch;
 pub mod files;
+pub mod globe;
 pub mod metrics;
 pub mod offline_pack;
 pub mod packages;

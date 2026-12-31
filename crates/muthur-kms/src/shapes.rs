@@ -168,6 +168,19 @@ pub fn draw(symbol: char, ink: &mut Coverage) -> bool {
                 ink.fill(centre_x - step, y, centre_x + thick + step, y + 1, 255);
             }
         }
+        '←' | '→' => {
+            let (left, right) = (width / 8, width - width / 8);
+            let head = (width / 2 - 1).max(1).min(height / 4);
+            ink.fill(left, centre_y, right, centre_y + thick, 255);
+            for step in 0..head {
+                let x = if symbol == '←' {
+                    left + step
+                } else {
+                    right - 1 - step
+                };
+                ink.fill(x, centre_y - step, x + 1, centre_y + thick + step, 255);
+            }
+        }
         _ => return false,
     }
     true
@@ -250,6 +263,19 @@ mod tests {
                 ".######.", "........", "........"
             ]
         );
+    }
+
+    #[test]
+    fn sideways_arrows_have_their_head_at_the_end_they_point_to() {
+        let ink_in = |symbol: char, columns: std::ops::Range<usize>| {
+            picture(symbol, 8, 16)
+                .iter()
+                .map(|row| row[columns.clone()].matches('#').count())
+                .sum::<usize>()
+        };
+        assert!(ink_in('←', 0..4) > ink_in('←', 4..8));
+        assert!(ink_in('→', 4..8) > ink_in('→', 0..4));
+        assert_eq!(ink_in('←', 0..4), ink_in('→', 4..8));
     }
 
     #[test]

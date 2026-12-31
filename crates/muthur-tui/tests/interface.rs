@@ -19,10 +19,12 @@ use std::time::{Duration, Instant};
 const CONSOLE: Capabilities = Capabilities {
     depth: ColorDepth::Ansi16,
     glyphs: GlyphSet::Plain,
+    pictures: false,
 };
 const KMSCON: Capabilities = Capabilities {
     depth: ColorDepth::TrueColor,
     glyphs: GlyphSet::Rich,
+    pictures: false,
 };
 
 /// What the tests share: a home folder of their own and stand-ins for the
@@ -1048,7 +1050,7 @@ fn a_web_tab_reads_pages_as_text_and_follows_links() {
 fn a_theme_is_tried_live_and_kept_for_the_next_start() {
     let settings = world().home.join("theme-test/interface.toml");
     let mut setup = Setup::new(KMSCON);
-    setup.settings = Some(settings.clone());
+    setup.path = Some(settings.clone());
     let mut it = Interface::start_with(100, 30, setup);
     // The badge in the header is filled with the theme colour.
     let badge = |it: &Interface| it.draw().0[(1, 0)].bg;

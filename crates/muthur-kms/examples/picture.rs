@@ -34,6 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let capabilities = Capabilities {
         depth: ColorDepth::TrueColor,
         glyphs: GlyphSet::Rich,
+        pictures: true,
     };
     let screen = Rect::new(0, 0, size.width, size.height);
     let mut app = App::new(events, Setup::new(capabilities), screen)?;
@@ -44,32 +45,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             app.handle(event);
         }
         app.tick();
+        app.advance(Instant::now());
     }
 
-    let frame = |terminal: &mut Terminal<PixelBackend<Memory>>, app: &App| {
+    let frame = |terminal: &mut Terminal<PixelBackend<Memory>>, app: &mut App| {
         let started = Instant::now();
-        terminal.draw(|frame| {
-            if let Some(cursor) = app.render(frame.buffer_mut()) {
-                frame.set_cursor_position(cursor);
-            }
-        })?;
+        muthur_tui::draw(terminal, app)?;
         Ok::<Duration, std::io::Error>(started.elapsed())
     };
     // The first frame also turns every symbol into ink once; the second
     // whole frame is what scrolling a full screen costs.
-    let first = frame(&mut terminal, &app)?;
+    let first = frame(&mut terminal, &mut app)?;
     terminal.clear()?;
-    let whole = frame(&mut terminal, &app)?;
+    let whole = frame(&mut terminal, &mut app)?;
     // The next second: the clocks and whatever readings changed.
     std::thread::sleep(Duration::from_millis(1100));
     for event in queue.try_iter() {
         app.handle(event);
     }
     app.tick();
-    let next = frame(&mut terminal, &app)?;
+    let next = frame(&mut terminal, &mut app)?;
+    // A turn of the globe, which happens twelve times a second.
+    std::thread::sleep(Duration::from_millis(100));
+    app.advance(Instant::now());
+    let turn = frame(&mut terminal, &mut app)?;
     println!(
         "{}x{} cells; the first frame took {first:.1?}, a whole screen {whole:.1?}, \
-         the next second {next:.1?}",
+         the next second {next:.1?}, a turn of the globe {turn:.1?}",
         size.width, size.height
     );
 

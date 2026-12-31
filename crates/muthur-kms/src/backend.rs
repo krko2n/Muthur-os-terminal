@@ -3,19 +3,23 @@
 //! this one paints them as pixels. The interface itself cannot tell the two
 //! apart.
 
-use crate::raster::{Area, Ink, Raster, Rgb};
+use crate::input::Desk;
+use crate::raster::{copy_parts, Area, Ink, Raster, Rgb};
+use muthur_tui::graphics::{Look, Picture, Surface};
 use muthur_tui::theme::indexed_rgb;
 use ratatui_core::backend::{Backend, ClearType, WindowSize};
 use ratatui_core::buffer::Cell;
 use ratatui_core::layout::{Position, Size};
 use ratatui_core::style::{Color, Modifier};
 use std::io;
+use std::sync::Arc;
 
 /// Where the pixels go: a graphics card, or memory in the tests.
 pub trait Target {
-    /// Rows of `pitch` bytes, four bytes a pixel, to be drawn into by `draw`,
-    /// which returns the parts it changed.
-    fn update(&mut self, draw: &mut dyn FnMut(&mut [u8], usize) -> Vec<Area>) -> io::Result<()>;
+    /// Shows the finished picture `frame`, `width` pixels a row and four
+    /// bytes a pixel (blue, green, red, unused), of which `parts` changed
+    /// since the last call.
+    fn present(&mut self, frame: &[u8], width: usize, parts: &[Area]) -> io::Result<()>;
 
     /// True once after the picture on the target was lost, for instance to
     /// another console: all of it is then drawn again.
@@ -85,6 +89,7 @@ pub struct PixelBackend<T: Target> {
     target: T,
     cursor: Position,
     cursor_shown: bool,
+    desk: Option<Arc<Desk>>,
 }
 
 impl<T: Target> PixelBackend<T> {
@@ -94,7 +99,16 @@ impl<T: Target> PixelBackend<T> {
             target,
             cursor: Position::ORIGIN,
             cursor_shown: false,
+            desk: None,
         }
+    }
+
+    /// Draws the mouse pointer of `desk`, and tells it where the cells are
+    /// and which keyboard layout is chosen.
+    pub fn with_desk(mut self, desk: Arc<Desk>) -> Self {
+        desk.set_grid(self.raster.measures());
+        self.desk = Some(desk);
+        self
     }
 
     pub fn raster(&self) -> &Raster {
@@ -198,9 +212,28 @@ impl<T: Target> Backend for PixelBackend<T> {
         if self.target.lost_picture() {
             self.raster.redraw_all();
         }
-        let raster = &mut self.raster;
-        self.target
-            .update(&mut |screen, pitch| raster.compose(screen, pitch))
+        if let Some(desk) = &self.desk {
+            self.raster.set_pointer(desk.pointer.get());
+        }
+        let parts = self.raster.compose_frame();
+        let width = self.raster.size().0;
+        self.target.present(self.raster.frame(), width, &parts)
+    }
+}
+
+impl<T: Target> Surface for PixelBackend<T> {
+    fn prepare(&mut self, look: &Look) {
+        // A change of the letters' size changes the grid: the interface
+        // finds that out from `size` and draws everything again.
+        self.raster.restyle(look);
+        if let Some(desk) = &self.desk {
+            desk.set_grid(self.raster.measures());
+            desk.set_layout(look.keyboard);
+        }
+    }
+
+    fn show(&mut self, pictures: Vec<Picture>) {
+        self.raster.show(pictures);
     }
 }
 
@@ -237,9 +270,9 @@ impl Memory {
 }
 
 impl Target for Memory {
-    fn update(&mut self, draw: &mut dyn FnMut(&mut [u8], usize) -> Vec<Area>) -> io::Result<()> {
-        let parts = draw(&mut self.pixels, self.width * 4);
-        if let Some(around) = parts.into_iter().reduce(Area::joined) {
+    fn present(&mut self, frame: &[u8], width: usize, parts: &[Area]) -> io::Result<()> {
+        copy_parts(frame, width, parts, &mut self.pixels, self.width * 4);
+        if let Some(around) = parts.iter().copied().reduce(Area::joined) {
             self.updates += 1;
             self.last = Some(around);
         }

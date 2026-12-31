@@ -2,6 +2,8 @@
 //! `muthur_core::files`. Folders are opened here and in the shell, files in
 //! an editor, as in the desktop edition.
 
+use crate::graphics::{Icon, Kind, Picture};
+use crate::gui::{button, Hit};
 use crate::panels::fit;
 use crate::theme::{Glyphs, Palette, Role};
 use muthur_core::files::FileEntry;
@@ -13,6 +15,45 @@ use unicode_width::UnicodeWidthStr;
 
 /// Columns one entry takes, with the gap to the next.
 const ENTRY_WIDTH: u16 = 26;
+
+/// Cells one tile of the grid takes: a drawing with the name under it.
+const TILE: (u16, u16) = (14, 4);
+
+/// What a screen of pixels adds to the file manager: drawings, and places
+/// to click.
+pub struct Stage<'a> {
+    pub pictures: &'a mut Vec<Picture>,
+    pub hits: &'a mut Vec<(Rect, Hit)>,
+    /// Names in columns, as on a screen of characters, instead of tiles.
+    pub list: bool,
+}
+
+/// The drawing for an entry, chosen as the desktop edition chooses it.
+pub fn icon_of(entry: &FileEntry) -> Icon {
+    if entry.name == ".." {
+        return Icon::Up;
+    }
+    if entry.is_dir {
+        return Icon::Folder;
+    }
+    if entry.name.contains("lock") {
+        return Icon::Lock;
+    }
+    let extension = entry.name.rsplit('.').next().unwrap_or_default();
+    match extension.to_ascii_lowercase().as_str() {
+        "ts" => Icon::Tagged("TS"),
+        "js" => Icon::Tagged("JS"),
+        "json" => Icon::Tagged("{}"),
+        "rs" => Icon::Tagged("Rs"),
+        "md" => Icon::Tagged("MD"),
+        "css" => Icon::Tagged("CSS"),
+        "toml" | "yaml" => Icon::Lines,
+        "sh" => Icon::Script,
+        "html" => Icon::Markup,
+        "png" | "jpg" | "svg" => Icon::Image,
+        _ => Icon::File,
+    }
+}
 
 /// What a key in the file manager leads to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +86,38 @@ impl FilePanel {
 
     pub fn show_hidden(&self) -> bool {
         self.hidden
+    }
+
+    pub fn set_hidden(&mut self, hidden: bool) {
+        self.hidden = hidden;
+    }
+
+    /// How many tiles a row of the grid holds in a panel of `area`, where
+    /// the panel shows tiles.
+    pub fn tiles_across(area: Rect) -> usize {
+        usize::from((area.width.saturating_sub(2) / TILE.0).max(1))
+    }
+
+    /// A click on entry `index`: the first selects it, the second opens it.
+    pub fn click(&mut self, index: usize) -> FileKey {
+        if index >= self.entries.len() {
+            return FileKey::Nothing;
+        }
+        if index != self.selected {
+            self.selected = index;
+            return FileKey::Nothing;
+        }
+        match self.selected_entry() {
+            Some(entry) if entry.is_dir => FileKey::OpenFolder(entry.path.clone()),
+            Some(entry) => FileKey::OpenFile(entry.path.clone()),
+            None => FileKey::Nothing,
+        }
+    }
+
+    /// Moves the selection by `by` entries, for the wheel of the mouse.
+    pub fn step(&mut self, by: isize) {
+        let last = self.entries.len().saturating_sub(1);
+        self.selected = self.selected.saturating_add_signed(by).min(last);
     }
 
     /// Names the folder that is being read; its content follows with
@@ -97,16 +170,22 @@ impl FilePanel {
         self.entries.get(self.selected)
     }
 
-    /// `rows` is how many entries a column of the panel holds.
-    pub fn key(&mut self, key: &KeyEvent, rows: usize) -> FileKey {
+    /// `rows` is how many entries a column of the panel holds; `across` is
+    /// how many tiles a row holds, where the panel shows tiles.
+    pub fn key(&mut self, key: &KeyEvent, rows: usize, across: Option<usize>) -> FileKey {
         let rows = rows.max(1);
         let last = self.entries.len().saturating_sub(1);
+        // In columns Up and Down move by one; in tiles Left and Right do.
+        let (vertical, horizontal) = match across {
+            Some(across) => (across.max(1), 1),
+            None => (1, rows),
+        };
         match key.code {
             KeyCode::Esc => return FileKey::Leave,
-            KeyCode::Up => self.selected = self.selected.saturating_sub(1),
-            KeyCode::Down => self.selected = (self.selected + 1).min(last),
-            KeyCode::Left => self.selected = self.selected.saturating_sub(rows),
-            KeyCode::Right => self.selected = (self.selected + rows).min(last),
+            KeyCode::Up => self.selected = self.selected.saturating_sub(vertical),
+            KeyCode::Down => self.selected = (self.selected + vertical).min(last),
+            KeyCode::Left => self.selected = self.selected.saturating_sub(horizontal),
+            KeyCode::Right => self.selected = (self.selected + horizontal).min(last),
             KeyCode::Home => self.selected = 0,
             KeyCode::End => self.selected = last,
             KeyCode::Enter => {
@@ -137,7 +216,9 @@ impl FilePanel {
     }
 
     /// Draws the heading and the entries. `volume` is the mount point and how
-    /// full it is, when the core knows the disk of this folder.
+    /// full it is, when the core knows the disk of this folder. `stage` is
+    /// there on a screen of pixels.
+    #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &self,
         buffer: &mut Buffer,
@@ -146,6 +227,7 @@ impl FilePanel {
         volume: Option<(&str, f32, Role)>,
         palette: &Palette,
         glyphs: &Glyphs,
+        mut stage: Option<Stage>,
     ) {
         if area.height < 2 || area.width < 20 {
             return;
@@ -207,7 +289,23 @@ impl FilePanel {
         }
         let _ = x;
 
-        let body = Rect::new(area.x + 1, area.y + 1, area.width - 2, area.height - 1);
+        let mut body = Rect::new(area.x + 1, area.y + 1, area.width - 2, area.height - 1);
+        if let Some(stage) = stage.as_mut() {
+            stage.hits.push((area, Hit::Files));
+            // The lowest line has the buttons of the desktop edition.
+            if body.height > 2 {
+                body.height -= 1;
+                let (y, end) = (body.bottom(), body.right());
+                let view = if stage.list { "GRID" } else { "LIST" };
+                let mut x = body.x;
+                for (label, on, hit) in [
+                    ("HIDDEN", self.hidden, Hit::FilesHidden),
+                    (view, false, Hit::FilesView),
+                ] {
+                    x = button(buffer, x, y, end, label, on, palette, stage.hits, hit);
+                }
+            }
+        }
         let message = match (&self.error, self.loaded, self.entries.len()) {
             (Some(error), _, _) => Some((error.as_str(), Role::Warn)),
             (None, false, _) if self.folder.is_empty() => {
@@ -228,6 +326,10 @@ impl FilePanel {
             return;
         }
 
+        if let Some(stage) = stage.as_mut().filter(|stage| !stage.list) {
+            self.draw_tiles(buffer, body, focused, palette, glyphs, stage);
+            return;
+        }
         let rows = usize::from(body.height);
         let columns = usize::from((body.width / ENTRY_WIDTH).max(1));
         let entry_width = usize::from(body.width) / columns;
@@ -255,6 +357,68 @@ impl FilePanel {
             let x = body.x + (column * entry_width) as u16;
             let y = body.y + (index % rows) as u16;
             buffer.set_stringn(x, y, text, entry_width, palette.style(role));
+            if let Some(stage) = stage.as_mut() {
+                let place = Rect::new(x, y, entry_width as u16, 1);
+                stage.hits.push((place, Hit::File(index)));
+            }
+        }
+    }
+
+    /// The entries as tiles: a drawing for each, with its name under it.
+    fn draw_tiles(
+        &self,
+        buffer: &mut Buffer,
+        body: Rect,
+        focused: bool,
+        palette: &Palette,
+        glyphs: &Glyphs,
+        stage: &mut Stage,
+    ) {
+        let across = usize::from((body.width / TILE.0).max(1));
+        let down = usize::from((body.height / TILE.1).max(1));
+        // The row of the selected entry stays in view.
+        let first_row = (self.selected / across).saturating_sub(down - 1);
+        for (index, entry) in self.entries.iter().enumerate().skip(first_row * across) {
+            let row = index / across - first_row;
+            if row >= down {
+                break;
+            }
+            let x = body.x + (index % across) as u16 * TILE.0;
+            let y = body.y + row as u16 * TILE.1;
+            if y + TILE.1 > body.bottom() {
+                break;
+            }
+            let chosen = index == self.selected;
+            let role = match (chosen && focused, entry.is_dir) {
+                (true, _) => Role::Selected,
+                (false, true) => Role::Accent,
+                (false, false) => Role::Text,
+            };
+            let tile = Rect::new(x, y, TILE.0, TILE.1);
+            if chosen {
+                stage.pictures.push(Picture {
+                    area: tile,
+                    kind: Kind::Frame {
+                        color: palette.color(Role::AccentDim),
+                        fill: if focused { 0.12 } else { 0.0 },
+                    },
+                });
+            }
+            stage.pictures.push(Picture {
+                area: Rect::new(x + (TILE.0 - 6) / 2, y, 6, TILE.1 - 1),
+                kind: Kind::Icon {
+                    icon: icon_of(entry),
+                    color: palette.color(if entry.is_dir {
+                        Role::Accent
+                    } else {
+                        Role::Text
+                    }),
+                },
+            });
+            let name = fit(&entry.name, usize::from(TILE.0) - 2, glyphs.more);
+            let left = x + (TILE.0 - name.width() as u16) / 2;
+            buffer.set_string(left, y + TILE.1 - 1, &name, palette.style(role));
+            stage.hits.push((tile, Hit::File(index)));
         }
     }
 }
@@ -286,7 +450,7 @@ mod tests {
     }
 
     fn press(panel: &mut FilePanel, code: KeyCode) -> FileKey {
-        panel.key(&KeyEvent::new(code, KeyModifiers::NONE), 4)
+        panel.key(&KeyEvent::new(code, KeyModifiers::NONE), 4, None)
     }
 
     fn draw(panel: &FilePanel, width: u16, focused: bool) -> (Buffer, Vec<String>) {
@@ -301,6 +465,7 @@ mod tests {
             volume,
             &palette,
             Glyphs::of(GlyphSet::Plain),
+            None,
         );
         let rows = (0..5)
             .map(|y| {

@@ -9,7 +9,8 @@ use crate::keys::ScrollBy;
 use crate::theme::{CellAttributes, CellColor, Palette, Rgb};
 use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::grid::{Dimensions, Scroll};
-use alacritty_terminal::index::{Column, Line, Point};
+use alacritty_terminal::index::{Column, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::vte::ansi::{self, Color, CursorShape, NamedColor, Processor};
@@ -159,6 +160,64 @@ impl Screen {
         self.term.mode().contains(TermMode::ALT_SCREEN)
     }
 
+    /// Whether the program asked to be told about the mouse, and then
+    /// whether in the newer form and whether also while it moves with a
+    /// button held.
+    pub fn mouse_reports(&self) -> Option<(bool, bool)> {
+        let mode = self.term.mode();
+        mode.intersects(TermMode::MOUSE_MODE).then(|| {
+            (
+                mode.contains(TermMode::SGR_MOUSE),
+                mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION),
+            )
+        })
+    }
+
+    /// The place in the output of a cell of the view.
+    fn point(&self, column: u16, row: u16) -> Point {
+        let offset = self.term.grid().display_offset() as i32;
+        let last = self.term.columns().saturating_sub(1);
+        Point::new(
+            Line(i32::from(row) - offset),
+            Column(usize::from(column).min(last)),
+        )
+    }
+
+    /// Starts selecting text at a cell of the view. `words` selects whole
+    /// words.
+    pub fn select_from(&mut self, column: u16, row: u16, words: bool) {
+        let kind = if words {
+            SelectionType::Semantic
+        } else {
+            SelectionType::Simple
+        };
+        let point = self.point(column, row);
+        let mut selection = Selection::new(kind, point, Side::Left);
+        if words {
+            selection.update(point, Side::Right);
+        }
+        self.term.selection = Some(selection);
+    }
+
+    /// Extends the selection to a cell of the view.
+    pub fn select_to(&mut self, column: u16, row: u16) {
+        let point = self.point(column, row);
+        if let Some(selection) = self.term.selection.as_mut() {
+            selection.update(point, Side::Right);
+        }
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.term.selection = None;
+    }
+
+    /// The selected text, if any is selected.
+    pub fn selected_text(&self) -> Option<String> {
+        self.term
+            .selection_to_string()
+            .filter(|text| !text.is_empty())
+    }
+
     pub fn scroll(&mut self, by: ScrollBy) {
         self.term.scroll_display(match by {
             ScrollBy::Lines(lines) => Scroll::Delta(lines),
@@ -215,6 +274,7 @@ impl Screen {
     pub fn draw(&self, area: Rect, buffer: &mut Buffer, palette: &Palette) {
         let content = self.term.renderable_content();
         let offset = content.display_offset as i32;
+        let selection = content.selection;
         let mut symbol = String::new();
         for indexed in content.display_iter {
             let row = indexed.point.line.0 + offset;
@@ -235,11 +295,12 @@ impl Screen {
                 push_symbol(&mut symbol, cell);
             }
             target.set_symbol(&symbol);
-            target.set_style(palette.cell(
-                cell_color(cell.fg),
-                cell_color(cell.bg),
-                attributes(cell.flags),
-            ));
+            let mut look = attributes(cell.flags);
+            // Selected text is shown the other way round.
+            if selection.is_some_and(|selection| selection.contains(indexed.point)) {
+                look.inverse = !look.inverse;
+            }
+            target.set_style(palette.cell(cell_color(cell.fg), cell_color(cell.bg), look));
         }
     }
 }

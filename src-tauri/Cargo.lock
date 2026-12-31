@@ -2736,6 +2736,7 @@ dependencies = [
  "muthur-tui",
  "ratatui-core",
  "ratatui-crossterm",
+ "serde_json",
  "signal-hook 0.4.7",
  "unicode-width",
 ]
@@ -2761,8 +2762,11 @@ dependencies = [
  "portable-pty",
  "ratatui-core",
  "ratatui-crossterm",
+ "serde",
+ "serde_json",
  "signal-hook 0.4.7",
  "tokio",
+ "toml 0.8.2",
  "unicode-width",
 ]
 
