@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Boots a MUTHUR OS ISO in QEMU with a virtual screen and saves what the
 # screen shows after a delay. For the session preset this is MUTHUR running
-# fullscreen in cage; for bare-core it is the tty1 login banner.
+# fullscreen in cage; for bare-core it is the text interface in kmscon.
 #
 #   distro/screenshot-iso.sh <iso> <out.ppm> [seconds-to-wait]
 #

@@ -126,6 +126,12 @@ apply_edition() {
         rm -f "$TARGET/etc/systemd/system/default.target" \
               "$TARGET/etc/systemd/system/display-manager.service"
     fi
+    # The terminal edition opens the interface on the first screen. The others
+    # leave that screen to greetd.
+    if [ "$EDITION" != "terminal" ]; then
+        rm -rf "$TARGET/etc/systemd/system/getty@tty1.service.d"
+        rm -f "$TARGET/etc/profile.d/zz-muthur-console.sh"
+    fi
     rm -rf "${TARGET:?}$EDITIONS"
 }
 
@@ -254,9 +260,9 @@ say "Removing live-media settings"
 rm -f "$TARGET/etc/mkinitcpio.conf.d/archiso.conf" \
       "$TARGET/etc/ssh/sshd_config.d/10-archiso.conf" \
       "$TARGET/etc/systemd/resolved.conf.d/archiso.conf" \
+      "$TARGET/etc/muthur/live-autologin" \
       "$TARGET/usr/local/bin/muthur-install"
-rm -rf "$TARGET/etc/systemd/system/getty@tty1.service.d" \
-       "$TARGET/etc/systemd/system/serial-getty@ttyS0.service.d"
+rm -rf "$TARGET/etc/systemd/system/serial-getty@ttyS0.service.d"
 : > "$TARGET/etc/machine-id"
 echo "$HOSTNAME_NEW" > "$TARGET/etc/hostname"
 

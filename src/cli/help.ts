@@ -25,7 +25,7 @@ export function renderHelp(version: string): string {
     `muthur ${version}`,
     '',
     'Usage:',
-    '  muthur                 open the MUTHUR desktop (when installed)',
+    '  muthur                 open the MUTHUR desktop, or show this help without one',
     '  muthur <command>       run a terminal-only command',
     '  muthur --version',
     '',

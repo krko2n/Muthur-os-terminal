@@ -26,6 +26,9 @@ muthur shell --help               # the options, the keys and the theme names
 It refuses to start when it is not on a terminal (for example in a pipe) and
 changes nothing in that case.
 
+The text-only MUTHUR ISO and the systems installed from it open it on the first
+screen at startup: see [distro/README.md](../distro/README.md#the-first-screen).
+
 It starts with the start sequence of the desktop edition: the mark, a log with
 a progress bar, then the name. It takes about three seconds and any key skips
 it. Every line of the log is something that was found on this machine (kernel,
