@@ -246,6 +246,10 @@ muthur permissions check "rm -rf /tmp/x"   # why a command needs confirmation
 muthur --help                              # everything else
 ```
 
+### Text interface
+
+`muthur shell` is MUTHUR without a desktop: real shells in tabs and split panes with live system and network panels, drawn with characters. It runs on the Linux console, in kmscon, over SSH and in any terminal, with 16 colours and a plain console font if that is all there is. **Ctrl+Space** opens the commands (`T` new tab, `D` and `S` split, arrows move between panes, `R` resize, `PgUp` scroll back, `Q` quit). See [docs/TEXT_INTERFACE.md](docs/TEXT_INTERFACE.md).
+
 ### Live ISO
 
 A bootable MUTHUR OS image can be built from [`distro/`](distro/README.md) in three presets: terminal-only, booting straight into the fullscreen session, or a locked-down kiosk of that session. Every image includes `muthur-install`, which copies the running live system onto a disk with no network needed; it erases the chosen disk. From the session and kiosk images you choose what to install: terminal only, desktop or kiosk.
@@ -516,6 +520,14 @@ crates/muthur-core/src/   Rust backend shared by the terminal program and the ap
   config.rs, doctor.rs, status.rs, wiki.rs, packages.rs, permissions.rs
                           What the muthur commands do
   command_safety.rs       Warnings about destructive commands
+crates/muthur-tui/src/    The text interface behind `muthur shell`
+  app.rs                  Tabs, panes and their shells
+  layout.rs               Split panes in whole characters
+  keys.rs                 The command key and what keys send to programs
+  screen.rs               What a program in a pane has drawn
+  panels.rs, ui.rs        System panels, tabs, status lines
+  theme.rs                Colours and symbols for each kind of screen
+  terminal.rs             Taking the terminal and giving it back
 crates/muthur-cli/src/    muthur, the terminal program (needs no Node.js)
 src-tauri/src/            Desktop app
   main.rs                 App setup
@@ -584,8 +596,8 @@ MIT - see [LICENSE](LICENSE).
 ---
 
 <!-- MUTHUR-STATS:START -->
-![Lines of Code](https://img.shields.io/badge/lines%20of%20code-32%2C090-c9d1d9?style=flat-square&labelColor=161b22)
-![Project Files](https://img.shields.io/badge/project%20files-264-c9d1d9?style=flat-square&labelColor=161b22)
+![Lines of Code](https://img.shields.io/badge/lines%20of%20code-37%2C634-c9d1d9?style=flat-square&labelColor=161b22)
+![Project Files](https://img.shields.io/badge/project%20files-279-c9d1d9?style=flat-square&labelColor=161b22)
 <!-- MUTHUR-STATS:END -->
 
 </div>

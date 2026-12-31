@@ -1,10 +1,11 @@
 # The workspace lives here so that the build output stays in src-tauri/target.
 # crates/muthur-core  backend shared by both editions, no graphical dependency
+# crates/muthur-tui   the full-screen text interface (`muthur shell`)
 # crates/muthur-cli   the `muthur` terminal program
 # src-tauri           the desktop app
 [workspace]
-members = ["../crates/muthur-core", "../crates/muthur-cli"]
-default-members = [".", "../crates/muthur-core", "../crates/muthur-cli"]
+members = ["../crates/muthur-core", "../crates/muthur-tui", "../crates/muthur-cli"]
+default-members = [".", "../crates/muthur-core", "../crates/muthur-tui", "../crates/muthur-cli"]
 resolver = "2"
 
 [workspace.package]

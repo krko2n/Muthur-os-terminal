@@ -1,0 +1,27 @@
+[package]
+name = "muthur-tui"
+description = "MUTHUR full-screen text interface: shells in tabs and panes, system panels"
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+edition.workspace = true
+publish.workspace = true
+workspace = "../../src-tauri"
+
+[dependencies]
+muthur-core = { path = "../muthur-core" }
+# Drawing, with Ratatui's screen buffer and terminal backend. Its widgets are
+# not used, and its underline colours are left out: the Linux console has none.
+ratatui-core = "0.1"
+ratatui-crossterm = { version = "0.1", default-features = false, features = ["crossterm_0_29"] }
+# The terminal emulator behind every pane (see docs/TEXT_INTERFACE.md).
+alacritty_terminal = "0.26"
+unicode-width = "0.2"
+anyhow = "1.0"
+# Same version as alacritty_terminal uses.
+signal-hook = "0.4"
+
+[dev-dependencies]
+# Same version as muthur-core uses.
+portable-pty = "0.9"

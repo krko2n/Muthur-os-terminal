@@ -8,6 +8,11 @@ fn proc(name: &str) -> String {
     fs::read_to_string(format!("/proc/{name}")).unwrap_or_default()
 }
 
+/// The name of this machine.
+pub fn hostname() -> String {
+    proc("sys/kernel/hostname").trim().to_string()
+}
+
 /// A value of /proc/meminfo in bytes.
 fn memory(meminfo: &str, name: &str) -> u64 {
     meminfo
@@ -52,7 +57,7 @@ pub fn render_status() -> String {
         String::new(),
         "Mode: terminal-only".to_string(),
         format!("Terminal-only ready: {}", if ready { "yes" } else { "no" }),
-        format!("Host: {}", proc("sys/kernel/hostname").trim()),
+        format!("Host: {}", hostname()),
         format!("Platform: {} {}", std::env::consts::OS, arch()),
         format!("Uptime: {}", format_uptime(uptime)),
         format!(

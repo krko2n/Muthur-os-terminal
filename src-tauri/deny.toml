@@ -2,9 +2,10 @@
 version = 2
 yanked = "deny"
 ignore = [
-  # chrono is flagged unmaintained (not vulnerable); used only for crash report
-  # timestamps in src/crash.rs. Revisit when a maintained replacement is chosen.
-  { id = "RUSTSEC-2026-0543", reason = "unmaintained only; local timestamp formatting in crash.rs" },
+  # chrono is flagged unmaintained (not vulnerable); used only to format local
+  # time: crash report timestamps (crash.rs) and the interface's clock (clock.rs).
+  # Revisit when a maintained replacement is chosen.
+  { id = "RUSTSEC-2026-0543", reason = "unmaintained only; local time formatting in crash.rs and clock.rs" },
 ]
 
 [licenses]

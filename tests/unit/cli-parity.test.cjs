@@ -75,6 +75,9 @@ function comparable(text) {
     // There is no Node.js to report on any more.
     .replace(/^Node: .*\n/m, '')
     .replace(/^\[ OK \] node .*\n/m, '')
+    // The full-screen interface exists only in the Rust program.
+    .replace(/^  shell  .*\n/m, '')
+    .replace(/^Planned: shell, exec$/m, 'Planned: exec')
     // Read twice, a moment apart.
     .replace(/^Uptime: (\d+d )?(\d+h )?\d+m$/m, 'Uptime: read')
     .replace(/^(Memory|Load average): .*$/gm, (line) => line.replace(/\d+(\.\d+)?/g, '0').replace(/MiB/g, 'GiB'))
@@ -101,7 +104,7 @@ const ownPacks = { MUTHUR_PACKS_DIR: at('packs') };
 const noPacks = { MUTHUR_PACKS_DIR: at('empty') };
 const commandLines = [
   [0, ''], [0, 'help'], [0, '--help'], [0, '-h'], [0, '--version'], [0, '-v'], [0, 'version'],
-  [1, 'bogus'], [1, 'shell'], [1, 'Status'],
+  [1, 'bogus'], [1, 'Status'],
   [0, 'status'], [0, 'status ignored'], [0, 'info'], [0, 'sysinfo'],
   [0, 'doctor'], [0, 'check'],
   [0, 'config'], [0, 'config -h'], [0, 'config show'], [0, 'config validate'], [1, 'config bogus'], [0, 'conf'], [0, 'settings x'],
@@ -189,6 +192,16 @@ test('same warnings about shell commands', () => {
 });
 
 // ---- what only the Rust program has to do -----------------------------------
+
+test('the full-screen interface is listed, and refuses to start without a terminal', () => {
+  const help = spawnSync(rustCli, ['help'], { env: BASE, encoding: 'utf8' });
+  assert.match(help.stdout, /^  shell  +the full-screen interface/m);
+  assert.doesNotMatch(help.stdout, /^Planned: .*shell/m);
+  const { status, stdout, stderr } = spawnSync(rustCli, ['shell'], { env: BASE, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  assert.equal(status, 1);
+  assert.equal(stdout, '');
+  assert.match(stderr, /^muthur shell: the interface needs a terminal/);
+});
 
 test('output into a closed pipe is not an error', () => {
   const script = '"$0" "$@" | true; echo "${PIPESTATUS[0]}"';
