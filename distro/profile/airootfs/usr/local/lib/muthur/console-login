@@ -1,0 +1,10 @@
+#!/bin/sh
+# The login behind MUTHUR's first screen, in kmscon and on the plain console.
+# It marks the session, so that /etc/profile.d/zz-muthur-console.sh opens the
+# interface in it and in no other login. login -p keeps what is listed here and
+# nothing else from the service: the colours the screen can show, and the seat,
+# so that the user may still power off without a password.
+exec /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/bin \
+    TERM="${TERM:-linux}" ${COLORTERM:+COLORTERM="$COLORTERM"} \
+    XDG_SEAT=seat0 XDG_VTNR=1 MUTHUR_CONSOLE=1 \
+    /usr/bin/login -p "$@"

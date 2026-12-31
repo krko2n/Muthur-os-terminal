@@ -2,7 +2,7 @@
 #
 # Builds MUTHUR from source (there are no prebuilt release binaries) as two
 # packages, so a terminal-only system never pulls in WebKit/GTK:
-#   muthur-cli-git          terminal CLI, content packs, tools (needs only nodejs)
+#   muthur-cli-git          terminal program, content packs, tools (no runtime needed)
 #   muthur-os-terminal-git  the desktop app (depends on muthur-cli-git)
 #
 # Local test build from a checkout:
@@ -35,7 +35,6 @@ build() {
   cd muthur
   npm ci --legacy-peer-deps
   npm run build
-  npm run build:cli
   cd src-tauri
   cargo build --release --locked
 }
@@ -49,7 +48,7 @@ check() {
 
 package_muthur-cli-git() {
   pkgdesc="MUTHUR terminal-only CLI, offline content packs and tools (no GUI required)"
-  depends=('nodejs>=18')
+  depends=('gcc-libs')
   optdepends=('muthur-os-terminal-git: the MUTHUR desktop app'
               'curl: download voluntary offline packs with muthur-offline-pack'
               'kiwix-tools: search an offline Wikipedia archive')
@@ -57,8 +56,7 @@ package_muthur-cli-git() {
   conflicts=('muthur-cli')
   cd muthur
 
-  install -Dm755 dist-cli/muthur.cjs "$pkgdir/usr/lib/muthur/muthur-cli.cjs"
-
+  install -Dm755 src-tauri/target/release/muthur "$pkgdir/usr/lib/muthur/muthur"
   install -Dm755 packaging/bin/muthur "$pkgdir/usr/bin/muthur"
   install -Dm755 packaging/bin/kys "$pkgdir/usr/bin/kys"
   install -Dm755 scripts/muthur-offline-pack.sh "$pkgdir/usr/bin/muthur-offline-pack"
