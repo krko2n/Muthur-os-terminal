@@ -57,6 +57,11 @@ package_muthur-cli-git() {
   cd muthur
 
   install -Dm755 src-tauri/target/release/muthur "$pkgdir/usr/lib/muthur/muthur"
+  # Prototype of MUTHUR's own renderer (docs/OWN_RENDERER.md). Nothing starts
+  # it by itself; its typeface is built in and comes with its licence.
+  install -Dm755 src-tauri/target/release/muthur-kms "$pkgdir/usr/bin/muthur-kms"
+  install -Dm644 crates/muthur-kms/fonts/OFL.txt \
+    "$pkgdir/usr/share/licenses/$pkgname/OFL-ShareTechMono.txt"
   install -Dm755 packaging/bin/muthur "$pkgdir/usr/bin/muthur"
   install -Dm755 packaging/bin/kys "$pkgdir/usr/bin/kys"
   install -Dm755 scripts/muthur-offline-pack.sh "$pkgdir/usr/bin/muthur-offline-pack"

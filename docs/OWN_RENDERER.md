@@ -8,7 +8,9 @@ screen, paints into a buffer in memory, and the graphics card shows it.
 This is a **prototype**. It exists to answer two questions before a full
 version is built: can the renderer show the same interface as `muthur shell`
 without a second copy of it, and what does it cost. Both are answered below.
-It is not part of the packages or the ISO, and `muthur shell` does not need it.
+The Arch package, and so the ISO, carries it as an extra command for trying it
+on real machines. Nothing starts it by itself, and `muthur shell` does not
+need it.
 
 ![The interface drawn by the prototype: the same panels and shells as the text interface, in the desktop edition's typeface, with a glow around everything that is lit](screenshots/own-renderer-prototype.png)
 
@@ -155,9 +157,10 @@ screen through the login service itself, as desktops do, is not built.
 **Effects.** Only the glow is built. The globe, scan lines, smooth charts,
 pictures in web pages and icons are now possible but are not there.
 
-**Packaging.** Not in the packages or the ISO. The typeface (SIL Open Font
-License, `crates/muthur-kms/fonts/OFL.txt`) is the one the desktop edition
-already ships.
+**Packaging.** The Arch package installs the command `muthur-kms`; the
+Debian package and the installer script do not yet. Nothing starts it at boot.
+The typeface (SIL Open Font License, `crates/muthur-kms/fonts/OFL.txt`) is the
+one the desktop edition already ships.
 
 ## Testing
 
