@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# Updates MUTHUR OS, or takes the last update back.
+#
+#   muthur-update            update everything: Arch Linux and MUTHUR
+#   muthur-update --undo     put the packages back as they were before the last
+#                            update. Run it again to go back one update more
+#   muthur-update --list     the updates that can be taken back
+#
+#   --yes                    do not ask (for scripts)
+#
+# pacman does the work and checks every signature. This program only notes what
+# was installed before, so that it can be put back. See docs/UPDATES.md.
+set -euo pipefail
+
+STATE="${MUTHUR_UPDATE_STATE:-/var/lib/muthur/updates}"
+CACHE="${MUTHUR_PACKAGE_CACHE:-/var/cache/pacman/pkg}"
+ARCHIVE="https://archive.archlinux.org/packages"
+KEEP=10
+
+say() { printf '\033[32m>>\033[0m %s\n' "$*"; }
+die() { printf 'muthur-update: %s\n' "$*" >&2; exit 1; }
+
+# Name, version and architecture of every installed package.
+installed() {
+    LC_ALL=C pacman -Qi | awk -F ' *: ' '
+        $1 == "Name" { name = $2 } $1 == "Version" { version = $2 }
+        $1 == "Architecture" { print name, version, $2 }' | sort
+}
+
+snapshots() { find "$STATE" -mindepth 1 -maxdepth 1 -name '*.packages' 2>/dev/null | sort; }
+
+# What differs from the list in file $1: "name version architecture" for each
+# package that has to be put back.
+changed_since() { comm -23 <(sort "$1") <(installed); }
+
+# The signing keys go first: the other packages may be signed with newer ones.
+# Only forward: an old mirror must not bring old keys back.
+update_keys() {
+    local name
+    local -a keys=()
+    for name in archlinux-keyring muthur-keyring; do
+        ! pacman -Qu "$name" >/dev/null 2>&1 || keys+=("$name")
+    done
+    [ "${#keys[@]}" -eq 0 ] || pacman -S --needed --noconfirm "${keys[@]}"
+}
+
+update() {
+    local before status=0
+    mkdir -p "$STATE"
+    # One second after the last one at the earliest: the name is the time.
+    while before="$STATE/$(date +%Y-%m-%d_%H-%M-%S).packages"; [ -e "$before" ]; do sleep 0.2; done
+    say "Looking for updates"
+    installed > "$before.new"
+    mv "$before.new" "$before"
+    { pacman -Sy && update_keys && pacman -Su "${CONFIRM[@]}"; } || status=$?
+    if [ -z "$(changed_since "$before")" ]; then
+        rm -f "$before"
+        [ "$status" -eq 0 ] || die "the update did not happen, nothing was changed. The reason is above"
+        say "Nothing to take back: no installed package was changed."
+        return
+    fi
+    snapshots | head -n "-$KEEP" | xargs -r rm -f
+    [ "$status" -eq 0 ] || die "the update stopped half way. 'muthur-update' tries again, 'muthur-update --undo' goes back"
+    say "Updated. Restart the computer to use everything new."
+    say "If something is wrong: muthur-update --undo"
+}
+
+# Where to get an old package: this computer's own store, the MUTHUR repository,
+# or Arch's archive of every package there ever was. Always as an address: pacman
+# accepts a file without a signature, but nothing from an address. A file in the
+# store that has none may have been left there by a bad mirror.
+source_of() {
+    local name="$1" version="$2" arch="$3" file server
+    for file in "$CACHE/$name-$version-$arch".pkg.tar.{zst,xz}; do
+        [ ! -f "$file" ] || [ ! -f "$file.sig" ] || { echo "file://$file"; return; }
+    done
+    if [[ "$name" == muthur-* ]]; then
+        server="$(pacman-conf --repo muthur Server 2>/dev/null | head -n1)" || true
+        [ -n "$server" ] || die "$name $version is not on this computer, and there is no MUTHUR repository to get it from"
+        echo "$server/$name-$version-$arch.pkg.tar.zst"
+    else
+        # A colon in a version is written %3A in an address.
+        echo "$ARCHIVE/${name:0:1}/$name/$name-${version//:/%3A}-$arch.pkg.tar.zst"
+    fi
+}
+
+undo() {
+    local before name version arch address
+    local -a addresses=() wanted=() files=()
+    before="$(snapshots | tail -n1)"
+    [ -n "$before" ] || die "there is no update to take back"
+    say "Going back to $(basename "$before" .packages | tr _ ' ')"
+    while read -r name version arch; do
+        echo "  $name $(pacman -Q "$name" 2>/dev/null | cut -d' ' -f2 || true) -> $version"
+        address="$(source_of "$name" "$version" "$arch")" || exit 1
+        addresses+=("$address")
+        wanted+=("$name $version")
+    done < <(changed_since "$before")
+    if [ "${#wanted[@]}" -gt 0 ]; then
+        FETCHED="$(mktemp -d "$STATE/fetched.XXXXXX")"
+        trap 'rm -rf "$FETCHED"' EXIT
+        # pacman gives up its rights to download, and has to get in here.
+        chmod 755 "$STATE" "$FETCHED"
+        pacman -U --downloadonly --noconfirm --nodeps --nodeps --cachedir "$FETCHED" "${addresses[@]}" ||
+            die "could not get the old packages, nothing was changed. The reason is above"
+        # A good signature says who made a package, not that it is the one that
+        # was asked for.
+        shopt -s nullglob
+        files=("$FETCHED"/*.pkg.tar.zst "$FETCHED"/*.pkg.tar.xz)
+        [ "$(printf '%s\n' "${wanted[@]}" | sort)" = "$(pacman -Qp "${files[@]}" | sort)" ] ||
+            die "the packages that came are not the ones that were asked for, nothing was changed"
+        pacman -U "${CONFIRM[@]}" "${files[@]/#/file://}" || die "could not go back. The reason is above"
+        [ -z "$(changed_since "$before")" ] || die "not everything was put back"
+    fi
+    rm -f "$before"
+    say "Done. Restart the computer."
+    say "The next muthur-update installs the newer versions again: wait until the problem is fixed."
+}
+
+CONFIRM=()
+ACTION=update
+for argument in "$@"; do
+    case "$argument" in
+        --undo) ACTION=undo ;;
+        --list) ACTION=list ;;
+        --yes) CONFIRM=(--noconfirm) ;;
+        -h|--help) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) die "unknown option: $argument (see --help)" ;;
+    esac
+done
+command -v pacman >/dev/null || die "this is not MUTHUR OS or Arch Linux (no pacman)"
+if [ "$ACTION" = list ]; then
+    snapshots | while read -r file; do basename "$file" .packages | tr _ ' '; done
+    exit 0
+fi
+[ "$(id -u)" -eq 0 ] || exec sudo -- "$0" "$@"
+"$ACTION"

@@ -65,6 +65,7 @@ package_muthur-cli-git() {
     "$pkgdir/usr/share/licenses/$pkgname/OFL-ShareTechMono.txt"
   install -Dm755 packaging/bin/muthur "$pkgdir/usr/bin/muthur"
   install -Dm755 packaging/bin/kys "$pkgdir/usr/bin/kys"
+  install -Dm755 packaging/bin/muthur-update "$pkgdir/usr/bin/muthur-update"
   install -Dm755 scripts/muthur-offline-pack.sh "$pkgdir/usr/bin/muthur-offline-pack"
 
   # Offline content packs read by 'muthur wiki' and 'muthur package'.

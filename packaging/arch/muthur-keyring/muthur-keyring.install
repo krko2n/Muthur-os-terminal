@@ -1,0 +1,27 @@
+# pacman stops working when its configuration names a file that is not there, so
+# the line comes and goes with this package. It is the last one: a package of
+# the same name in Arch's repositories always wins.
+_conf=etc/pacman.conf
+_line='Include = /etc/pacman.d/muthur-repo.conf'
+
+post_upgrade() {
+  if [ -f "$_conf" ] && ! grep -qxF "$_line" "$_conf"; then
+    printf '\n%s\n' "$_line" >> "$_conf"
+  fi
+  # As archlinux-keyring does it. While an ISO is made there is no keyring of
+  # pacman yet; muthur-install sets that up on the new disk.
+  if [ -s etc/pacman.d/gnupg/pubring.gpg ] || [ -s etc/pacman.d/gnupg/pubring.kbx ]; then
+    usr/bin/pacman-key --populate muthur
+  fi
+}
+
+post_install() {
+  post_upgrade
+}
+
+# Before the file goes, so that there is no moment without it.
+pre_remove() {
+  grep -vxF "$_line" "$_conf" > "$_conf.muthur-new" || return 0
+  cat "$_conf.muthur-new" > "$_conf"
+  rm -f "$_conf.muthur-new"
+}
