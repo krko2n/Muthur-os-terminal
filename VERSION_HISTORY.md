@@ -2,10 +2,20 @@
 
 Auto-generated from git log.
 
+d28a017 docs(kms): the light GUI on the trial ISO, measured and pictured
+22b7a49 test(distro): the install test expects the light GUI on the first screen
+0fa3136 docs: the light GUI, feature by feature, and what is unproven on real hardware
+00ed928 test(tui): pixel-screen tests no longer depend on what arrives first
+23aeebb feat(kms): start by default with the text interface behind it, and tests for the new parts
+d5061c0 feat(kms): the desktop's widgets, own keyboard and mouse, two screens
+5dd176f docs: auto-update generated docs [skip ci]
 42d742b test: pass where /bin/sh is bash, as on Arch Linux
 66e1d47 test(tui): do not depend on the folder's depth or the machine's load
+d2a1206 build(arch): install the renderer prototype as the command muthur-kms
 5ea0bf7 docs: auto-update generated docs [skip ci]
+16c3419 feat(kms): make the renderer prototype ready to try on real machines
 c26fd71 docs: auto-update generated docs [skip ci]
+76bedb7 feat(kms): prototype of MUTHUR's own renderer
 2010965 docs: auto-update generated docs [skip ci]
 4dd6db1 ci: remove the temporary repeated boot test
 ca71b1d docs: update the README line count
@@ -42,13 +52,3 @@ ff69ea0 test(distro): allow the journal's one normal restart
 d176fa4 fix(distro): do not start seatd on the images
 4ace07b fix(distro): installs that stopped halfway, and kiosk services
 cfa306a fix(distro): say why when the desktop cannot be removed
-d848c33 feat(distro): choose the edition in the installer
-9d57e70 ci: remove the Windows and macOS release workflow
-ec1eada docs: auto-update generated docs [skip ci]
-934ef0e fix(ai): start on systems without a certificate list
-11bfc3e fix(packaging): AppImage and Debian package on clean systems
-f962ebf chore(release): prepare 0.2.0 and make the release pipeline work
-473a58c docs: auto-update generated docs [skip ci]
-df5c748 feat(terminal): split panes
-bcd314b docs: auto-update generated docs [skip ci]
-c84a686 fix(uninstall): switch greetd off when it was only there for MUTHUR
