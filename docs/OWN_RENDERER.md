@@ -16,7 +16,7 @@ does not need it.
 It has only been run in virtual machines so far. What that leaves unproven is
 listed under [Not proven on real hardware](#not-proven-on-real-hardware).
 
-![An earlier state, the prototype: the same panels and shells as the text interface, before the globe, the charts, the icons and the keyboard were added](screenshots/own-renderer-prototype.png)
+![The light GUI on the trial ISO in a virtual machine: shells in the middle, the clock, charts and processes on the left, the globe, the network and the assistant on the right, file tiles and the keyboard below](screenshots/own-renderer.png)
 
 ## One interface, two ways to show it
 
@@ -114,7 +114,8 @@ runs, so that nothing typed in MUTHUR reaches the login behind it.
   two seconds of being plugged in.
 - **Permissions.** Root may read the devices. Another user needs to be in the
   group `input`. Without that the keys come from the console as before, there
-  is no mouse, and the program says so when it ends.
+  is no mouse, and the program says so when it ends. The screen needs no
+  group: the user who is logged in on the console may use the graphics card.
 
 ## Screens
 
@@ -152,10 +153,9 @@ so. `muthur-kms --reset-console` does the same by hand.
 ```text
 /dev/dri/card0: driver bochs-drm
   Virtual-1: connected, 1600x900 at 75 Hz, 400x220 mm, letters of 17 pixels
-input devices:
-  keyboard (AT Translated Set 2 keyboard)
-  tablet or touch screen (QEMU QEMU USB Tablet)
-  mouse (ImExPS/2 Generic Explorer Mouse)
+/dev/input/event1: keyboard (AT Translated Set 2 keyboard)
+/dev/input/event2: tablet or touch screen (QEMU QEMU USB Tablet)
+/dev/input/event4: mouse (ImExPS/2 Generic Explorer Mouse)
 ```
 
 Without a machine to run it on, the same drawing code writes one frame of the
@@ -168,41 +168,43 @@ cargo run --release -p muthur-kms --example picture -- out.ppm 1600 900 17 setti
 
 ## What it costs
 
-Measured on 2026-12-30 with the release build of the prototype, at 1600x900,
-before the pictures, the second buffer for each screen and the input reading
-were added. The full GUI has not been measured yet.
+Measured on 2026-12-31 on the live ISO built from this branch, in a QEMU
+virtual machine without hardware acceleration, at 1600x900, each once. The
+text interface ran inside kmscon, as it does when it is chosen for the first
+screen, so its column has two programs.
 
-| | Text interface | Own renderer | Own renderer, no glow |
+| | Text interface in kmscon | Light GUI | Light GUI, performance mode |
 |---|---|---|---|
-| Program size | 6.3 MB | 8.1 MB | the same program |
-| Memory when idle | 10 MB | 27 MB | 27 MB |
-| Memory after 100,000 lines of output | 27 MB | 44 MB | 43 MB |
-| Processor time, 30 s idle (virtual machine) | 0.89 s | 1.06 s | 0.75 s |
-| Processor time to print 100,000 lines (virtual machine) | 2.37 s | 2.49 s | 2.15 s |
+| Program size | 6.4 MB, and kmscon with its libraries | 7.1 MB | the same program |
+| Memory when idle | 9 MB + 11 MB for kmscon | 37 MB | |
+| Memory after 100,000 lines of output | 22 MB + 11 MB | 46 MB | |
+| Processor time, 30 s idle (virtual machine) | 0.97 s + 0.27 s | 22.5 s | 1.36 s |
+| `seq 1 100000` in a shell (virtual machine) | 0.5 s | 2.1 s | |
 
-- **Size.** The renderer, its font reader and the typeface add 0.18 MB when
-  built for size like the rest. The prototype builds its drawing loops for
-  speed, which in this simple setup also changes how the rest of the program
-  is built: that is the other 1.6 MB, and whole-screen redraws are four to
-  five times faster for it. At run time it needs the C library and nothing
-  else: no libdrm, no FreeType, no fontconfig, no Mesa.
-- **Memory.** The extra 17 MB are the picture, the glow layer and the screen
-  buffer. They grow with the number of pixels. The process that waits in case
-  of a crash, added after these measurements, takes about 5 MB more.
-- **Processor.** The virtual machine had no hardware acceleration, so its
-  numbers are only good for comparing the three columns: the renderer costs
-  about what the kernel's own console costs the text interface. Each was
-  measured once.
-- **Speed of drawing**, on one core of a 2.3 GHz Xeon, into memory: a whole
-  1600x900 screen with glow in 12 ms, an ordinary second (clocks and readings)
-  in 1.5 ms. At 3840x2160: 70 ms and 4 ms. Only the parts of the screen that
-  changed are painted.
+- **Idle cost: the globe.** With its defaults the GUI turns the globe twelve
+  times a second, with the glow around it, and that is nearly all of its idle
+  cost. Performance mode (settings, "no glow, no lines, no motion") stops both
+  and brings the GUI to what the text interface costs. The virtual machine
+  emulates the processor in software, which is hard on arithmetic like the
+  globe's: the same turn, drawn directly on the machine that hosted it (one
+  core of a 2.3 GHz Xeon), takes 3.0 ms, which is 4% of one core. What it
+  costs on a real computer is not measured.
+- **Size.** At run time it needs the C library and nothing else: no libdrm,
+  no libinput, no xkbcommon, no FreeType, no fontconfig, no Mesa. The drawing
+  loops are built for speed, the rest for size.
+- **Memory.** The picture, the glow layer and two buffers for each screen.
+  They grow with the number of pixels. The process that waits in case of a
+  crash takes about 5 MB more.
+- **Speed of drawing**, on one core of a 2.3 GHz Xeon, into memory, with the
+  letters the ISO chooses (17 pixels): a whole 1600x900 screen with glow in
+  20 ms, an ordinary second (clocks and readings) in 12 ms, a turn of the
+  globe in 3 ms. Only the parts of the screen that changed are painted.
 
 ## Not proven on real hardware
 
 Everything above was run in QEMU virtual machines without hardware
-acceleration, on QEMU's `VGA` and `bochs-display` cards. Not tried, and so not
-known:
+acceleration, on QEMU's `VGA`, `bochs-display` and `virtio-vga` cards (the
+kernel drivers `bochs-drm` and `virtio_gpu`). Not tried, and so not known:
 
 - **Real graphics cards.** Intel, AMD and Nvidia hardware, laptops' built-in
   panels, screens sharper than 1600 by 900, rotation, screen blanking. The
@@ -210,15 +212,19 @@ known:
   classic mode setting, the buffer swap), so it does not depend on a make of
   card, but no real card has shown its picture yet.
 - **Two screens on one card.** Two cards with one screen each were run. Two
-  outputs of the same card use the same code and were not run.
+  outputs of the same card use the same code and were not run: QEMU's card
+  with two outputs reports the second as not connected when it has no window
+  to show it in.
 - **Real keyboards, mice, touchpads and touch screens.** QEMU's keyboard,
   mouse and tablet were run. The touchpad and touch-screen handling is only
   covered by tests that feed it recorded-style events.
 - **Speed.** Without acceleration the numbers only compare one build with
   another.
-- **An installed system.** The ISO was booted, and it logs in as root. A
-  system installed from it starts the GUI the same way for the user it
-  created; that was not run.
+- **An installed system on a real computer.** `distro/test-install.sh`
+  installs the ISO onto a virtual disk, with BIOS and with UEFI, and checks
+  that the GUI opens for the new user after the password and draws on the
+  graphics card. That user is not in the group `input` (see below), so it has
+  the console's keys and no mouse.
 
 ## What is still missing
 
@@ -229,7 +235,7 @@ known:
   hollow box. No bold face (bold is the letter drawn twice), no marks that
   combine with a letter, no right-to-left text, no emoji.
 - Taking the screen and the input devices through the login service, as
-  desktops do, instead of needing root or the groups `video` and `input`.
+  desktops do, instead of needing root or the group `input`.
 - The Debian package and `install.sh` do not install `muthur-kms`; the Arch
   package and the ISO do.
 - `muthur-install` puts the user it creates into the group `input` only for
@@ -258,6 +264,7 @@ known:
   over when the GUI is killed, when it cannot draw and when text is chosen.
 - By hand in a virtual machine (QEMU, 1600 by 900): typing through the
   devices, the tablet and the mouse pointer, clicks on the on-screen keys,
-  wheel, drag selection, the palette and the settings, switching to another
-  console and back, leaving, a hard kill, two graphics cards, and the German
-  layout.
+  wheel, drag selection, the palette and the settings, performance mode,
+  switching to another console and back, leaving, a hard kill, two graphics
+  cards, the `virtio-vga` card, an ordinary user without the group `input`,
+  and the German layout.
