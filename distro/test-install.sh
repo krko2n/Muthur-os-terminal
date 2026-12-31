@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end install test: boots a MUTHUR OS ISO in QEMU with a blank disk,
 # runs muthur-install unattended, then boots the installed disk on its own and
-# checks the result (real login, the text interface after a password on the first
+# checks the result (real login, MUTHUR's light GUI after a password on the first
 # screen of the terminal edition, muthur doctor, root on the disk, root locked,
 # SSH and cloud-init off). It then runs a full Arch update with a kernel
 # reinstall, which needs the network, and boots the disk once more.
@@ -119,16 +119,22 @@ proc type_on_screen {text} {
     send "\001c\r"
     expect -re {\$ }
 }
-# The password is asked first; only then does the interface open, as that user.
+# The password is asked first, on the console that MUTHUR's light GUI then
+# draws on; only then does the GUI open, as that user.
 proc check_first_screen {} {
-    if {[run "for i in \$(seq 90); do pgrep -t pts/0 -x agetty >/dev/null && break; sleep 1; done; pgrep -x kmscon >/dev/null && pgrep -x agetty >/dev/null" SCREEN_LOGIN] != 0} { fail "no login in kmscon on the first screen" }
-    if {[run "pgrep -f 'muthur shell\$' >/dev/null" EARLY] == 0} { fail "the interface started before anyone logged in" }
+    if {[run "for i in \$(seq 90); do pgrep -t tty1 -x agetty >/dev/null && break; sleep 1; done; pgrep -t tty1 -x agetty >/dev/null && test -e /run/muthur-gui" SCREEN_LOGIN] != 0} { fail "no login for the GUI on the first screen" }
+    if {[run "pgrep -x muthur-kms >/dev/null || pgrep -f 'muthur shell\$' >/dev/null" EARLY] == 0} { fail "the interface started before anyone logged in" }
     type_on_screen "tester\n"
     sleep 5
     type_on_screen "muthur-test-pw\n"
-    if {[run "for i in \$(seq 90); do pgrep -u tester -f 'muthur shell\$' >/dev/null && break; sleep 1; done; pgrep -u tester -f 'muthur shell\$' >/dev/null" INTERFACE] != 0} {
-        fail "the interface did not open after logging in on the first screen"
+    if {[run "for i in \$(seq 90); do pgrep -u tester -x muthur-kms >/dev/null && break; sleep 1; done; pgrep -u tester -x muthur-kms >/dev/null" INTERFACE] != 0} {
+        fail "the GUI did not open after logging in on the first screen"
     }
+    # It draws as that user: it holds the graphics card and did not fall back
+    # to the text interface.
+    set holds_card {for p in $(pgrep -u tester -x muthur-kms); do ls -l /proc/$p/fd; done 2>/dev/null | grep -q /dev/dri/card}
+    if {[run "for i in \$(seq 30); do $holds_card && break; sleep 1; done; $holds_card" DRAWS] != 0} { fail "the GUI of the user does not draw on the graphics card" }
+    if {[run "pgrep -f 'muthur shell\$' >/dev/null || pgrep -x kmscon >/dev/null" TEXT_BESIDE] == 0} { fail "the text interface or kmscon runs beside the GUI" }
     # A session on the seat: the user can power off without a password.
     if {[run "loginctl list-sessions --no-legend | grep -E ' tester +seat0 ' >/dev/null" SEAT] != 0} { fail "the session on the first screen has no seat" }
 }
@@ -231,16 +237,22 @@ proc type_on_screen {text} {
     send "\001c\r"
     expect -re {\$ }
 }
-# The password is asked first; only then does the interface open, as that user.
+# The password is asked first, on the console that MUTHUR's light GUI then
+# draws on; only then does the GUI open, as that user.
 proc check_first_screen {} {
-    if {[run "for i in \$(seq 90); do pgrep -t pts/0 -x agetty >/dev/null && break; sleep 1; done; pgrep -x kmscon >/dev/null && pgrep -x agetty >/dev/null" SCREEN_LOGIN] != 0} { fail "no login in kmscon on the first screen" }
-    if {[run "pgrep -f 'muthur shell\$' >/dev/null" EARLY] == 0} { fail "the interface started before anyone logged in" }
+    if {[run "for i in \$(seq 90); do pgrep -t tty1 -x agetty >/dev/null && break; sleep 1; done; pgrep -t tty1 -x agetty >/dev/null && test -e /run/muthur-gui" SCREEN_LOGIN] != 0} { fail "no login for the GUI on the first screen" }
+    if {[run "pgrep -x muthur-kms >/dev/null || pgrep -f 'muthur shell\$' >/dev/null" EARLY] == 0} { fail "the interface started before anyone logged in" }
     type_on_screen "tester\n"
     sleep 5
     type_on_screen "muthur-test-pw\n"
-    if {[run "for i in \$(seq 90); do pgrep -u tester -f 'muthur shell\$' >/dev/null && break; sleep 1; done; pgrep -u tester -f 'muthur shell\$' >/dev/null" INTERFACE] != 0} {
-        fail "the interface did not open after logging in on the first screen"
+    if {[run "for i in \$(seq 90); do pgrep -u tester -x muthur-kms >/dev/null && break; sleep 1; done; pgrep -u tester -x muthur-kms >/dev/null" INTERFACE] != 0} {
+        fail "the GUI did not open after logging in on the first screen"
     }
+    # It draws as that user: it holds the graphics card and did not fall back
+    # to the text interface.
+    set holds_card {for p in $(pgrep -u tester -x muthur-kms); do ls -l /proc/$p/fd; done 2>/dev/null | grep -q /dev/dri/card}
+    if {[run "for i in \$(seq 30); do $holds_card && break; sleep 1; done; $holds_card" DRAWS] != 0} { fail "the GUI of the user does not draw on the graphics card" }
+    if {[run "pgrep -f 'muthur shell\$' >/dev/null || pgrep -x kmscon >/dev/null" TEXT_BESIDE] == 0} { fail "the text interface or kmscon runs beside the GUI" }
     # A session on the seat: the user can power off without a password.
     if {[run "loginctl list-sessions --no-legend | grep -E ' tester +seat0 ' >/dev/null" SEAT] != 0} { fail "the session on the first screen has no seat" }
 }

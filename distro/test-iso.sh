@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Boots a MUTHUR OS ISO in QEMU on a serial console and checks the terminal-only
-# promise: the text interface opens on the first screen (and a shell or the plain
-# console takes over when it or kmscon fails), the serial console shows the banner, 'muthur doctor' passes, the
+# promise: MUTHUR's own light GUI opens on the first screen, the text interface
+# takes over when the GUI fails or cannot draw (and a shell or the plain
+# console when that or kmscon fails), the serial console shows the banner, 'muthur doctor' passes, the
 # offline manual answers, and no GUI toolkit is installed. It also checks that
 # SSH and cloud-init are off, firmware is there, and joins a Wi-Fi network with
 # iwctl on two simulated radios (which says nothing about real Wi-Fi hardware).
@@ -103,11 +104,38 @@ set rc [run "muthur bogus-command >/dev/null 2>&1" BOGUS_EXIT]
 if {$rc != 1} { fail "unknown command exited $rc, expected 1" }
 if {[run "pacman -Q nodejs >/dev/null 2>&1 || command -v node >/dev/null" NODE_PRESENT] == 0} { fail "Node.js is on the text-only image" }
 
-# The first screen: the interface in kmscon, without anyone logging in.
 set interface {pgrep -f 'muthur shell$'}
 proc wait_for {test marker} { return [run "for i in \$(seq 90); do $test >/dev/null && break; sleep 1; done; $test >/dev/null" $marker] }
-if {[wait_for $interface INTERFACE] != 0} { fail "the interface did not start on the first screen" }
+set on_first {ps -o tty= -C muthur | grep -qx 'tty1 *'}
+
+# The first screen: MUTHUR's own light GUI, without anyone logging in. QEMU's
+# graphics card is one it can draw on.
+if {[run "muthur-kms --can-draw" CAN_DRAW] != 0} { fail "the GUI cannot draw on QEMU's graphics card" }
+if {[wait_for "ps -o tty= -C muthur-kms | grep -qx 'tty1 *'" GUI] != 0} { fail "the GUI did not start on the first screen" }
+if {[run "$interface || pgrep -x kmscon" TEXT_BESIDE_GUI] == 0} { fail "the text interface or kmscon runs beside the GUI" }
+# It draws: it holds the graphics card, and did not fall back to text itself.
+if {[wait_for {for p in $(pgrep -x muthur-kms); do ls -l /proc/$p/fd; done 2>/dev/null | grep -q /dev/dri/card} GUI_DRAWS] != 0} { fail "the GUI on the first screen does not draw on the graphics card" }
+# It reads the keyboard itself: the console passes on no keys meanwhile.
+if {[wait_for "kbd_mode -C /dev/tty1 | grep -qi disabled" GUI_KEYS] != 0} { fail "the GUI does not read the keyboard itself" }
+
+# The GUI is killed: the console takes keys again and the text interface opens.
+run "pkill -KILL -x muthur-kms" GUI_CRASH
+if {[wait_for $on_first TEXT_AFTER_GUI] != 0} { fail "no text interface after the GUI was killed" }
+if {[run "pgrep -x muthur-kms" GUI_AGAIN] == 0} { fail "the killed GUI is still running" }
+if {[run "kbd_mode -C /dev/tty1 | grep -qi disabled" KEYS_BACK] == 0} { fail "the console takes no keys after the GUI was killed" }
+
+# Where the GUI cannot draw, the text interface opens in kmscon. Here the GUI
+# is made to say so; a machine without a graphics card it can use says the same.
+run "mount --bind /usr/bin/false /usr/bin/muthur-kms; pkill -KILL -f 'muthur shell\$'; systemctl restart getty@tty1" NO_GUI
+if {[wait_for $interface TEXT_INSTEAD] != 0} { fail "no text interface where the GUI cannot draw" }
+if {[run "pgrep -x kmscon >/dev/null && ps -o tty= -C muthur | grep -q pts/" TEXT_IN_KMSCON] != 0} { fail "the text interface is not in kmscon where the GUI cannot draw" }
+run "umount /usr/bin/muthur-kms" GUI_BACK
+
+# The text interface is chosen: it opens in kmscon although the GUI could draw.
+run "pkill -KILL -f 'muthur shell\$'; echo text > /etc/muthur/console; systemctl restart getty@tty1" CHOOSE_TEXT
+if {[wait_for $interface INTERFACE] != 0} { fail "the text interface did not start when it was chosen" }
 if {[run "pgrep -x kmscon >/dev/null && ps -o tty= -C muthur | grep -q pts/" IN_KMSCON] != 0} { fail "the interface is not running in kmscon" }
+if {[run "pgrep -x muthur-kms" GUI_BESIDE_TEXT] == 0} { fail "the GUI runs although the text interface was chosen" }
 
 # A second screen is a plain login, without the interface.
 if {[run "chvt 2" CHVT2] != 0} { fail "could not switch to the second screen" }

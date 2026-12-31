@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
-# The first screen of a text MUTHUR system, run by getty@tty1.service: the login
-# inside kmscon (full colour, accented letters, drawing characters) or, when
-# kmscon cannot be used, the same login on the plain console.
+# The first screen of a MUTHUR system without a desktop, run by
+# getty@tty1.service. It chooses what the login opens:
+#
+#   gui    MUTHUR's own renderer (muthur-kms), which draws on the plain
+#          console itself. The default, where it can draw.
+#   text   the text interface inside kmscon (full colour, accented letters,
+#          drawing characters). Used where the renderer cannot draw.
+#   plain  the text interface on the plain console. Used where kmscon cannot
+#          be used either.
 #
 #   console <tty>
 #
-# muthur.console=plain on the kernel command line goes straight to the plain
-# console, for a machine where kmscon leaves the screen black.
+# muthur.console=text or muthur.console=plain on the kernel command line, or
+# one of these words as the first line of /etc/muthur/console, starts lower
+# on that list: for a machine where the step above leaves the screen black.
 # /etc/muthur/live-autologin (live media only) names a user who is logged in
 # without a password.
 set -u
@@ -17,15 +24,23 @@ LOGIN=/usr/local/lib/muthur/console-login
 # the plain console does not try it again.
 GAVE_UP=/run/muthur-plain-console
 
+# Tells /etc/profile.d/zz-muthur-console.sh that the login is on a console
+# the renderer can draw on.
+GUI=/run/muthur-gui
+
 autologin=""
 [ -r /etc/muthur/live-autologin ] && read -r autologin < /etc/muthur/live-autologin
 
-kmscon_usable() {
-    [ ! -e "$GAVE_UP" ] || return 1
-    case " $(cat /proc/cmdline) " in *" muthur.console=plain "*) return 1 ;; esac
-    command -v kmscon >/dev/null || { echo "MUTHUR: kmscon is not installed."; return 1; }
-    # The graphics driver may still be loading. Without a graphics device
-    # kmscon waits for one for ever and shows nothing.
+choice=gui
+[ -r /etc/muthur/console ] && read -r choice < /etc/muthur/console
+for word in $(cat /proc/cmdline); do
+    case "$word" in muthur.console=*) choice="${word#muthur.console=}" ;; esac
+done
+
+# The graphics driver may still be loading. Without a graphics device kmscon
+# waits for one for ever and shows nothing, and the renderer has nothing to
+# draw on.
+graphics_device() {
     local tries
     for tries in $(seq 100); do
         compgen -G '/dev/dri/card*' >/dev/null && return 0
@@ -35,6 +50,29 @@ kmscon_usable() {
     return 1
 }
 
+gui_usable() {
+    [ "$choice" = gui ] || return 1
+    command -v muthur-kms >/dev/null || return 1
+    graphics_device || return 1
+    # Looks at the graphics cards and their screens; changes nothing.
+    muthur-kms --can-draw >/dev/null 2>&1
+}
+
+kmscon_usable() {
+    [ ! -e "$GAVE_UP" ] || return 1
+    [ "$choice" != plain ] || return 1
+    command -v kmscon >/dev/null || { echo "MUTHUR: kmscon is not installed."; return 1; }
+    graphics_device
+}
+
+rm -f "$GUI"
+if gui_usable; then
+    # The renderer takes the plain console over itself. Where it turns out
+    # that it cannot draw after all, it opens the text interface there.
+    : > "$GUI"
+    exec /usr/bin/agetty --noreset --noclear ${autologin:+--autologin "$autologin"} \
+        --login-program "$LOGIN" - "${TERM:-linux}"
+fi
 if kmscon_usable; then
     kmscon --vt="$TTY" --no-switchvt --no-issue --login -- \
         /usr/bin/agetty --noreset --noclear ${autologin:+--autologin "$autologin"} \

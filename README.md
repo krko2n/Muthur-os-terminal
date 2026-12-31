@@ -248,7 +248,11 @@ muthur --help                              # everything else
 
 ### Text interface
 
-`muthur shell` is MUTHUR without a desktop, laid out like the desktop edition and drawn with characters: real shells in tabs and split panes, the system panel, the network, the assistant, the file manager, web pages as text, the 19 themes and the start sequence. It runs on the Linux console, in kmscon, over SSH and in any terminal, with 16 colours and a plain console font if that is all there is. **Ctrl+Space** opens the commands (`T` new tab, `D` and `S` split, arrows move between panes, `A` assistant, `F` files, `G` web tab, `M` theme, `Q` power menu). See [docs/TEXT_INTERFACE.md](docs/TEXT_INTERFACE.md).
+`muthur shell` is MUTHUR without a desktop, laid out like the desktop edition and drawn with characters: real shells in tabs and split panes, the system panel, the network, the assistant, the file manager, web pages as text, the 19 themes and the start sequence. It runs on the Linux console, in kmscon, over SSH and in any terminal, with 16 colours and a plain console font if that is all there is. **Ctrl+Space** opens the commands (`T` new tab, `D` and `S` split, arrows move between panes, `A` assistant, `F` files, `G` web tab, `M` theme, `Q` power menu). See [docs/TEXT_INTERFACE.md](docs/TEXT_INTERFACE.md). A prototype that draws this same interface as pixels, without a desktop, is described in [docs/OWN_RENDERER.md](docs/OWN_RENDERER.md).
+
+### Light GUI
+
+`muthur-kms` shows the same interface as pixels, straight to the screen through the kernel, with no X, Wayland or browser: the globe, smooth charts, file icons, a keyboard on the screen, a mouse, the desktop edition's typefaces and its glow. The text-only ISO starts it on the first screen where it can draw and the text interface where it cannot. It has only been run in virtual machines so far. See [`docs/OWN_RENDERER.md`](docs/OWN_RENDERER.md).
 
 ### Live ISO
 
@@ -528,6 +532,7 @@ crates/muthur-tui/src/    The text interface behind `muthur shell`
   panels.rs, ui.rs        System panels, tabs, status lines
   theme.rs                Colours and symbols for each kind of screen
   terminal.rs             Taking the terminal and giving it back
+crates/muthur-kms/src/    The light GUI: MUTHUR's own renderer (pixels through DRM/KMS)
 crates/muthur-cli/src/    muthur, the terminal program (needs no Node.js)
 src-tauri/src/            Desktop app
   main.rs                 App setup
@@ -596,8 +601,8 @@ MIT - see [LICENSE](LICENSE).
 ---
 
 <!-- MUTHUR-STATS:START -->
-![Lines of Code](https://img.shields.io/badge/lines%20of%20code-42%2C868-c9d1d9?style=flat-square&labelColor=161b22)
-![Project Files](https://img.shields.io/badge/project%20files-288-c9d1d9?style=flat-square&labelColor=161b22)
+![Lines of Code](https://img.shields.io/badge/lines%20of%20code-56%2C502-c9d1d9?style=flat-square&labelColor=161b22)
+![Project Files](https://img.shields.io/badge/project%20files-310-c9d1d9?style=flat-square&labelColor=161b22)
 <!-- MUTHUR-STATS:END -->
 
 </div>

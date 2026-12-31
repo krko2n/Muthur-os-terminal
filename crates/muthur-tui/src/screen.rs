@@ -9,7 +9,8 @@ use crate::keys::ScrollBy;
 use crate::theme::{CellAttributes, CellColor, Palette, Rgb};
 use alacritty_terminal::event::{Event, EventListener};
 use alacritty_terminal::grid::{Dimensions, Scroll};
-use alacritty_terminal::index::{Column, Line, Point};
+use alacritty_terminal::index::{Column, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::vte::ansi::{self, Color, CursorShape, NamedColor, Processor};
@@ -77,6 +78,8 @@ pub struct Screen {
     term: Term<Answers>,
     parser: Processor,
     answers: Answers,
+    /// Where the selection was started, and whether by words.
+    anchor: Option<(Point, SelectionType)>,
 }
 
 impl Screen {
@@ -96,6 +99,7 @@ impl Screen {
             term,
             parser: Processor::new(),
             answers,
+            anchor: None,
         }
     }
 
@@ -159,6 +163,75 @@ impl Screen {
         self.term.mode().contains(TermMode::ALT_SCREEN)
     }
 
+    /// Whether the program asked to be told about the mouse, and then
+    /// whether in the newer form and whether also while it moves with a
+    /// button held.
+    pub fn mouse_reports(&self) -> Option<(bool, bool)> {
+        let mode = self.term.mode();
+        mode.intersects(TermMode::MOUSE_MODE).then(|| {
+            (
+                mode.contains(TermMode::SGR_MOUSE),
+                mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION),
+            )
+        })
+    }
+
+    /// The place in the output of a cell of the view.
+    fn point(&self, column: u16, row: u16) -> Point {
+        let offset = self.term.grid().display_offset() as i32;
+        let last = self.term.columns().saturating_sub(1);
+        Point::new(
+            Line(i32::from(row) - offset),
+            Column(usize::from(column).min(last)),
+        )
+    }
+
+    /// Starts selecting text at a cell of the view. `words` selects whole
+    /// words.
+    pub fn select_from(&mut self, column: u16, row: u16, words: bool) {
+        let kind = if words {
+            SelectionType::Semantic
+        } else {
+            SelectionType::Simple
+        };
+        let point = self.point(column, row);
+        let mut selection = Selection::new(kind, point, Side::Left);
+        if words {
+            selection.update(point, Side::Right);
+        }
+        self.term.selection = Some(selection);
+        self.anchor = Some((point, kind));
+    }
+
+    /// Extends the selection to a cell of the view. The cell it started at
+    /// and this one are both part of it, whichever comes first.
+    pub fn select_to(&mut self, column: u16, row: u16) {
+        let point = self.point(column, row);
+        let Some((anchor, kind)) = self.anchor else {
+            return;
+        };
+        let (from, to) = if point < anchor {
+            (Side::Right, Side::Left)
+        } else {
+            (Side::Left, Side::Right)
+        };
+        let mut selection = Selection::new(kind, anchor, from);
+        selection.update(point, to);
+        self.term.selection = Some(selection);
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.term.selection = None;
+        self.anchor = None;
+    }
+
+    /// The selected text, if any is selected.
+    pub fn selected_text(&self) -> Option<String> {
+        self.term
+            .selection_to_string()
+            .filter(|text| !text.is_empty())
+    }
+
     pub fn scroll(&mut self, by: ScrollBy) {
         self.term.scroll_display(match by {
             ScrollBy::Lines(lines) => Scroll::Delta(lines),
@@ -215,6 +288,7 @@ impl Screen {
     pub fn draw(&self, area: Rect, buffer: &mut Buffer, palette: &Palette) {
         let content = self.term.renderable_content();
         let offset = content.display_offset as i32;
+        let selection = content.selection;
         let mut symbol = String::new();
         for indexed in content.display_iter {
             let row = indexed.point.line.0 + offset;
@@ -235,11 +309,12 @@ impl Screen {
                 push_symbol(&mut symbol, cell);
             }
             target.set_symbol(&symbol);
-            target.set_style(palette.cell(
-                cell_color(cell.fg),
-                cell_color(cell.bg),
-                attributes(cell.flags),
-            ));
+            let mut look = attributes(cell.flags);
+            // Selected text is shown the other way round.
+            if selection.is_some_and(|selection| selection.contains(indexed.point)) {
+                look.inverse = !look.inverse;
+            }
+            target.set_style(palette.cell(cell_color(cell.fg), cell_color(cell.bg), look));
         }
     }
 }
@@ -459,5 +534,60 @@ mod tests {
         assert_eq!(screen.finish_overdue_update(deadline), None);
         assert_eq!(screen.text().trim_end(), "half");
         assert_eq!(screen.finish_overdue_update(Instant::now()), None);
+    }
+
+    #[test]
+    fn a_program_that_asks_for_the_mouse_is_told_in_its_form() {
+        let mut screen = screen(20, 5);
+        assert_eq!(screen.mouse_reports(), None);
+        // Clicks only, in the old form.
+        screen.feed(b"\x1b[?1000h");
+        assert_eq!(screen.mouse_reports(), Some((false, false)));
+        // The newer form, and movement with a button held.
+        screen.feed(b"\x1b[?1006h\x1b[?1002h");
+        assert_eq!(screen.mouse_reports(), Some((true, true)));
+        screen.feed(b"\x1b[?1000l\x1b[?1002l");
+        assert_eq!(screen.mouse_reports(), None);
+    }
+
+    #[test]
+    fn text_is_selected_by_cells_by_words_and_across_lines() {
+        let mut screen = screen(20, 5);
+        screen.feed(b"open the pod-bay\r\ndoors please\r\n");
+        assert_eq!(screen.selected_text(), None);
+        // From a cell to a cell, both of them in it.
+        screen.select_from(5, 0, false);
+        assert_eq!(screen.selected_text(), None, "a click selects nothing");
+        screen.select_to(11, 0);
+        assert_eq!(screen.selected_text().as_deref(), Some("the pod"));
+        // On to the next line: the end of the first comes along.
+        screen.select_to(4, 1);
+        assert_eq!(
+            screen.selected_text().as_deref(),
+            Some("the pod-bay\ndoors")
+        );
+        // Backwards works the same.
+        screen.select_from(4, 1, false);
+        screen.select_to(9, 0);
+        assert_eq!(screen.selected_text().as_deref(), Some("pod-bay\ndoors"));
+        // A word at once.
+        screen.select_from(7, 1, true);
+        assert_eq!(screen.selected_text().as_deref(), Some("please"));
+        screen.clear_selection();
+        assert_eq!(screen.selected_text(), None);
+    }
+
+    #[test]
+    fn what_is_selected_is_what_the_view_shows_there() {
+        let mut screen = screen(20, 3);
+        for number in 1..=20 {
+            screen.feed(format!("line {number}\r\n").as_bytes());
+        }
+        screen.scroll(ScrollBy::Lines(5));
+        let top = screen.row_text(0);
+        screen.select_from(0, 0, false);
+        screen.select_to(19, 0);
+        assert_eq!(screen.selected_text().as_deref(), Some(top.trim_end()));
+        assert!(top.starts_with("line 1"), "{top}");
     }
 }

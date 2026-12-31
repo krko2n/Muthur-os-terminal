@@ -5,15 +5,22 @@
 
 use crate::ask::{self, Ask, AskKey, AskPanel, Message, Speaker};
 use crate::boot::{self, Boot, Tag};
-use crate::files::{FileKey, FilePanel};
+use crate::controls::{self, Command, CommandBox, Field, Outcome, SettingsView, Step};
+use crate::files::{FileKey, FilePanel, Stage};
+use crate::graphics::{Look, Picture};
+use crate::gui::{self, hit_at, Border, Feed, GlobeState, Hit};
+use crate::keyboard::{self, KeyboardPanel, Pressed};
 use crate::keys::{
-    encode_key, encode_paste, Action, Confirm, Keys, Mode, PowerAction, ScrollBy, ThemeStep,
+    encode_key, encode_mouse, encode_paste, Action, Confirm, Keys, Mode, Mouse, PowerAction,
+    ScrollBy, ThemeStep,
 };
 use crate::layout::{Direction, Layout, PaneId, Side, MAX_PANES};
 use crate::panels::{self, fit, level_role, Readings};
 use crate::screen::Screen;
+use crate::settings::{self, Settings};
+use crate::text::{LineInput, Typed};
 use crate::theme::{
-    Capabilities, ColorDepth, GlyphSet, Glyphs, Palette, Role, Theme, MOTHER, THEMES,
+    theme_by_id, Capabilities, ColorDepth, GlyphSet, Glyphs, Palette, Role, Theme, MOTHER, THEMES,
 };
 use crate::ui::{self, Footer};
 use crate::web::{WebKey, WebView};
@@ -23,10 +30,13 @@ use muthur_core::files::{self as core_files, FileEntry};
 use muthur_core::metrics::{format_bytes, status_level};
 use muthur_core::pty::{self, PtyEvent, PtyManager, SessionId};
 use muthur_core::system::{self, SystemMonitor};
-use muthur_core::{clock, env, fetch, status};
+use muthur_core::{clock, env, fetch, globe as feeds, status};
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
-use ratatui_crossterm::crossterm::event::{Event, KeyEvent, KeyEventKind};
+use ratatui_crossterm::crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::future::Future;
 use std::io::Write;
@@ -42,6 +52,12 @@ const COUNTDOWN: Duration = Duration::from_secs(5);
 const FETCHED_CHARACTERS: usize = 3000;
 /// The local AI is asked this often whether it is there.
 const AI_CHECK_EVERY: Duration = Duration::from_secs(60);
+/// Two clicks on the same cell within this time select a word.
+const DOUBLE_CLICK: Duration = Duration::from_millis(400);
+/// Lines one notch of the mouse wheel moves.
+const WHEEL_LINES: i32 = 3;
+/// The most tabs that are opened again at start.
+const RESTORED_TABS: usize = 20;
 
 /// Everything that can happen to the interface.
 #[derive(Debug)]
@@ -83,6 +99,48 @@ pub enum Reply {
         path: String,
         editor: String,
     },
+    /// What the feeds of the globe answered.
+    Quakes(Result<Vec<feeds::Quake>, String>),
+    Station(Result<feeds::Station, String>),
+}
+
+/// The colours the settings name: a theme, or the user's own on top of it.
+pub fn theme_of(settings: &Settings) -> Theme {
+    let theme = theme_by_id(&settings.theme).unwrap_or(MOTHER);
+    let own = &settings.own_colours;
+    if !own.enabled {
+        return theme;
+    }
+    let or = |text: &str, default| settings::colour(text).unwrap_or(default);
+    Theme {
+        id: "own",
+        label: "OWN COLOURS",
+        accent: or(&own.accent, theme.accent),
+        background: or(&own.background, theme.background),
+        text: or(&own.text, theme.text),
+        danger: or(&own.danger, theme.danger),
+        ..theme
+    }
+}
+
+/// How a renderer of pixels draws with these settings.
+pub fn look_of(settings: &Settings) -> Look {
+    let profile = settings.profile();
+    Look {
+        typeface: settings.typeface(),
+        // The first profile is the size that suits the screen; the others
+        // are larger or smaller by as much as on the desktop.
+        letter: (profile.id != settings::PROFILES[0].id).then_some(profile.letter),
+        effects: !settings.performance,
+        contrast: settings.cinematic,
+        cursor: profile.cursor,
+        accent: theme_of(settings).accent,
+        keyboard: settings::KEYBOARD_LAYOUTS
+            .iter()
+            .find(|layout| **layout == settings.keyboard_layout)
+            .copied()
+            .unwrap_or("en-US"),
+    }
 }
 
 /// Powers the machine off or restarts it.
@@ -91,24 +149,28 @@ pub type PowerFn = Box<dyn Fn(PowerAction) -> Result<(), String> + Send>;
 /// How the interface is started.
 pub struct Setup {
     pub capabilities: Capabilities,
-    pub theme: Theme,
+    /// What was chosen in earlier runs.
+    pub settings: Settings,
     /// Show the start sequence.
     pub boot: bool,
     pub power: PowerFn,
-    /// The file a chosen theme is saved to; `None` keeps it for this run.
-    pub settings: Option<PathBuf>,
+    /// The file choices are saved to; `None` keeps them for this run.
+    pub path: Option<PathBuf>,
+    /// Where the globe asks for the earthquakes and for the space station.
+    pub feeds: (String, String),
 }
 
 impl Setup {
-    /// The MOTHER theme, no start sequence, nothing saved, and a power menu
+    /// The settings of a first start, no start sequence, nothing saved, and a power menu
     /// that is not connected to the machine: [`crate::run`] connects it.
     pub fn new(capabilities: Capabilities) -> Setup {
         Setup {
             capabilities,
-            theme: MOTHER,
+            settings: Settings::default(),
             boot: false,
             power: Box::new(|_| Err("The power menu is not connected to this machine".to_string())),
-            settings: None,
+            path: None,
+            feeds: (feeds::QUAKES_URL.into(), feeds::STATION_URL.into()),
         }
     }
 }
@@ -137,15 +199,27 @@ struct Pane {
 enum Tab {
     Shells { layout: Layout, focus: PaneId },
     Web(Box<WebView>),
+    Settings,
 }
 
 impl Tab {
     fn layout(&self) -> Option<&Layout> {
         match self {
             Tab::Shells { layout, .. } => Some(layout),
-            Tab::Web(_) => None,
+            Tab::Web(_) | Tab::Settings => None,
         }
     }
+}
+
+/// What the mouse is doing while its button is held.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Drag {
+    /// Moving a border between two parts of the screen.
+    Border(Border),
+    /// Selecting text in a shell whose text starts at the rectangle.
+    Select(PaneId, Rect),
+    /// The program in the shell is told about the mouse itself.
+    Reported(PaneId, Rect, u8),
 }
 
 pub struct App {
@@ -184,7 +258,26 @@ pub struct App {
     /// A power action and when it happens.
     countdown: Option<(PowerAction, Instant)>,
     power: PowerFn,
-    settings: Option<PathBuf>,
+    settings: Settings,
+    path: Option<PathBuf>,
+    feeds: (String, String),
+    /// The screen shows pictures as well as cells.
+    pictures: bool,
+    /// The pictures of the frame drawn last, for the renderer to take.
+    drawn: RefCell<Vec<Picture>>,
+    /// What a click hits, in the frame drawn last.
+    hits: RefCell<Vec<(Rect, Hit)>>,
+    globe: GlobeState,
+    keyboard: KeyboardPanel,
+    /// The keyboard panel does not show which keys are pressed.
+    privacy: bool,
+    commands: CommandBox,
+    settings_view: SettingsView,
+    /// What was copied last.
+    clipboard: String,
+    drag: Option<Drag>,
+    /// When and where the mouse button last went down.
+    clicked: Option<(Instant, u16, u16)>,
     /// The theme from before the picker was opened.
     theme_before: Theme,
     user: String,
@@ -210,6 +303,7 @@ impl App {
             .enable_all()
             .build()?;
         let capabilities = setup.capabilities;
+        let theme = theme_of(&setup.settings);
         let mut app = App {
             shells: PtyManager::new(),
             events,
@@ -222,7 +316,7 @@ impl App {
             focus: Focus::Tab,
             panels: None,
             notice: None,
-            palette: Palette::new(setup.theme, capabilities.depth),
+            palette: Palette::new(theme, capabilities.depth),
             glyphs: Glyphs::of(capabilities.glyphs),
             area,
             monitor: SystemMonitor::new(),
@@ -247,14 +341,37 @@ impl App {
             countdown: None,
             power: setup.power,
             settings: setup.settings,
-            theme_before: setup.theme,
+            path: setup.path,
+            feeds: setup.feeds,
+            pictures: capabilities.pictures,
+            drawn: RefCell::default(),
+            hits: RefCell::default(),
+            globe: GlobeState::default(),
+            keyboard: KeyboardPanel::default(),
+            privacy: false,
+            commands: CommandBox::default(),
+            settings_view: SettingsView::default(),
+            clipboard: String::new(),
+            drag: None,
+            clicked: None,
+            theme_before: theme,
             user: core_files::get_session_info().user,
             finished: false,
         };
+        app.keys.shortcuts = capabilities.pictures;
+        app.files.set_hidden(app.settings.show_hidden);
         app.tick();
-        app.new_tab(None)?;
-        if setup.boot {
-            app.boot = Some((Boot::new(app.boot_log()), Instant::now()));
+        for folder in app.tabs_to_restore() {
+            // A folder that cannot be opened any more costs only its tab.
+            let _ = app.new_tab(Some(folder));
+        }
+        if app.tabs.is_empty() {
+            app.new_tab(None)?;
+        }
+        app.active = 0;
+        if setup.boot && app.settings.boot != "silent" {
+            let boot = Boot::new(app.boot_log()).styled(&app.settings.boot);
+            app.boot = Some((boot, Instant::now()));
         }
         Ok(app)
     }
@@ -298,8 +415,68 @@ impl App {
     pub fn focused(&self) -> Option<PaneId> {
         match self.tabs.get(self.active)? {
             Tab::Shells { focus, .. } => Some(*focus),
-            Tab::Web(_) => None,
+            Tab::Web(_) | Tab::Settings => None,
         }
+    }
+
+    /// What a click on the cell at (`column`, `row`) hits, in the frame
+    /// that was drawn last.
+    pub fn hit(&self, column: u16, row: u16) -> Option<Hit> {
+        hit_at(&self.hits.borrow(), column, row).map(|(_, hit)| hit.clone())
+    }
+
+    /// The first place a click hits `hit`, in the frame drawn last.
+    pub fn place_of(&self, hit: &Hit) -> Option<Rect> {
+        let hits = self.hits.borrow();
+        hits.iter()
+            .find(|(_, candidate)| candidate == hit)
+            .map(|(area, _)| *area)
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// What was copied last.
+    pub fn clipboard(&self) -> &str {
+        &self.clipboard
+    }
+
+    /// Where the open tabs are kept for the next start.
+    fn tabs_file(&self) -> Option<PathBuf> {
+        Some(self.path.as_ref()?.with_file_name("interface-tabs"))
+    }
+
+    /// The folders of the tabs of the last run, where they are to be opened
+    /// again and still exist.
+    fn tabs_to_restore(&self) -> Vec<PathBuf> {
+        let Some(file) = self.tabs_file().filter(|_| self.settings.restore_tabs) else {
+            return Vec::new();
+        };
+        std::fs::read_to_string(file)
+            .unwrap_or_default()
+            .lines()
+            .map(PathBuf::from)
+            .filter(|folder| folder.is_dir())
+            .take(RESTORED_TABS)
+            .collect()
+    }
+
+    /// Writes down the folders of the shell tabs, one a line.
+    fn remember_tabs(&self) {
+        let Some(file) = self.tabs_file() else {
+            return;
+        };
+        let folders: Vec<&str> = self
+            .tabs
+            .iter()
+            .filter_map(|tab| match tab {
+                Tab::Shells { focus, .. } => self.panes.get(focus)?.folder.as_deref(),
+                _ => None,
+            })
+            .filter(|folder| !folder.contains('\n'))
+            .collect();
+        let _ = std::fs::write(file, folders.join("\n"));
     }
 
     /// What a pane shows, and the size of its shell in columns and rows.
@@ -319,7 +496,26 @@ impl App {
     }
 
     fn regions(&self) -> Option<ui::Regions> {
-        ui::regions(self.area, self.panels)
+        self.regions_of(self.area)
+    }
+
+    /// How a screen of `area` is divided: as on the desktop where pictures
+    /// are shown, as the text interface otherwise.
+    fn regions_of(&self, area: Rect) -> Option<ui::Regions> {
+        if self.pictures {
+            gui::regions(area, self.settings.shares, self.panels)
+        } else {
+            ui::regions(area, self.panels)
+        }
+    }
+
+    /// The globe is on the screen.
+    fn globe_shown(&self) -> bool {
+        self.pictures
+            && self.boot.is_none()
+            && self
+                .regions()
+                .is_some_and(|regions| regions.keyboard.is_some())
     }
 
     fn say(&mut self, text: impl Into<String>) {
@@ -520,27 +716,18 @@ impl App {
                     }
                     return;
                 }
-                self.notice = None;
-                let action = self.keys.press(key);
-                self.perform(action);
+                if key.kind != KeyEventKind::Release && !self.privacy {
+                    let layout = keyboard::layout(&self.settings.keyboard_layout);
+                    self.keyboard.pressed(layout, &key);
+                }
+                self.press(key);
             }
+            AppEvent::Input(Event::Mouse(mouse)) => self.mouse(mouse),
             AppEvent::Input(Event::Paste(text)) => {
                 if self.keys.mode != Mode::Normal || self.boot.is_some() {
                     return;
                 }
-                match self.focus {
-                    Focus::Ask => self.ask.paste(&text),
-                    Focus::Files => {}
-                    Focus::Tab => match self.tabs.get_mut(self.active) {
-                        Some(Tab::Web(view)) => view.paste(&text),
-                        _ => {
-                            if let Some(pane) = self.focused_pane() {
-                                let bytes = encode_paste(&text, pane.screen.bracketed_paste());
-                                let _ = pane.input.send(bytes);
-                            }
-                        }
-                    },
-                }
+                self.paste(&text);
             }
             AppEvent::Input(Event::Resize(width, height)) => {
                 self.resize(Rect::new(0, 0, width, height));
@@ -551,6 +738,468 @@ impl App {
             AppEvent::Done(reply) => self.done(reply),
         }
         self.follow_shell();
+    }
+
+    /// A key from the keyboard, or from the keyboard on the screen.
+    fn press(&mut self, key: KeyEvent) {
+        self.notice = None;
+        let focused = self
+            .focused()
+            .filter(|_| self.focus == Focus::Tab)
+            .and_then(|focus| self.panes.get(&focus));
+        self.keys.in_shell = focused.is_some();
+        self.keys.full_screen = focused.is_some_and(|pane| pane.screen.full_screen_program());
+        self.keys.split = self.panes().len() > 1;
+        let action = self.keys.press(key);
+        self.perform(action);
+    }
+
+    /// Text that was pasted, for whatever typing goes to.
+    fn paste(&mut self, text: &str) {
+        match self.focus {
+            Focus::Ask => self.ask.paste(text),
+            Focus::Files => {}
+            Focus::Tab => match self.tabs.get_mut(self.active) {
+                Some(Tab::Web(view)) => view.paste(text),
+                Some(Tab::Settings) => {
+                    if let Some(note) = &mut self.settings_view.note {
+                        note.insert(text);
+                    }
+                }
+                _ => {
+                    if let Some(pane) = self.focused_pane() {
+                        let bytes = encode_paste(text, pane.screen.bracketed_paste());
+                        let _ = pane.input.send(bytes);
+                    }
+                }
+            },
+        }
+    }
+
+    // ---- the mouse -----------------------------------------------------------
+
+    /// The cell of a shell's text that the pointer is over, kept inside it.
+    fn cell_in(body: Rect, column: u16, row: u16) -> (u16, u16) {
+        let inside =
+            |at: u16, from: u16, size: u16| at.saturating_sub(from).min(size.saturating_sub(1));
+        (
+            inside(column, body.x, body.width),
+            inside(row, body.y, body.height),
+        )
+    }
+
+    fn mouse(&mut self, mouse: MouseEvent) {
+        let (column, row) = (mouse.column, mouse.row);
+        let pressed = matches!(mouse.kind, MouseEventKind::Down(_));
+        if self.boot.is_some() {
+            // A click ends the start sequence, as a key does.
+            if pressed {
+                self.end_boot();
+            }
+            return;
+        }
+        let hit = self.hit(column, row);
+        match mouse.kind {
+            MouseEventKind::Down(button) => {
+                self.notice = None;
+                match self.keys.mode {
+                    Mode::Normal => self.click(button, hit, mouse),
+                    Mode::Palette => {
+                        self.keys.mode = Mode::Normal;
+                        if let Some(Hit::Command(number)) = hit {
+                            self.run_command(number);
+                        }
+                    }
+                    // A click anywhere answers no, as any other key does.
+                    _ => self.press(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)),
+                }
+            }
+            MouseEventKind::Drag(_) => self.dragged(column, row),
+            MouseEventKind::Up(_) => self.released(column, row),
+            MouseEventKind::ScrollUp => self.wheel(hit, column, row, true),
+            MouseEventKind::ScrollDown => self.wheel(hit, column, row, false),
+            _ => {}
+        }
+    }
+
+    fn click(&mut self, button: MouseButton, hit: Option<Hit>, mouse: MouseEvent) {
+        let (column, row) = (mouse.column, mouse.row);
+        let now = Instant::now();
+        let twice = self.clicked.is_some_and(|(at, x, y)| {
+            now.duration_since(at) < DOUBLE_CLICK && (x, y) == (column, row)
+        });
+        self.clicked = Some((now, column, row));
+        let Some(hit) = hit else {
+            return;
+        };
+        let left = button == MouseButton::Left;
+        match hit {
+            Hit::Pane(id, body) => {
+                if let Some(Tab::Shells { focus, .. }) = self.tabs.get_mut(self.active) {
+                    *focus = id;
+                }
+                self.focus = Focus::Tab;
+                let (x, y) = Self::cell_in(body, column, row);
+                let shift = mouse.modifiers.contains(KeyModifiers::SHIFT);
+                let Some(pane) = self.panes.get_mut(&id) else {
+                    return;
+                };
+                let number = match button {
+                    MouseButton::Left => 0,
+                    MouseButton::Middle => 1,
+                    MouseButton::Right => 2,
+                };
+                // A program that asked for the mouse gets it; Shift keeps
+                // it for selecting.
+                if let Some((sgr, _)) = pane.screen.mouse_reports().filter(|_| !shift) {
+                    let _ = pane
+                        .input
+                        .send(encode_mouse(Mouse::Down(number), x, y, sgr));
+                    self.drag = Some(Drag::Reported(id, body, number));
+                } else if left {
+                    pane.screen.select_from(x, y, twice);
+                    self.drag = Some(Drag::Select(id, body));
+                } else if button == MouseButton::Middle {
+                    let text = self.clipboard.clone();
+                    self.paste(&text);
+                }
+            }
+            _ if !left => {}
+            Hit::Tab(index) => self.perform(Action::GoToTab(index)),
+            Hit::NewTab => self.perform(Action::NewTab),
+            Hit::Page => self.focus = Focus::Tab,
+            Hit::Ask => {
+                self.focus = Focus::Ask;
+                self.check_ai();
+            }
+            Hit::Files => self.focus = Focus::Files,
+            Hit::File(index) => {
+                self.focus = Focus::Files;
+                let key = self.files.click(index);
+                self.file_key(key);
+            }
+            Hit::FilesHidden => self.change_setting(Field::Hidden, Step::Activate),
+            Hit::FilesView => self.perform(Action::FileView),
+            Hit::Key(row, at) => {
+                let layout = keyboard::layout(&self.settings.keyboard_layout);
+                let gaming = self.settings.keyboard_preset == "gaming";
+                if let Pressed::Typed(key) = self.keyboard.click(layout, row, at, gaming) {
+                    self.press(key);
+                }
+            }
+            Hit::KeyboardLayout => self.change_setting(Field::KeyboardLayout, Step::Next),
+            Hit::KeyboardPreset => self.change_setting(Field::KeyboardPreset, Step::Activate),
+            Hit::KeyboardPrivacy => self.perform(Action::Privacy),
+            Hit::Globe(mode) => {
+                self.globe.set_mode(mode);
+                self.ask_feeds();
+            }
+            Hit::GlobeRefresh => {
+                self.globe.refresh();
+                self.ask_feeds();
+            }
+            Hit::Border(border) => self.drag = Some(Drag::Border(border)),
+            Hit::Setting(number) => {
+                self.focus = Focus::Tab;
+                self.settings_view.selected = number;
+                self.activate_setting(Step::Activate);
+            }
+            Hit::Command(_) => {}
+            Hit::Commands => self.keys.mode = Mode::Command,
+        }
+    }
+
+    fn dragged(&mut self, column: u16, row: u16) {
+        match self.drag {
+            Some(Drag::Border(border)) => {
+                let shares = gui::dragged(self.area, self.settings.shares, border, column, row);
+                if shares != self.settings.shares {
+                    self.settings.shares = shares;
+                    self.settings.layout = "custom".into();
+                    self.sync_sizes();
+                }
+            }
+            Some(Drag::Select(id, body)) => {
+                let (x, y) = Self::cell_in(body, column, row);
+                if let Some(pane) = self.panes.get_mut(&id) {
+                    pane.screen.select_to(x, y);
+                }
+            }
+            Some(Drag::Reported(id, body, number)) => {
+                let (x, y) = Self::cell_in(body, column, row);
+                if let Some(pane) = self.panes.get(&id) {
+                    if let Some((sgr, true)) = pane.screen.mouse_reports() {
+                        let _ = pane
+                            .input
+                            .send(encode_mouse(Mouse::Drag(number), x, y, sgr));
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+
+    fn released(&mut self, column: u16, row: u16) {
+        match self.drag.take() {
+            Some(Drag::Border(_)) => {
+                self.save_settings();
+            }
+            Some(Drag::Select(id, _)) => {
+                // What was selected is copied, as in a terminal window.
+                let text = self
+                    .panes
+                    .get(&id)
+                    .and_then(|pane| pane.screen.selected_text());
+                match text {
+                    Some(text) => self.clipboard = text,
+                    None => {
+                        if let Some(pane) = self.panes.get_mut(&id) {
+                            pane.screen.clear_selection();
+                        }
+                    }
+                }
+            }
+            Some(Drag::Reported(id, body, number)) => {
+                let (x, y) = Self::cell_in(body, column, row);
+                if let Some(pane) = self.panes.get(&id) {
+                    if let Some((sgr, _)) = pane.screen.mouse_reports() {
+                        let _ = pane.input.send(encode_mouse(Mouse::Up(number), x, y, sgr));
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// The wheel moves what the pointer is over.
+    fn wheel(&mut self, hit: Option<Hit>, column: u16, row: u16, up: bool) {
+        let arrow = KeyEvent::new(
+            if up { KeyCode::Up } else { KeyCode::Down },
+            KeyModifiers::NONE,
+        );
+        match hit {
+            Some(Hit::Pane(id, body)) => {
+                let (x, y) = Self::cell_in(body, column, row);
+                let Some(pane) = self.panes.get_mut(&id) else {
+                    return;
+                };
+                if let Some((sgr, _)) = pane.screen.mouse_reports() {
+                    let wheel = if up { Mouse::WheelUp } else { Mouse::WheelDown };
+                    let _ = pane.input.send(encode_mouse(wheel, x, y, sgr));
+                } else if pane.screen.full_screen_program() {
+                    // A pager or an editor: the wheel is the arrow keys.
+                    let keys = encode_key(&arrow, pane.screen.application_cursor());
+                    let _ = pane.input.send(keys.repeat(WHEEL_LINES as usize));
+                } else {
+                    let lines = if up { WHEEL_LINES } else { -WHEEL_LINES };
+                    pane.screen.scroll(ScrollBy::Lines(lines));
+                }
+            }
+            Some(Hit::Page) => {
+                self.focus = Focus::Tab;
+                for _ in 0..WHEEL_LINES {
+                    self.typed(arrow);
+                }
+            }
+            Some(Hit::Files | Hit::File(_)) => {
+                let across = match self.files_stage_shown() {
+                    true => FilePanel::tiles_across(self.files_area()) as isize,
+                    false => 1,
+                };
+                self.files.step(if up { -across } else { across });
+            }
+            Some(Hit::Ask) => {
+                let code = if up {
+                    KeyCode::PageUp
+                } else {
+                    KeyCode::PageDown
+                };
+                let _ = self.ask.key(&KeyEvent::new(code, KeyModifiers::NONE));
+            }
+            Some(Hit::Setting(_)) => {
+                let rows = controls::rows(&self.settings);
+                let by = if up { -WHEEL_LINES } else { WHEEL_LINES };
+                self.settings_view.step(&rows, by as isize);
+            }
+            _ => {}
+        }
+    }
+
+    // ---- settings and commands -------------------------------------------------
+
+    /// Shows the settings tab, opening it if there is none yet.
+    fn open_settings(&mut self) {
+        let open = self
+            .tabs
+            .iter()
+            .position(|tab| matches!(tab, Tab::Settings));
+        self.active = open.unwrap_or_else(|| {
+            self.tabs.push(Tab::Settings);
+            self.tabs.len() - 1
+        });
+        self.focus = Focus::Tab;
+        let rows = controls::rows(&self.settings);
+        if rows
+            .get(self.settings_view.selected)
+            .is_none_or(|row| row.field == Field::Heading)
+        {
+            self.settings_view.selected = 0;
+            self.settings_view.step(&rows, 1);
+        }
+    }
+
+    /// Takes over settings that just changed, and saves them.
+    fn settings_changed(&mut self) {
+        self.set_theme(theme_of(&self.settings));
+        if self.files.show_hidden() != self.settings.show_hidden {
+            self.files.set_hidden(self.settings.show_hidden);
+            self.read_folder();
+        }
+        self.sync_sizes();
+        self.save_settings();
+    }
+
+    fn change_setting(&mut self, field: Field, step: Step) {
+        match controls::change(&mut self.settings, field, step) {
+            Outcome::Nothing => {}
+            Outcome::Changed => self.settings_changed(),
+            Outcome::Open(address) => self.open_web(Some(&address)),
+            Outcome::TypeNote => self.settings_view.note = Some(LineInput::default()),
+            Outcome::Export => {
+                let file = env::home_dir().join("muthur-settings.toml");
+                self.notice = Some(match self.settings.save(&file) {
+                    Ok(()) => (format!("Written to {}", file.display()), Role::Accent),
+                    Err(error) => (format!("Not written: {error}"), Role::Warn),
+                });
+            }
+            Outcome::Import => {
+                let file = env::home_dir().join("muthur-settings.toml");
+                if file.exists() {
+                    self.settings = Settings::load(&file);
+                    self.settings_changed();
+                    self.notice = Some((format!("Read from {}", file.display()), Role::Accent));
+                } else {
+                    self.say(format!("There is no {}", file.display()));
+                }
+            }
+        }
+    }
+
+    /// `step` on the chosen line of the settings tab.
+    fn activate_setting(&mut self, step: Step) {
+        let rows = controls::rows(&self.settings);
+        if let Some(row) = rows.get(self.settings_view.selected) {
+            self.change_setting(row.field, step);
+        }
+        // A line may be gone: a note that was removed.
+        let rows = controls::rows(&self.settings);
+        self.settings_view.selected = self.settings_view.selected.min(rows.len() - 1);
+    }
+
+    /// A key in the settings tab.
+    fn settings_key(&mut self, key: &KeyEvent) {
+        if let Some(note) = &mut self.settings_view.note {
+            match key.code {
+                KeyCode::Esc => self.settings_view.note = None,
+                _ => {
+                    if note.key(key) == Typed::Submitted {
+                        let text = note.take();
+                        self.settings_view.note = None;
+                        if controls::add_note(&mut self.settings, &text) {
+                            self.settings_changed();
+                            self.settings_view.selected += 1;
+                        }
+                    }
+                }
+            }
+            return;
+        }
+        let rows = controls::rows(&self.settings);
+        match key.code {
+            KeyCode::Up => self.settings_view.step(&rows, -1),
+            KeyCode::Down => self.settings_view.step(&rows, 1),
+            KeyCode::PageUp => self.settings_view.step(&rows, -10),
+            KeyCode::PageDown => self.settings_view.step(&rows, 10),
+            KeyCode::Home => self.settings_view.step(&rows, -(rows.len() as isize)),
+            KeyCode::End => self.settings_view.step(&rows, rows.len() as isize),
+            KeyCode::Left => self.activate_setting(Step::Previous),
+            KeyCode::Right => self.activate_setting(Step::Next),
+            KeyCode::Enter | KeyCode::Char(' ') => self.activate_setting(Step::Activate),
+            KeyCode::Delete | KeyCode::Backspace => self.activate_setting(Step::Remove),
+            _ => {}
+        }
+    }
+
+    /// Does what line `number` of the command palette says.
+    fn run_command(&mut self, number: usize) {
+        let Some((_, command)) = self.commands.matching().into_iter().nth(number) else {
+            return;
+        };
+        match command {
+            Command::Act(Action::Countdown(action)) => {
+                self.keys.mode = Mode::Countdown(action);
+                self.perform(Action::Countdown(action));
+            }
+            Command::Act(action) => self.perform(action),
+            Command::Settings => self.open_settings(),
+            Command::Theme(number) => {
+                self.settings.theme = THEMES[number % THEMES.len()].id.into();
+                self.settings.own_colours.enabled = false;
+                self.settings_changed();
+            }
+            Command::Loadout(number) => {
+                controls::apply_loadout(&mut self.settings, number);
+                self.settings_changed();
+            }
+            Command::Layout(number) => {
+                let id = settings::LAYOUTS[number % settings::LAYOUTS.len()].id;
+                controls::set_layout(&mut self.settings, id);
+                self.settings_changed();
+            }
+        }
+    }
+
+    fn palette_key(&mut self, key: KeyEvent) {
+        match key.code {
+            KeyCode::Esc => self.keys.mode = Mode::Normal,
+            KeyCode::Up => self.commands.step(-1),
+            KeyCode::Down => self.commands.step(1),
+            KeyCode::Enter => {
+                self.keys.mode = Mode::Normal;
+                self.run_command(self.commands.selected);
+            }
+            _ => {
+                if self.commands.input.key(&key) == Typed::Edited {
+                    self.commands.selected = 0;
+                }
+            }
+        }
+    }
+
+    // ---- the globe -------------------------------------------------------------
+
+    /// Asks the feeds of the globe that are due, while the globe is shown.
+    fn ask_feeds(&mut self) {
+        if !self.globe_shown() {
+            return;
+        }
+        for feed in self.globe.due(Instant::now()) {
+            let (quakes, station) = self.feeds.clone();
+            self.spawn(async move {
+                match feed {
+                    Feed::Quakes => Reply::Quakes(
+                        fetch::fetch_json(quakes)
+                            .await
+                            .and_then(|raw| feeds::parse_quakes(&raw)),
+                    ),
+                    Feed::Station => Reply::Station(
+                        fetch::fetch_json(station)
+                            .await
+                            .and_then(|raw| feeds::parse_station(&raw)),
+                    ),
+                }
+            });
+        }
     }
 
     fn shell_event(&mut self, session: &SessionId, event: PtyEvent) {
@@ -605,6 +1254,8 @@ impl App {
                 }
             }
             Reply::Editor { path, editor } => self.edit(&path, &editor),
+            Reply::Quakes(result) => self.globe.set_quakes(result),
+            Reply::Station(result) => self.globe.set_station(result),
         }
     }
 
@@ -625,7 +1276,10 @@ impl App {
             Action::SplitDown => self.split(Direction::Column),
             Action::ClosePane => {
                 self.focus = Focus::Tab;
-                if matches!(self.tabs.get(self.active), Some(Tab::Web(_))) {
+                if matches!(
+                    self.tabs.get(self.active),
+                    Some(Tab::Web(_) | Tab::Settings)
+                ) {
                     self.remove_tab(self.active);
                     return;
                 }
@@ -728,6 +1382,53 @@ impl App {
                 self.say("Cancelled");
                 Ok(())
             }
+            Action::Palette => {
+                self.commands = CommandBox::default();
+                Ok(())
+            }
+            Action::PaletteKey(key) => {
+                self.palette_key(key);
+                Ok(())
+            }
+            Action::Copy => {
+                let text = self
+                    .focused()
+                    .and_then(|focus| self.panes.get(&focus))
+                    .and_then(|pane| pane.screen.selected_text());
+                match text {
+                    Some(text) => {
+                        self.notice = Some((
+                            format!("Copied {} characters", text.chars().count()),
+                            Role::Accent,
+                        ));
+                        self.clipboard = text;
+                    }
+                    None => self.say("Nothing is selected: drag over text in a shell first"),
+                }
+                Ok(())
+            }
+            Action::Paste => {
+                let text = self.clipboard.clone();
+                if text.is_empty() {
+                    self.say("Nothing was copied yet");
+                }
+                self.paste(&text);
+                Ok(())
+            }
+            Action::FileView => {
+                self.change_setting(Field::FileList, Step::Activate);
+                Ok(())
+            }
+            Action::Privacy => {
+                self.privacy = !self.privacy;
+                let text = if self.privacy {
+                    "The keyboard panel no longer shows what is typed"
+                } else {
+                    "The keyboard panel shows what is typed"
+                };
+                self.notice = Some((text.to_string(), Role::Accent));
+                Ok(())
+            }
         };
         if let Err(error) = result {
             self.say(format!("Could not start a shell: {error}"));
@@ -744,26 +1445,28 @@ impl App {
                 AskKey::Asked(asked) => self.ask_for(asked),
             },
             Focus::Files => {
-                let rows = FilePanel::rows(self.files_area());
-                match self.files.key(&key, rows) {
-                    FileKey::Nothing => {}
-                    FileKey::Leave => self.focus = Focus::Tab,
-                    FileKey::Reload => self.read_folder(),
-                    FileKey::OpenFolder(folder) => self.open_folder(&folder),
-                    FileKey::OpenFile(path) => {
-                        self.spawn(async move {
-                            let editor = core_files::detect_editor().await;
-                            Reply::Editor { path, editor }
-                        });
-                    }
+                let area = self.files_area();
+                let across = (self.files_stage_shown() && !self.settings.file_list)
+                    .then(|| FilePanel::tiles_across(area));
+                let pressed = self.files.key(&key, FilePanel::rows(area), across);
+                if pressed == FileKey::Reload
+                    && self.files.show_hidden() != self.settings.show_hidden
+                {
+                    // H in the file manager is the same switch as the
+                    // settings have.
+                    self.settings.show_hidden = self.files.show_hidden();
+                    self.save_settings();
                 }
+                self.file_key(pressed);
             }
             Focus::Tab => {
                 let page = self
                     .regions()
                     .map(|regions| regions.panes)
                     .unwrap_or_default();
-                if let Some(Tab::Web(view)) = self.tabs.get_mut(self.active) {
+                if matches!(self.tabs.get(self.active), Some(Tab::Settings)) {
+                    self.settings_key(&key);
+                } else if let Some(Tab::Web(view)) = self.tabs.get_mut(self.active) {
                     let (rows, width) = (WebView::rows(page), WebView::text_width(page));
                     if let WebKey::Load(address) = view.key(&key, rows, width) {
                         let (tab, request) = (view.id, view.request);
@@ -772,12 +1475,34 @@ impl App {
                 } else if let Some(pane) = self.focused_pane() {
                     let bytes = encode_key(&key, pane.screen.application_cursor());
                     if !bytes.is_empty() {
+                        pane.screen.clear_selection();
                         pane.screen.scroll(ScrollBy::Bottom);
                         let _ = pane.input.send(bytes);
                     }
                 }
             }
         }
+    }
+
+    /// What a key or a click in the file manager led to.
+    fn file_key(&mut self, key: FileKey) {
+        match key {
+            FileKey::Nothing => {}
+            FileKey::Leave => self.focus = Focus::Tab,
+            FileKey::Reload => self.read_folder(),
+            FileKey::OpenFolder(folder) => self.open_folder(&folder),
+            FileKey::OpenFile(path) => {
+                self.spawn(async move {
+                    let editor = core_files::detect_editor().await;
+                    Reply::Editor { path, editor }
+                });
+            }
+        }
+    }
+
+    /// The file manager is drawn with what a screen of pixels adds to it.
+    fn files_stage_shown(&self) -> bool {
+        self.pictures
     }
 
     fn close_focused(&mut self) {
@@ -1021,16 +1746,37 @@ impl App {
             ThemeStep::Revert => self.set_theme(self.theme_before),
             ThemeStep::Keep => {
                 let theme = self.palette.theme;
-                let saved = match &self.settings {
-                    Some(path) => crate::save_theme(path, theme.id),
-                    None => Ok(()),
-                };
-                match saved {
-                    Ok(()) => self.notice = Some((format!("Theme: {}", theme.label), Role::Accent)),
-                    Err(error) => self.say(format!("The theme is not saved: {error}")),
+                self.settings.theme = theme.id.to_string();
+                self.settings.own_colours.enabled = false;
+                if self.save_settings() {
+                    self.notice = Some((format!("Theme: {}", theme.label), Role::Accent));
                 }
             }
         }
+    }
+
+    /// Writes the settings to their file. Says so, and returns false, when
+    /// that fails; without a file there is nothing to do.
+    fn save_settings(&mut self) -> bool {
+        let saved = match &self.path {
+            Some(path) => self.settings.save(path),
+            None => Ok(()),
+        };
+        if let Err(error) = &saved {
+            self.say(format!("The settings are not saved: {error}"));
+        }
+        saved.is_ok()
+    }
+
+    /// How a renderer of pixels is to draw.
+    pub fn look(&self) -> Look {
+        look_of(&self.settings)
+    }
+
+    /// The pictures of the frame that was drawn last. Empty on a screen of
+    /// characters.
+    pub fn take_pictures(&self) -> Vec<Picture> {
+        std::mem::take(&mut self.drawn.borrow_mut())
     }
 
     fn end_boot(&mut self) {
@@ -1149,6 +1895,7 @@ impl App {
         if ask_shown && !checked {
             self.check_ai();
         }
+        self.ask_feeds();
     }
 
     /// Says so when the processor, the memory or a disk goes into the red.
@@ -1176,12 +1923,23 @@ impl App {
                 return Some(now + boot::FRAME);
             }
         }
-        let (action, at) = self.countdown?;
+        // The globe turns, unless nothing is to move; a key that was
+        // pressed goes dark again.
+        let mut next = self.keyboard.lit_until(now);
+        if self.globe_shown() && !self.settings.performance {
+            self.globe.advance(now);
+            let frame = now + gui::GLOBE_FRAME;
+            next = Some(next.map_or(frame, |lit| lit.min(frame)));
+        }
+        let Some((action, at)) = self.countdown else {
+            return next;
+        };
         if now < at {
             // The next whole second of what is left.
             let left = at.duration_since(now);
             let part = Duration::from_nanos(left.subsec_nanos().into());
-            return Some(now + part.max(Duration::from_millis(20)));
+            let second = now + part.max(Duration::from_millis(20));
+            return Some(next.map_or(second, |other| other.min(second)));
         }
         self.countdown = None;
         self.keys.mode = Mode::Normal;
@@ -1190,7 +1948,7 @@ impl App {
             Ok(()) => self.finished = true,
             Err(error) => self.notice = Some((error, Role::Danger)),
         }
-        None
+        next
     }
 
     /// Lets shells show output a program asked to hold back and never
@@ -1224,6 +1982,7 @@ impl App {
         let focus = match tab {
             Tab::Shells { focus, .. } => focus,
             Tab::Web(view) => return format!("WEB {}", view.title()),
+            Tab::Settings => return "SETTINGS".to_string(),
         };
         let folder = self
             .panes
@@ -1266,18 +2025,24 @@ impl App {
     /// The screen as it is at `now`: only the start sequence moves with it.
     pub fn render_at(&self, buffer: &mut Buffer, now: Instant) -> Option<(u16, u16)> {
         let area = *buffer.area();
+        self.drawn.borrow_mut().clear();
+        self.hits.borrow_mut().clear();
         if let Some((boot, started)) = &self.boot {
             let elapsed = now.saturating_duration_since(*started);
             boot.draw(buffer, elapsed, &self.palette, self.glyphs.set);
             return None;
         }
         buffer.set_style(area, self.palette.style(Role::Text));
-        let Some(regions) = ui::regions(area, self.panels) else {
+        let Some(regions) = self.regions_of(area) else {
             ui::draw_too_small(buffer, &self.palette);
             return None;
         };
         let (palette, glyphs) = (&self.palette, self.glyphs);
         let mut cursor = None;
+        // What only a screen of pixels shows, and where a click lands.
+        let mut pictures: Option<Vec<Picture>> = self.pictures.then(Vec::new);
+        let mut hits: Vec<(Rect, Hit)> = Vec::new();
+        let desktop = regions.keyboard.is_some();
 
         panels::draw_header(buffer, regions.header, &self.readings, palette, glyphs);
         if let (Some(sidebar), Some(edge)) = (regions.sidebar, regions.sidebar_edge) {
@@ -1289,24 +2054,82 @@ impl App {
                 with_network,
                 palette,
                 glyphs,
+                pictures.as_mut(),
             );
             ui::draw_vertical_line(buffer, edge, palette, glyphs);
         }
         let asking = self.focus == Focus::Ask;
         if let (Some(right), Some(edge)) = (regions.right, regions.right_edge) {
             ui::draw_vertical_line(buffer, edge, palette, glyphs);
-            let room = panels::draw_right(buffer, right, &self.readings, asking, palette, glyphs);
+            let mut below = right;
+            if let Some(pictures) = pictures.as_mut().filter(|_| desktop) {
+                let still = self.settings.performance;
+                let row = self
+                    .globe
+                    .draw(buffer, right, still, palette, glyphs, pictures, &mut hits);
+                below = Rect::new(
+                    right.x,
+                    row,
+                    right.width,
+                    right.bottom().saturating_sub(row),
+                );
+            }
+            let room = panels::draw_right(
+                buffer,
+                below,
+                &self.readings,
+                asking,
+                palette,
+                glyphs,
+                pictures.as_mut(),
+            );
             let typing = self.ask.draw(buffer, room, asking, palette);
+            hits.push((room, Hit::Ask));
             if asking {
                 cursor = typing;
             }
         }
         let names: Vec<String> = self.tabs.iter().map(|tab| self.tab_name(tab)).collect();
-        ui::draw_tabs(buffer, regions.tabs, &names, self.active, palette, glyphs);
+        let (tabs, after) =
+            ui::draw_tabs(buffer, regions.tabs, &names, self.active, palette, glyphs);
+        hits.extend(
+            tabs.into_iter()
+                .map(|(index, place)| (place, Hit::Tab(index))),
+        );
+        if self.pictures {
+            let end = regions.tabs.right();
+            gui::button(
+                buffer,
+                after,
+                regions.tabs.y,
+                end,
+                "+",
+                false,
+                palette,
+                &mut hits,
+                Hit::NewTab,
+            );
+        }
 
         let mut folder = String::new();
         let mut scrolled = (0, 0);
         match self.tabs.get(self.active) {
+            Some(Tab::Settings) => {
+                let rows = controls::rows(&self.settings);
+                let focused = self.focus == Focus::Tab;
+                let typing = self.settings_view.draw(
+                    buffer,
+                    regions.panes,
+                    &rows,
+                    focused,
+                    palette,
+                    glyphs,
+                    &mut hits,
+                );
+                if focused {
+                    cursor = typing;
+                }
+            }
             Some(Tab::Web(view)) => {
                 let typing = view.draw(
                     buffer,
@@ -1315,6 +2138,7 @@ impl App {
                     palette,
                     glyphs,
                 );
+                hits.push((regions.panes, Hit::Page));
                 if self.focus == Focus::Tab {
                     cursor = typing;
                 }
@@ -1334,6 +2158,7 @@ impl App {
                         ui::draw_pane_title(buffer, title, &name, focused, palette, glyphs);
                     }
                     pane.screen.draw(placed.body, buffer, palette);
+                    hits.push((placed.body, Hit::Pane(placed.id, placed.body)));
                     if focused {
                         // Nothing is better than a made-up folder.
                         folder = pane.folder.as_ref().map(|_| name).unwrap_or_default();
@@ -1363,6 +2188,7 @@ impl App {
         if asking && regions.right.is_none() {
             let room = panels::draw_ask_frame(buffer, ask_over, palette, glyphs);
             cursor = self.ask.draw(buffer, room, true, palette);
+            hits.push((ask_over, Hit::Ask));
         }
         let filing = self.focus == Focus::Files;
         if let Some(deck) = regions.deck.or(filing.then_some(files_over)) {
@@ -1377,8 +2203,45 @@ impl App {
                     );
                 }
             }
+            let stage = pictures.as_mut().map(|pictures| Stage {
+                pictures,
+                hits: &mut hits,
+                list: self.settings.file_list,
+            });
             self.files
-                .draw(buffer, deck, filing, self.volume(), palette, glyphs);
+                .draw(buffer, deck, filing, self.volume(), palette, glyphs, stage);
+        }
+        if let (Some(keys), Some(pictures)) = (regions.keyboard, pictures.as_mut()) {
+            self.draw_keyboard(buffer, keys, pictures, &mut hits);
+        }
+        // The borders can be dragged; they lie on top of what they divide.
+        if desktop {
+            let edges = [
+                (regions.sidebar_edge, Border::Left),
+                (regions.right_edge, Border::Right),
+                (
+                    regions
+                        .keyboard
+                        .map(|keys| Rect::new(keys.x - 1, keys.y, 1, keys.height)),
+                    Border::Files,
+                ),
+            ];
+            for (edge, border) in edges {
+                if let Some(edge) = edge {
+                    hits.push((edge, Hit::Border(border)));
+                }
+            }
+            // The headings of the bottom panels move them up and down.
+            if let (Some(files), Some(keys)) = (regions.deck, regions.keyboard) {
+                hits.push((
+                    Rect::new(files.x, files.y, files.width, 1),
+                    Hit::Border(Border::Bottom),
+                ));
+                hits.push((
+                    Rect::new(keys.x, keys.y, 11.min(keys.width), 1),
+                    Hit::Border(Border::Bottom),
+                ));
+            }
         }
 
         let panel = match (self.focus, self.tabs.get(self.active)) {
@@ -1393,6 +2256,10 @@ impl App {
             (Focus::Tab, Some(Tab::Web(_))) => {
                 Some(("WEB", "PgUp PgDn Arrows read   W after Ctrl+Space closes"))
             }
+            (Focus::Tab, Some(Tab::Settings)) => Some((
+                "SETTINGS",
+                "Up Down choose   Left Right change   Enter do it   Del removes a note",
+            )),
             (Focus::Tab, _) => None,
         };
         let theme_number = THEMES
@@ -1425,9 +2292,69 @@ impl App {
             palette,
             glyphs,
         );
+        let hint = Rect::new(regions.footer.x, regions.footer.y, 12.min(area.width), 1);
+        hits.push((hint, Hit::Commands));
+        if self.keys.mode == Mode::Palette {
+            cursor = self
+                .commands
+                .draw(buffer, regions.panes, palette, glyphs, &mut hits);
+        }
+        *self.drawn.borrow_mut() = pictures.unwrap_or_default();
+        *self.hits.borrow_mut() = hits;
         match self.keys.mode {
-            Mode::Normal | Mode::Resize => cursor,
+            Mode::Normal | Mode::Resize | Mode::Palette => cursor,
             _ => None,
+        }
+    }
+
+    /// The keyboard on the screen: its heading with its switches, and the
+    /// keys of the layout that is chosen.
+    fn draw_keyboard(
+        &self,
+        buffer: &mut Buffer,
+        area: Rect,
+        pictures: &mut Vec<Picture>,
+        hits: &mut Vec<(Rect, Hit)>,
+    ) {
+        let (palette, glyphs) = (&self.palette, self.glyphs);
+        let edge = Rect::new(area.x - 1, area.y, 1, area.height);
+        ui::draw_vertical_line(buffer, edge, palette, glyphs);
+        let dim = palette.style(Role::AccentDim);
+        let rule = glyphs.horizontal.repeat(usize::from(area.width));
+        buffer.set_string(area.x, area.y, rule, dim);
+        buffer.set_string(area.x + 1, area.y, " KEYBOARD ", dim);
+        let name = self.settings.keyboard_layout.to_uppercase();
+        let gaming = self.settings.keyboard_preset == "gaming";
+        let mut x = area.x + 12;
+        for (label, on, hit) in [
+            (name.as_str(), false, Hit::KeyboardLayout),
+            ("WASD ARROWS", gaming, Hit::KeyboardPreset),
+            ("PRIVACY", self.privacy, Hit::KeyboardPrivacy),
+        ] {
+            x = gui::button(
+                buffer,
+                x,
+                area.y,
+                area.right(),
+                label,
+                on,
+                palette,
+                hits,
+                hit,
+            );
+        }
+        if area.height < 3 || area.width < 4 {
+            return;
+        }
+        let keys = Rect::new(area.x + 1, area.y + 1, area.width - 2, area.height - 1);
+        let layout = keyboard::layout(&self.settings.keyboard_layout);
+        let places = self
+            .keyboard
+            .draw(buffer, keys, layout, self.privacy, palette, pictures);
+        for (row, places) in places.iter().enumerate() {
+            for (at, place) in places.iter().enumerate() {
+                hits.push((*place, Hit::Key(row, at)));
+            }
         }
     }
 }
@@ -1435,6 +2362,7 @@ impl App {
 impl Drop for App {
     /// Shells do not outlive the interface, and neither does work beside it.
     fn drop(&mut self) {
+        self.remember_tabs();
         for pane in self.panes.values() {
             let _ = self.shells.close_session(&pane.session);
         }
