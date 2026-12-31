@@ -54,9 +54,9 @@ jobs:
             sudo -u builder env MUTHUR_PKG_SOURCE="git+file:///src#commit=$COMMIT" \
               bash -c "cd /home/builder/pkg && makepkg --noconfirm --nocheck"
             # 10.0.2.2 is this container, seen from the virtual machine.
-            distro/make-test-repos.sh keys /root/updates http://10.0.2.2:8017/current
-            distro/make-test-repos.sh repos /root/updates /home/builder/pkg/muthur-cli-git-[0-9]*.zst
-            cp /root/updates/packages/muthur-{keyring-1,cli-git}-* /home/builder/pkg/
+            distro/make-test-repos.sh keys /srv/updates http://10.0.2.2:8017/current
+            distro/make-test-repos.sh repos /srv/updates /home/builder/pkg/muthur-cli-git-[0-9]*.zst
+            cp /srv/updates/packages/muthur-{keyring-1,cli-git}-* /home/builder/pkg/
             distro/build-iso.sh --packages /home/builder/pkg --out /src/distro/out
           '
           stat -c '%n: %s bytes' distro/out/*.iso | tee -a "$GITHUB_STEP_SUMMARY"
@@ -69,11 +69,11 @@ jobs:
 
       - name: Install to disk and update (BIOS)
         if: success() || failure()
-        run: docker exec -e FIRMWARE=bios -e UPDATE_TEST=/root/updates arch bash -c 'distro/test-install.sh distro/out/muthur-os-2*.iso distro/out/bios'
+        run: docker exec -e FIRMWARE=bios -e UPDATE_TEST=/srv/updates arch bash -c 'distro/test-install.sh distro/out/muthur-os-2*.iso distro/out/bios'
 
       - name: Install to disk and update (UEFI)
         if: success() || failure()
-        run: docker exec -e FIRMWARE=uefi -e UPDATE_TEST=/root/updates arch bash -c 'distro/test-install.sh distro/out/muthur-os-2*.iso distro/out/uefi'
+        run: docker exec -e FIRMWARE=uefi -e UPDATE_TEST=/srv/updates arch bash -c 'distro/test-install.sh distro/out/muthur-os-2*.iso distro/out/uefi'
 
       - name: Upload console transcripts
         if: always()
