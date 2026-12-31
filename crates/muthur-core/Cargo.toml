@@ -20,8 +20,8 @@ chrono = "0.4"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "rustls-native-certs", "charset", "http2"] }
 sysinfo = "0.39"
 anyhow = "1.0"
-toml = "0.8"
-scraper = "0.21"
+toml = "1.1"
+scraper = "0.27"
 regex = "1.12"
 # Same version as portable-pty uses.
 nix = { version = "0.28", features = ["fs"] }
