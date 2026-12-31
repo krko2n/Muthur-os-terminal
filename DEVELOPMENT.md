@@ -90,7 +90,7 @@ muthur-os-terminal/
 ├── package.json            # NPM dependencies & scripts
 ├── vite.config.ts          # Vite configuration
 ├── tsconfig.json           # TypeScript configuration
-├── tailwind.config.js      # Tailwind theme customization
+├── postcss.config.js       # Tailwind CSS build step
 └── install.sh              # Installation script
 ```
 
@@ -144,15 +144,14 @@ await invoke('write_to_terminal', { sessionId, data });
 
 ### Color Palette
 
-Defined in `tailwind.config.js`:
+Defined in the `@theme` block at the top of `src/index.css`. The themes set
+the colours in use through CSS variables on top of these defaults:
 
-```javascript
-'muthur-bg': '#000000',        // Background
-'muthur-primary': '#00ff41',   // Matrix green
-'muthur-secondary': '#00d4ff', // Cyan accent
-'muthur-accent': '#ff006e',    // Magenta/pink
-'muthur-border': '#0a3622',    // Dark green borders
-'muthur-panel': '#0a1612',     // Panel backgrounds
+```css
+--color-muthur-bg: #05080d;        /* Background */
+--color-muthur-primary: #00ff41;   /* Matrix green */
+--color-muthur-secondary: #aacfd1; /* Text */
+--color-muthur-accent: #ff006e;    /* Magenta/pink */
 ```
 
 ### CRT Effects

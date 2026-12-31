@@ -27,7 +27,7 @@ export default class PanelBoundary extends Component<PanelBoundaryProps, PanelBo
     return (
       <div role="alert" className="h-full flex flex-col items-center justify-center gap-[1vh] p-[2vh] text-center font-mono">
         <div className="text-[max(12px,1.3vh)] tracking-widest text-muthur-accent">{this.props.name} MODULE FAULT</div>
-        <div className="text-[max(11px,1.1vh)] text-muthur-secondary opacity-80 max-w-[40ch] break-words">{this.state.error.message}</div>
+        <div className="text-[max(11px,1.1vh)] text-muthur-secondary opacity-80 max-w-[40ch] wrap-break-word">{this.state.error.message}</div>
         <button
           type="button"
           onClick={() => this.setState({ error: null })}

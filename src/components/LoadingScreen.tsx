@@ -161,7 +161,7 @@ export default function LoadingScreen({ onComplete, bootPreset = 'core' }: Loadi
 
   if (phase === 'logo') {
     return (
-      <div className="w-screen h-screen bg-[var(--color-bg)] flex items-center justify-center overflow-hidden">
+      <div className="w-screen h-screen bg-(--color-bg) flex items-center justify-center overflow-hidden">
         <div
           className="flex flex-col items-center gap-6"
           style={{ opacity: logoOpacity, transition: 'opacity 1s ease-in' }}
@@ -177,7 +177,7 @@ export default function LoadingScreen({ onComplete, bootPreset = 'core' }: Loadi
 
   if (phase === 'title') {
     return (
-      <div className="w-screen h-screen bg-[var(--color-bg)] flex items-center justify-center overflow-hidden">
+      <div className="w-screen h-screen bg-(--color-bg) flex items-center justify-center overflow-hidden">
         <div className={`title-glitch ${glitchActive ? 'active' : ''}`}>
           <h1 className="text-[10vh] font-display font-bold text-muthur-primary tracking-[0.2em] text-glow">
             MUTHUR
@@ -188,7 +188,7 @@ export default function LoadingScreen({ onComplete, bootPreset = 'core' }: Loadi
   }
 
   return (
-    <div className="w-screen h-screen bg-[var(--color-bg)] flex items-center justify-center overflow-hidden">
+    <div className="w-screen h-screen bg-(--color-bg) flex items-center justify-center overflow-hidden">
       <div
         ref={containerRef}
         className="w-full h-full p-8 font-mono overflow-hidden flex flex-col"

@@ -70,12 +70,11 @@ function transpileTypeScriptInProcess() {
   };
 }
 
-function disableEsbuildForSandbox() {
+function keepOutputReadable() {
   return {
-    name: 'muthur:disable-esbuild-in-sandbox',
+    name: 'muthur:no-minify',
     config() {
       return {
-        esbuild: false,
         build: {
           minify: false,
           cssMinify: false,
@@ -86,9 +85,8 @@ function disableEsbuildForSandbox() {
 }
 
 export default defineConfig({
-  plugins: [inlineNodeEnv(), transpileTypeScriptInProcess(), react(), disableEsbuildForSandbox()],
+  plugins: [inlineNodeEnv(), transpileTypeScriptInProcess(), react(), keepOutputReadable()],
   clearScreen: false,
-  esbuild: false,
   server: {
     port: 5173,
     strictPort: true,

@@ -528,7 +528,7 @@ export default function Terminal({ settings, onSettingsChange, ...deck }: Termin
         {startError && !sessions.length && (
           <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center font-mono text-sm">
             <span className="status-danger tracking-widest">THE SHELL COULD NOT START</span>
-            <span className="text-muthur-secondary max-w-[60ch] break-words">{startError}</span>
+            <span className="text-muthur-secondary max-w-[60ch] wrap-break-word">{startError}</span>
             <TabBarButton label="TRY AGAIN" onClick={() => void startShell()} />
           </div>
         )}

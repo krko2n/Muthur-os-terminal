@@ -109,8 +109,8 @@ function PaletteWindow({ settings, onClose, onSettingsChange, onOpenShutdown }: 
   };
 
   return (
-    <div className="fixed inset-0 z-[9600] bg-[rgba(0,0,0,0.55)] flex items-start justify-center pt-[12vh]" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
-      <div role="dialog" aria-label="Command palette" className="w-[min(720px,88vw)] border border-muthur-primary bg-[var(--color-panel)] shadow-[0_0_28px_rgba(var(--color-r),var(--color-g),var(--color-b),0.2)]">
+    <div className="fixed inset-0 z-9600 bg-[rgba(0,0,0,0.55)] flex items-start justify-center pt-[12vh]" onMouseDown={(event) => event.target === event.currentTarget && onClose()}>
+      <div role="dialog" aria-label="Command palette" className="w-[min(720px,88vw)] border border-muthur-primary bg-(--color-panel) shadow-[0_0_28px_rgba(var(--color-r),var(--color-g),var(--color-b),0.2)]">
         <div className="border-b border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.18)] px-3 py-2.5 flex items-center gap-3">
           <span className="text-muthur-primary text-xs tracking-widest">COMMAND</span>
           <input
@@ -118,7 +118,7 @@ function PaletteWindow({ settings, onClose, onSettingsChange, onOpenShutdown }: 
             value={query}
             onChange={(event) => { setQuery(event.target.value); setSelected(0); }}
             onKeyDown={onKeyDown}
-            className="flex-1 bg-transparent outline-none text-muthur-secondary text-sm"
+            className="flex-1 bg-transparent outline-hidden text-muthur-secondary text-sm"
             placeholder="theme, game, offline, shut down..."
           />
           <span className="text-muthur-secondary opacity-55 text-[11px] tabular-nums">{matches.length ? `${current + 1}/${matches.length}` : 'NO MATCH'}</span>
