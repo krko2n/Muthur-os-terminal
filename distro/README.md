@@ -170,8 +170,8 @@ EDITION=kiosk distro/test-install.sh distro/out/muthur-os-session-*.iso
 
 It installs onto a blank virtual disk, boots that disk without the ISO and
 fails unless there is a real login prompt, the user can log in, on the terminal
-edition the first screen asks for the password and then opens the interface
-(also after the update), `muthur doctor`
+edition the first screen asks for the password and then opens the light GUI
+as that user, drawing on the graphics card (also after the update), `muthur doctor`
 passes, `/` is on the disk, root is locked and the user is in `wheel`. It also
 checks the edition: no graphical packages on `terminal`, MUTHUR running as the
 new user on `desktop` and `kiosk`, and the power key and SysRq off only on

@@ -113,6 +113,8 @@ set on_first {ps -o tty= -C muthur | grep -qx 'tty1 *'}
 if {[run "muthur-kms --can-draw" CAN_DRAW] != 0} { fail "the GUI cannot draw on QEMU's graphics card" }
 if {[wait_for "ps -o tty= -C muthur-kms | grep -qx 'tty1 *'" GUI] != 0} { fail "the GUI did not start on the first screen" }
 if {[run "$interface || pgrep -x kmscon" TEXT_BESIDE_GUI] == 0} { fail "the text interface or kmscon runs beside the GUI" }
+# It draws: it holds the graphics card, and did not fall back to text itself.
+if {[wait_for {for p in $(pgrep -x muthur-kms); do ls -l /proc/$p/fd; done 2>/dev/null | grep -q /dev/dri/card} GUI_DRAWS] != 0} { fail "the GUI on the first screen does not draw on the graphics card" }
 # It reads the keyboard itself: the console passes on no keys meanwhile.
 if {[wait_for "kbd_mode -C /dev/tty1 | grep -qi disabled" GUI_KEYS] != 0} { fail "the GUI does not read the keyboard itself" }
 
