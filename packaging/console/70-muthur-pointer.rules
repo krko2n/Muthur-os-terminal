@@ -1,0 +1,24 @@
+# The mouse in MUTHUR's light GUI (muthur-kms) for an ordinary user: whoever is
+# logged in on the screen may read the mice, touchpads, tablets and touch
+# screens. systemd-logind gives that right while they are the one in front of
+# it, as it does for the graphics card and the sound. As there, a program that
+# has a device open already keeps it when somebody else takes over the screen.
+#
+# Keyboards are left out on purpose, and so is a device that is both. A program
+# that may read them sees every key, also the password typed on another screen.
+# That is what membership of the group "input" would allow, at any time and
+# from any login. The GUI takes its keys from the console instead.
+#
+# The number matters: after 60-input-id.rules, which says what a device is, and
+# before 73-seat-late.rules, which hands out the rights.
+ACTION=="remove", GOTO="muthur_pointer_end"
+SUBSYSTEM!="input", GOTO="muthur_pointer_end"
+KERNEL!="event*", GOTO="muthur_pointer_end"
+ENV{ID_INPUT_KEYBOARD}=="1", GOTO="muthur_pointer_end"
+
+ENV{ID_INPUT_MOUSE}=="1", TAG+="uaccess"
+ENV{ID_INPUT_TOUCHPAD}=="1", TAG+="uaccess"
+ENV{ID_INPUT_TABLET}=="1", TAG+="uaccess"
+ENV{ID_INPUT_TOUCHSCREEN}=="1", TAG+="uaccess"
+
+LABEL="muthur_pointer_end"

@@ -1,20 +1,18 @@
 # Added on top of the archiso baseline profile for the MUTHUR Bare Core preset.
 # Terminal-only: no display server, no GUI toolkit.
 muthur-cli-git
+# The first screen, with the console it falls back to and its fonts
+muthur-console-git
 nano
 less
 htop
 man-db
 which
-# The first screen: a console that draws in full colour, its font engine and a
-# font with the interface's drawing characters and accented letters
-kmscon
-fontconfig
-freetype2
-ttf-dejavu
 # muthur-install: UEFI system partitions and admin rights for the new user
 dosfstools
 sudo
+# arch-chroot: repairing an installed system from the live one
+arch-install-scripts
 # Real computers: hardware firmware, CPU microcode and Wi-Fi
 linux-firmware
 linux-firmware-marvell

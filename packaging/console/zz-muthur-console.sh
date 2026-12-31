@@ -1,5 +1,5 @@
 # Opens the MUTHUR interface after a login on the first screen, which
-# /usr/local/lib/muthur/console-login marks with MUTHUR_CONSOLE. However the
+# /usr/lib/muthur/console-login marks with MUTHUR_CONSOLE. However the
 # interface ends, what is left is an ordinary shell. The name makes this run
 # after the other profile scripts.
 [ "${MUTHUR_CONSOLE:-}" = 1 ] || return 0
@@ -8,7 +8,7 @@ unset MUTHUR_CONSOLE
 case $- in *i*) ;; *) return 0 ;; esac
 [ -t 0 ] && [ -t 1 ] || return 0
 
-# /usr/local/lib/muthur/console leaves this file where MUTHUR's own renderer
+# /usr/lib/muthur/console leaves this file where MUTHUR's own renderer
 # can draw on the screen. The renderer opens the text interface itself where
 # it finds that it cannot; when it stops with an error, the text interface is
 # opened here.

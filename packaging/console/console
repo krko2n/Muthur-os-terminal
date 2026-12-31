@@ -19,7 +19,7 @@
 set -u
 
 TTY="${1:?usage: console <tty>}"
-LOGIN=/usr/local/lib/muthur/console-login
+LOGIN=/usr/lib/muthur/console-login
 # Set for the rest of this boot once kmscon has failed, so that logging out on
 # the plain console does not try it again.
 GAVE_UP=/run/muthur-plain-console

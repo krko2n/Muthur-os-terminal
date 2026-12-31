@@ -9,6 +9,7 @@ use muthur_kms::watch::{Child, End};
 use muthur_tui::terminal::TerminalGuard;
 use muthur_tui::theme::{theme_by_id, Capabilities, ColorDepth, GlyphSet, THEMES};
 use ratatui_core::terminal::Terminal;
+use ratatui_crossterm::crossterm::event;
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 use std::io;
@@ -27,9 +28,9 @@ keyboard on the screen, and a mouse pointer. It needs a console of the
 machine itself and a graphics card with kernel mode setting. Where it cannot
 draw, it starts the text interface instead and says why when that ends.
 
-The keyboard and the mouse are read from the input devices, for which the
-user has to be in the group `input`; otherwise the keys come from the
-console and there is no mouse.
+The keyboard and the mouse are read from the input devices as far as the user
+may read them. On MUTHUR OS the user at the screen may read the mice; the keys
+then come from the console, unless root runs it.
 
 Options:
   --font-size <pixels>  size of the letters, 10 to 64 (default: from the
@@ -131,24 +132,46 @@ fn pixels(options: &Options) -> Result<io::Result<()>, String> {
     Ok(draw(console, screen, raster, options))
 }
 
+/// One input made of two: whatever either of them reads, as it comes. Ends
+/// with the first error of either.
+fn both(one: muthur_tui::Input, other: muthur_tui::Input) -> muthur_tui::Input {
+    let (events, queue) = std::sync::mpsc::channel();
+    for mut read in [one, other] {
+        let events = events.clone();
+        std::thread::spawn(move || loop {
+            let event = read();
+            let last = event.is_err();
+            if events.send(event).is_err() || last {
+                break;
+            }
+        });
+    }
+    Box::new(move || {
+        queue
+            .recv()
+            .unwrap_or_else(|end| Err(io::Error::other(end)))
+    })
+}
+
 fn draw(console: Console, screen: Screen, raster: Raster, options: &Options) -> io::Result<()> {
     let guard = TerminalGuard::enter()?;
     screen.follow_console_switches(&console)?;
-    // The keyboard and the mouse are read from their devices. Where that
-    // is not allowed, the keys come from the console, as they do for the
-    // text interface, and there is no mouse.
+    // The keyboard and the mouse are read from their devices. A user who
+    // may not read the keyboard gets the keys from the console, as for the
+    // text interface.
     let desk = Arc::new(Desk::new(raster.measures()));
-    let reader = Reader::open(
+    let mut reader = Reader::open(
         Arc::clone(&desk),
         Box::new(screen.away()),
         Box::new(Console::switch_to),
     );
-    let (input, without_mouse): (Option<muthur_tui::Input>, _) = match reader {
-        Ok(mut reader) => match console.keys_off() {
-            Ok(()) => (Some(Box::new(move || reader.event())), None),
-            Err(error) => (None, Some(format!("the console keeps its keys ({error})"))),
-        },
-        Err(reason) => (None, Some(reason)),
+    if reader.has_keys() && console.keys_off().is_err() {
+        reader.leave_keys();
+    }
+    let input: muthur_tui::Input = if reader.has_keys() {
+        Box::new(move || reader.event())
+    } else {
+        both(Box::new(move || reader.event()), Box::new(event::read))
     };
     let backend = PixelBackend::new(raster, screen).with_desk(desk);
     let mut terminal = Terminal::new(backend)?;
@@ -157,14 +180,11 @@ fn draw(console: Console, screen: Screen, raster: Raster, options: &Options) -> 
         glyphs: GlyphSet::Rich,
         pictures: true,
     };
-    let result = muthur_tui::run_on(&mut terminal, capabilities, options.interface, input);
+    let result = muthur_tui::run_on(&mut terminal, capabilities, options.interface, Some(input));
     // The screen goes back to the console, then the console to its text.
     drop(terminal);
     drop(console);
     drop(guard);
-    if let Some(reason) = without_mouse {
-        eprintln!("muthur-kms: the keys came from the console and there was no mouse: {reason}");
-    }
     result
 }
 
@@ -260,6 +280,32 @@ mod tests {
 
     fn options(arguments: &[&str]) -> Result<Option<Options>, String> {
         parse(arguments.iter().map(|argument| argument.to_string()))
+    }
+
+    #[test]
+    fn two_inputs_are_read_side_by_side_and_an_error_of_one_ends_them() {
+        use event::Event::{FocusGained, FocusLost, Resize};
+        let mut mouse = vec![Resize(1, 1)];
+        // A mouse that says no more must not hold up the keys.
+        let mouse = move || {
+            Ok(mouse.pop().unwrap_or_else(|| loop {
+                std::thread::park();
+            }))
+        };
+        let mut keys = vec![FocusLost, FocusGained];
+        let keys = move || keys.pop().ok_or_else(|| io::Error::other("gone"));
+        let mut input = both(Box::new(mouse), Box::new(keys));
+        let mut seen = Vec::new();
+        while let Ok(event) = input() {
+            seen.push(event);
+            if seen.len() == 3 {
+                break;
+            }
+        }
+        assert!(
+            seen.contains(&FocusGained) && seen.contains(&FocusLost),
+            "{seen:?}"
+        );
     }
 
     #[test]
