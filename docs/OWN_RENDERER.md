@@ -29,8 +29,9 @@ and shell of `muthur shell` is there without a line of it being repeated:
 | Drawn symbols | `crates/muthur-kms/src/shapes.rs` | Lines, blocks, shades and arrows that fill their cell exactly |
 | The second backend | `crates/muthur-kms/src/backend.rs` | Ratatui's cells in, pixels out |
 | The screen | `crates/muthur-kms/src/kms.rs` | DRM/KMS, graphics mode of the console, console switching |
+| After a crash | `crates/muthur-kms/src/watch.rs` | The process that waits and puts the console right |
 
-The renderer is about 2,500 lines, tests included.
+The renderer is about 2,800 lines, tests included.
 
 ## What the prototype shows
 
@@ -49,6 +50,11 @@ The renderer is about 2,500 lines, tests included.
   program) it starts the text interface instead and says why when that ends.
 - **Console switching.** Ctrl+Alt+F2 hands the screen to the other console;
   coming back repaints everything.
+- **Letters as large as the screen needs.** 16 pixels on an ordinary monitor,
+  more on a sharper screen, from the size the screen reports.
+- **A console that comes back.** The renderer runs in a child process. If it
+  crashes or is killed, the process that waited puts the console back to text
+  and says so.
 
 ## Trying it
 
@@ -60,8 +66,23 @@ cargo build --release -p muthur-kms
 ```
 
 It needs to be allowed to open `/dev/dri/card*`: root, the `video` group, or
-a login on the machine's own seat. Options: `--font-size <pixels>`,
+a login on the machine's own console. Options: `--font-size <pixels>`,
 `--no-glow`, `--theme <name>`, `--no-boot`. Keys are those of `muthur shell`.
+
+On a system that already shows `muthur shell` on its first screen, switch to
+the second screen with Ctrl+Alt+F2, log in and type `muthur-kms`. Leaving it
+(Ctrl+Space, `Q`, `L`) gives the text login back, and Ctrl+Alt+F1 returns to
+the first screen.
+
+`muthur-kms --screens` lists the graphics cards, their drivers and the screens
+it finds, without drawing anything:
+
+```text
+/dev/dri/card0: driver bochs-drm
+  Virtual-1: connected, 1600x900 at 75 Hz, 400x220 mm, letters of 17 pixels
+```
+
+If something goes wrong on a machine, this output says what it was tried on.
 
 Without a machine to run it on, the same drawing code can write one frame of
 the real interface into a picture:
@@ -89,7 +110,8 @@ Measured on 2026-12-30 with the release build, at 1600x900.
   five times faster for it. At run time it needs the C library and nothing
   else: no libdrm, no FreeType, no fontconfig, no Mesa.
 - **Memory.** The extra 17 MB are the picture, the glow layer and the screen
-  buffer. They grow with the number of pixels.
+  buffer. They grow with the number of pixels. The process that waits in case
+  of a crash, added after these measurements, takes about 5 MB more.
 - **Processor.** The virtual machine had no hardware acceleration, so its
   numbers are only good for comparing the three columns: the renderer costs
   about what the kernel's own console costs the text interface. Each was
@@ -112,8 +134,7 @@ Other symbols come from DejaVu, Liberation or Noto Sans Mono if they are
 installed, else they are a hollow box. Missing: fonts shipped for other
 scripts, a bold face (bold is the same letter drawn twice), marks that
 combine with a letter, right-to-left text, emoji, and sharper small letters
-(a `~` at 16 pixels looks close to a dash). The size is not chosen from the
-screen's density yet.
+(a `~` at 16 pixels looks close to a dash).
 
 **Graphics cards.** It uses what every kernel graphics driver has (a plain
 buffer and classic mode setting) and paints on the processor, so it does not
@@ -126,12 +147,10 @@ Machines whose screen has no kernel mode setting fall back to text.
 **Falling back to text.** Done at the start. Not done: when the screen fails
 later, and a way to choose text on purpose from `muthur shell` itself.
 
-**Permissions.** Only run as root so far. As a normal user on the machine's
-seat it should be allowed to open the card; that, and taking the screen
-through the login service, is untested.
-
-**After a crash.** A panic gives the console back. What a hard kill
-(`kill -9`) leaves on the console was not tried.
+**Permissions.** It runs as root and as an ordinary user who logged in on the
+console (the login service lets that user open the card). An ordinary user
+who came another way, for example through `su`, was not tried. Taking the
+screen through the login service itself, as desktops do, is not built.
 
 **Effects.** Only the glow is built. The globe, scan lines, smooth charts,
 pictures in web pages and icons are now possible but are not there.
@@ -142,11 +161,13 @@ already ships.
 
 ## Testing
 
-- `crates/muthur-kms` has 24 tests that need no graphics card: cells to
+- `crates/muthur-kms` has 28 tests that need no graphics card: cells to
   pixels, the typeface, drawn symbols, the glow and how far it reaches, the
-  cursor, sending only what changed, colours, and the backend under Ratatui.
+  cursor, sending only what changed, colours, the backend under Ratatui, the
+  size of letters for a screen, and the process that waits for the renderer.
 - `kms.rs` talks to a real screen and has no automated test. It was run by
   hand in a virtual machine (Arch Linux, QEMU's `VGA` device, 1600x900):
   start sequence, shells with vim and htop, theme picker, switching to
-  another console and back, leaving (the console returns to text), and the
-  fall back to text inside kmscon.
+  another console and back, leaving (the console returns to text), the fall
+  back to text inside kmscon, a hard kill (`kill -9`: the console came back
+  as text), and all of it again as an ordinary user.

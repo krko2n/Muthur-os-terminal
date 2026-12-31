@@ -12,7 +12,7 @@
 //! back, as the kernel asks.
 
 use crate::backend::Target;
-use crate::raster::Area;
+use crate::raster::{letter_size, Area};
 use drm::buffer::{Buffer as _, DrmFourcc};
 use drm::control::dumbbuffer::DumbBuffer;
 use drm::control::{connector, crtc, framebuffer, ClipRect, Mode, ModeTypeFlags};
@@ -21,7 +21,7 @@ use drm::Device;
 use signal_hook::consts::{SIGUSR1, SIGUSR2, SIGWINCH};
 use signal_hook::iterator::Signals;
 use std::fs::{File, OpenOptions};
-use std::io::{self, IsTerminal};
+use std::io::{self, IsTerminal, Write as _};
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -61,6 +61,85 @@ pub struct Screen {
     shared: Arc<Shared>,
     /// For the user: which output, and its size.
     pub name: String,
+    /// The height the screen says it has, in millimetres, if it says.
+    pub millimetres: Option<u32>,
+}
+
+fn open(path: &str) -> io::Result<Card> {
+    let file = OpenOptions::new().read(true).write(true).open(path)?;
+    Ok(Card(file))
+}
+
+/// The mode a screen prefers, or its first.
+fn preferred(screen: &connector::Info) -> Option<Mode> {
+    let modes = screen.modes();
+    let preferred = modes
+        .iter()
+        .find(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED));
+    preferred.or(modes.first()).copied()
+}
+
+/// The height a screen reports, in millimetres.
+fn millimetres(screen: &connector::Info) -> Option<u32> {
+    screen.size().map(|(_, height)| height)
+}
+
+/// What the kernel offers to draw on, in words: every graphics card, its
+/// driver, its outputs and what is connected to them. Nothing on the screen
+/// changes. This is for reports from machines the renderer was never tried
+/// on.
+pub fn screens() -> Vec<String> {
+    let mut lines = Vec::new();
+    for number in 0..8 {
+        let path = format!("/dev/dri/card{number}");
+        if !Path::new(&path).exists() {
+            continue;
+        }
+        let card = match open(&path) {
+            Ok(card) => card,
+            Err(error) => {
+                lines.push(format!("{path}: cannot be opened ({error})"));
+                continue;
+            }
+        };
+        let driver = card.get_driver().map_or_else(
+            |error| format!("unknown ({error})"),
+            |driver| driver.name().to_string_lossy().into_owned(),
+        );
+        lines.push(format!("{path}: driver {driver}"));
+        let Ok(resources) = card.resource_handles() else {
+            lines.push("  no mode setting".into());
+            continue;
+        };
+        for handle in resources.connectors() {
+            // No new look at the cable: on some screens that flickers.
+            let Ok(screen) = card.get_connector(*handle, false) else {
+                continue;
+            };
+            let line = match (screen.state(), preferred(&screen)) {
+                (connector::State::Connected, Some(mode)) => {
+                    let (width, height) = mode.size();
+                    let size = screen.size().map_or_else(
+                        || "size unknown".to_string(),
+                        |(width, height)| format!("{width}x{height} mm"),
+                    );
+                    let letters = letter_size(usize::from(height), millimetres(&screen));
+                    format!(
+                        "connected, {width}x{height} at {} Hz, {size}, letters of {letters} pixels",
+                        mode.vrefresh()
+                    )
+                }
+                (connector::State::Connected, None) => "connected, but offers no mode".into(),
+                (connector::State::Disconnected, _) => "not connected".into(),
+                (connector::State::Unknown, _) => "cannot tell whether connected".into(),
+            };
+            lines.push(format!("  {screen}: {line}"));
+        }
+    }
+    if lines.is_empty() {
+        lines.push("no graphics card with kernel mode setting (/dev/dri/card*)".into());
+    }
+    lines
 }
 
 /// The first connected screen of the card and the mode it prefers.
@@ -71,11 +150,7 @@ fn connected(card: &Card, resources: &ResourceHandles) -> Option<(connector::Inf
         .filter_map(|handle| card.get_connector(*handle, true).ok())
         .filter(|info| info.state() == connector::State::Connected)
         .find_map(|info| {
-            let modes = info.modes();
-            let preferred = modes
-                .iter()
-                .find(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED));
-            let mode = *preferred.or(modes.first())?;
+            let mode = preferred(&info)?;
             Some((info, mode))
         })
 }
@@ -125,12 +200,7 @@ impl Screen {
 
     fn on(path: &str) -> Result<Screen, String> {
         let said = |what: &str, error: io::Error| format!("{what} ({error})");
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(path)
-            .map_err(|error| said("cannot be opened", error))?;
-        let card = Card(file);
+        let card = open(path).map_err(|error| said("cannot be opened", error))?;
         let resources = card
             .resource_handles()
             .map_err(|error| said("has no mode setting", error))?;
@@ -163,6 +233,7 @@ impl Screen {
             buffer: Some(buffer),
             shared: Arc::default(),
             name,
+            millimetres: millimetres(&screen),
         };
         // Refused when another program holds the screen: a desktop, or
         // kmscon on the console in front. Dropping the screen cleans up.
@@ -396,5 +467,52 @@ impl Console {
 impl Drop for Console {
     fn drop(&mut self) {
         Console::give_back();
+    }
+}
+
+/// The console as it was before the program touched it, to put it back after
+/// a crash that left it showing nothing and taking no ordinary keys.
+pub struct Before {
+    /// It was a console of the machine, showing text.
+    text_console: bool,
+    /// How it handled keys, where the program runs on a terminal at all.
+    keys: Option<libc::termios>,
+}
+
+impl Before {
+    /// Looks at the console. Changes nothing.
+    pub fn remember() -> Before {
+        let mut mode: libc::c_int = -1;
+        // SAFETY: KDGETMODE writes one int through the pointer, which points
+        // to an int that lives until the call returns.
+        let answered = unsafe { libc::ioctl(Console::descriptor(), KDGETMODE, &mut mode) } == 0;
+        // SAFETY: termios is plain numbers, so all zeroes is a valid value,
+        // and tcgetattr writes one of them through the pointer.
+        let keys = unsafe {
+            let mut keys: libc::termios = std::mem::zeroed();
+            (libc::tcgetattr(Console::descriptor(), &mut keys) == 0).then_some(keys)
+        };
+        Before {
+            text_console: answered && mode == KD_TEXT,
+            keys,
+        }
+    }
+
+    /// Puts the console back: text instead of graphics, keys as they were,
+    /// the screen that was there before the interface, a cursor.
+    pub fn restore(&self) {
+        if self.text_console {
+            Console::give_back();
+        }
+        if let Some(keys) = &self.keys {
+            // SAFETY: tcsetattr reads one termios through the pointer.
+            unsafe {
+                libc::tcsetattr(Console::descriptor(), libc::TCSANOW, keys);
+            }
+            // Leave the interface's own screen and show the cursor again.
+            let mut out = io::stdout();
+            let _ = out.write_all(b"\x1b[?1049l\x1b[?25h");
+            let _ = out.flush();
+        }
     }
 }

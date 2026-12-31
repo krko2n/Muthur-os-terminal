@@ -193,6 +193,32 @@ pub struct Raster {
     cursor_drawn: Option<(u16, u16)>,
 }
 
+/// The size of letters, in pixels, for a screen `height` pixels high that says
+/// it is `millimetres` high.
+///
+/// Letters of 16 pixels suit an ordinary monitor, which has about 96 dots to
+/// the inch. Where the dots are finer the letters get more of them, so that
+/// they stay as large to the eye: a laptop with a sharp screen would
+/// otherwise show letters too small to read. They never get so large that
+/// fewer than 36 lines fit.
+///
+/// A screen that tells no size, or one that cannot be true (televisions and
+/// projectors often give their shape instead, such as 160 by 90), gets 16
+/// pixels, or more when it has room for more than 56 lines of them.
+pub fn letter_size(height: usize, millimetres: Option<u32>) -> f32 {
+    const ORDINARY: f32 = 16.0;
+    const DOTS_PER_INCH: f32 = 96.0;
+    /// A cell is this much higher than the letters' size.
+    const LINE: f32 = 1.125;
+    let height = height as f32;
+    let wanted = match millimetres.filter(|size| *size >= 100) {
+        Some(size) => ORDINARY * (height * 25.4 / size as f32) / DOTS_PER_INCH,
+        None => height / (56.0 * LINE),
+    };
+    let most = height / (36.0 * LINE);
+    wanted.max(ORDINARY).min(most).floor().clamp(10.0, 64.0)
+}
+
 impl Raster {
     /// A picture for a screen of `width` by `height` pixels with letters of
     /// about `font_size` pixels. `more_fonts` are font files for the symbols
@@ -614,6 +640,25 @@ fn average_columns(from: &[Rgb], to: &mut [Rgb], width: usize, radius: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn letters_keep_their_size_to_the_eye() {
+        // An ordinary monitor: 24 inches, 1920x1080, 296 mm high.
+        assert_eq!(letter_size(1080, Some(296)), 16.0);
+        // The same picture on a 14 inch laptop is much finer.
+        assert_eq!(letter_size(1080, Some(173)), 26.0);
+        // A large, coarse screen is looked at from further away.
+        assert_eq!(letter_size(1080, Some(700)), 16.0);
+        // Very fine screens stop where 36 lines still fit.
+        assert_eq!(letter_size(2160, Some(165)), 53.0);
+        // No size, or the shape instead of a size: go by the room there is.
+        assert_eq!(letter_size(900, None), 16.0);
+        assert_eq!(letter_size(1080, Some(90)), 17.0);
+        assert_eq!(letter_size(2160, None), 34.0);
+        // A small picture gets small letters rather than too few lines.
+        assert_eq!(letter_size(480, None), 11.0);
+        assert_eq!(letter_size(200, None), 10.0);
+    }
 
     #[test]
     fn the_blur_averages_exactly_along_rows_and_columns() {

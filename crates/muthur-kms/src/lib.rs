@@ -9,6 +9,7 @@
 //! - [`shapes`]: lines, blocks and arrows that are drawn, not taken from a font
 //! - [`backend`]: the grid's second "terminal", made of pixels
 //! - [`kms`]: the screen itself, and the console it borrows
+//! - [`watch`]: the process that waits and puts the console right after a crash
 //!
 //! Everything but [`kms`] works, and is tested, without a graphics card.
 
@@ -16,3 +17,4 @@ pub mod backend;
 pub mod kms;
 pub mod raster;
 pub mod shapes;
+pub mod watch;
