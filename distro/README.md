@@ -25,19 +25,32 @@ What Bare Core gives you when it boots:
 
 ## The first screen
 
-On the text-only system, live and installed, the first screen (tty1) runs the
-text interface. The live system logs in by itself; an installed system asks for
-the user name and password first. Only the terminal edition does this: the
-desktop and kiosk editions start the desktop there.
+On the system without a desktop, live and installed, the first screen (tty1)
+runs MUTHUR's own light GUI, `muthur-kms`: the interface drawn as pixels,
+straight to the screen through the kernel, with the globe, charts, file icons,
+a keyboard on the screen and a mouse pointer. It needs no X, no Wayland and no
+browser (see `docs/OWN_RENDERER.md`). Where it cannot draw, the text interface
+takes over by itself. The live system logs in by itself; an installed system
+asks for the user name and password first. Only the terminal edition does
+this: the desktop and kiosk editions start the desktop there.
 
 | What happens | What you get |
 |---|---|
-| Normal start | a login and the interface inside kmscon: full colour, accented letters |
-| kmscon cannot start, has no graphics device, or crashes | the same on the plain console, with 16 colours and a Latin-2 font, until the next boot |
-| The interface fails or crashes | an ordinary shell with a message; `muthur shell` tries again |
-| You close the interface (Ctrl+Space, `Q`) | an ordinary shell; `exit` logs out and brings the login back |
+| Normal start | a login and the light GUI |
+| No graphics card with a screen that the GUI can draw on (`muthur-kms --can-draw` says which) | the text interface inside kmscon: full colour, accented letters |
+| The GUI finds at its start that it cannot draw after all | the text interface on the same console, and the reason when it is closed |
+| The GUI stops with an error | a message, then the text interface |
+| kmscon cannot start, has no graphics device, or crashes | the text interface on the plain console, with 16 colours and a Latin-2 font, until the next boot |
+| The text interface fails or crashes | an ordinary shell with a message; `muthur shell` tries again |
+| You close the interface (Ctrl+Space, `Q`, `L`) | an ordinary shell; `exit` logs out and brings the login back |
 | Ctrl+Alt+F2 | a second screen with a plain text login, never the interface |
-| The screen stays black | switch to the second screen, or add `muthur.console=plain` to the kernel line in the boot menu |
+| The screen stays black | switch to the second screen, or add `muthur.console=text` (text interface in kmscon) or `muthur.console=plain` (plain console) to the kernel line in the boot menu |
+
+To choose for every start, write `gui`, `text` or `plain` into
+`/etc/muthur/console`. The GUI reads the keyboard and the mouse from the input
+devices, which root may always do and another user only as a member of the
+group `input`; without that it takes its keys from the console and has no
+mouse.
 
 The screen's font and keyboard options are in `/etc/kmscon/kmscon.conf`.
 
@@ -100,10 +113,12 @@ docker run --rm -it --privileged -v "$PWD":/src archlinux:latest
 distro/test-iso.sh distro/out/muthur-os-*.iso
 ```
 
-Boots the ISO in QEMU on a serial console and fails unless: the interface opens
-on the first screen in kmscon, the second screen is a plain login, a crashed
-interface leaves a shell, a failed or missing kmscon puts the interface on the
-plain console, the MUTHUR banner appears, `muthur doctor` passes, Node.js is
+Boots the ISO in QEMU on a serial console and fails unless: the light GUI opens
+on the first screen, the text interface takes over when the GUI is killed or
+cannot draw, the text interface opens in kmscon when it is chosen, the second
+screen is a plain login, a crashed text interface leaves a shell, a failed or
+missing kmscon puts the interface on the plain console, the MUTHUR banner
+appears, `muthur doctor` passes, Node.js is
 absent, the offline manual answers, the desktop app
 and WebKit are absent, unknown commands exit 1, SSH and cloud-init are off, the
 firmware is there, and `iwctl` joins a network between two simulated Wi-Fi

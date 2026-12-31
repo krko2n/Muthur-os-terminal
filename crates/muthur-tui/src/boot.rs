@@ -317,4 +317,48 @@ mod tests {
             draw(1500, width, height, GlyphSet::Plain);
         }
     }
+
+    #[test]
+    fn the_other_start_presets_say_the_same_in_their_own_words() {
+        let words = |preset: &str, at: u64| {
+            let mut buffer = Buffer::empty(Rect::new(0, 0, 80, 24));
+            let palette = Palette::new(MOTHER, ColorDepth::Ansi16);
+            let boot = boot().styled(preset);
+            boot.draw(
+                &mut buffer,
+                Duration::from_millis(at),
+                &palette,
+                GlyphSet::Plain,
+            );
+            (0..24)
+                .map(|y| {
+                    (0..80)
+                        .map(|x| buffer[(x, y)].symbol())
+                        .collect::<String>()
+                        .trim_end()
+                        .to_string()
+                })
+                .collect::<Vec<String>>()
+        };
+        // The first step: a line of its own where MUTHUR has its mark.
+        let first = words("bios", 100).join("\n");
+        assert!(first.contains("C M O S   C H E C K") && first.contains("MUTHUR SETUP UTILITY"));
+        assert!(!first.contains("██"), "no large mark");
+        let log = words("bios", 1500);
+        assert_eq!(
+            (log[1].as_str(), log[2].as_str()),
+            ("  CMOS SETUP UTILITY", "  POWER-ON SELF TEST")
+        );
+        // The log under it is this machine's, whatever the preset.
+        let text = log.join("\n");
+        assert!(text.contains("COLD START") && text.contains("Started unit 1."));
+
+        let first = words("crt", 100).join("\n");
+        assert!(first.contains("S I G N A L   A C Q U I R E D") && first.contains("GPU MONITOR"));
+        assert_eq!(words("crt", 1500)[1], "  RECORDER TERMINAL");
+        // A name that is none of them is MUTHUR's own.
+        assert_eq!(words("core", 1500), words("nothing", 1500));
+        assert_eq!(words("core", 1500)[1], "  MUTHUR CORE");
+        assert!(words("core", 1500).join("\n").contains("COLD START"));
+    }
 }

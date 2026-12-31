@@ -521,4 +521,108 @@ mod tests {
         assert!(lit(columns - 1, 0) && lit(1, 1), "before the cursor stays");
         assert!(!lit(2, 1) && !lit(columns - 1, 1) && !lit(0, rows - 1));
     }
+
+    use crate::input::Grid;
+    use muthur_tui::graphics::{Kind, Typeface};
+
+    #[test]
+    fn the_reader_of_the_mouse_knows_where_the_cells_are_and_which_layout_is_chosen() {
+        let raster = Raster::new(320, 200, 16.0, &[], None).expect("the typeface loads");
+        let desk = Arc::new(Desk::new(Grid {
+            size: (1, 1),
+            origin: (0, 0),
+            cell: (1, 1),
+            cells: (1, 1),
+        }));
+        let mut backend = PixelBackend::new(raster, Memory::new(320, 200)).with_desk(desk.clone());
+        // From the start: the size of the screen and of the cells on it.
+        let grid = desk.grid();
+        let (columns, rows) = backend.raster().grid();
+        assert_eq!((grid.size, grid.cells), ((320, 200), (columns, rows)));
+        assert_eq!(grid.cell, backend.raster().cell());
+        // A pixel in a cell is that cell, also for the last one.
+        let last = backend.raster().cell_area(columns - 1, rows - 1, 1);
+        assert_eq!(
+            grid.cell_at(last.x + 1, last.y + 1),
+            (columns - 1, rows - 1)
+        );
+        assert_eq!(grid.cell_at(grid.origin.0, grid.origin.1), (0, 0));
+        assert_eq!(grid.cell_at(319, 199), (columns - 1, rows - 1));
+
+        // Other letters and another layout: the reader is told both.
+        backend.prepare(&Look {
+            letter: Some(18),
+            typeface: Typeface::Orbitron,
+            keyboard: "de-DE",
+            ..Look::default()
+        });
+        let changed = desk.grid();
+        assert_ne!(changed.cell, grid.cell);
+        assert_eq!(changed.cells, backend.raster().grid());
+        assert_eq!(changed.cell, backend.raster().cell());
+        assert_eq!(desk.layout(), "de-DE");
+    }
+
+    #[test]
+    fn the_pointer_is_drawn_where_the_mouse_is_and_only_once_it_moved() {
+        let raster = Raster::new(320, 200, 16.0, &[], None).expect("the typeface loads");
+        let desk = Arc::new(Desk::new(raster.measures()));
+        let backend = PixelBackend::new(raster, Memory::new(320, 200)).with_desk(desk.clone());
+        let mut terminal = Terminal::new(backend).expect("a terminal");
+        let lit = |terminal: &Terminal<PixelBackend<Memory>>| {
+            (0..200usize)
+                .flat_map(|y| (0..320usize).map(move |x| (x, y)))
+                .filter(|(x, y)| terminal.backend().target().at(*x, *y) != [0, 0, 0])
+                .collect::<Vec<_>>()
+        };
+        terminal.draw(|_| {}).expect("it draws");
+        assert!(lit(&terminal).is_empty(), "no mouse, no pointer");
+
+        desk.pointer.set(100, 60);
+        terminal.draw(|_| {}).expect("it draws");
+        let drawn = lit(&terminal);
+        assert!(drawn.len() > 20, "{}", drawn.len());
+        assert!(drawn
+            .iter()
+            .all(|(x, y)| (98..130).contains(x) && (58..90).contains(y)));
+
+        // It follows the mouse without anything else being drawn.
+        desk.pointer.set(250, 150);
+        terminal.backend_mut().flush().expect("it shows");
+        let moved = lit(&terminal);
+        assert_eq!(moved.len(), drawn.len());
+        assert!(moved.iter().all(|(x, y)| *x >= 248 && *y >= 148));
+    }
+
+    #[test]
+    fn pictures_reach_the_screen_with_the_frame_they_belong_to() {
+        let mut terminal = terminal();
+        terminal.draw(|_| {}).expect("it draws");
+        let bar = Picture {
+            area: Rect::new(2, 2, 10, 1),
+            kind: Kind::Bar {
+                share: 1.0,
+                color: muthur_tui::theme::Rgb(0, 255, 65),
+                track: muthur_tui::theme::Rgb(0, 255, 65),
+            },
+        };
+        terminal.backend_mut().show(vec![bar]);
+        assert_eq!(
+            count(&terminal, 4, 2, GREEN),
+            0,
+            "not before the frame is shown"
+        );
+        terminal.backend_mut().flush().expect("it shows");
+        let (width, _) = terminal.backend().raster().cell();
+        let filled = count(&terminal, 4, 2, GREEN);
+        assert!(
+            filled >= width * 2 && filled.is_multiple_of(width),
+            "{filled}"
+        );
+        assert_eq!(count(&terminal, 13, 2, GREEN), 0, "nothing beside it");
+        // The next frame is without it.
+        terminal.backend_mut().show(Vec::new());
+        terminal.backend_mut().flush().expect("it shows");
+        assert_eq!(count(&terminal, 4, 2, GREEN), 0);
+    }
 }

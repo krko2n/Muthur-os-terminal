@@ -586,4 +586,164 @@ mod tests {
         panel.set_entries("/home/ripley", Ok(entries));
         assert_eq!(panel.selected_entry().unwrap().name, "note7.txt");
     }
+
+    #[test]
+    fn every_kind_of_file_has_the_drawing_the_desktop_gives_it() {
+        let icon = |name: &str, folder: bool| icon_of(&entry(name, folder));
+        assert_eq!(icon("..", true), Icon::Up);
+        assert_eq!(icon("src", true), Icon::Folder);
+        assert_eq!(
+            icon("notes.md", true),
+            Icon::Folder,
+            "a folder whatever its name"
+        );
+        assert_eq!(icon("Cargo.lock", false), Icon::Lock);
+        assert_eq!(icon("main.rs", false), Icon::Tagged("Rs"));
+        assert_eq!(icon("APP.TS", false), Icon::Tagged("TS"));
+        assert_eq!(icon("package.json", false), Icon::Tagged("{}"));
+        assert_eq!(icon("theme.css", false), Icon::Tagged("CSS"));
+        assert_eq!(icon("config.toml", false), Icon::Lines);
+        assert_eq!(icon("install.sh", false), Icon::Script);
+        assert_eq!(icon("index.html", false), Icon::Markup);
+        assert_eq!(icon("shot.png", false), Icon::Image);
+        assert_eq!(icon("notes.txt", false), Icon::File);
+        assert_eq!(icon("README", false), Icon::File);
+    }
+
+    /// Draws the panel on a screen of pixels, 6 rows high.
+    fn staged(
+        panel: &FilePanel,
+        width: u16,
+        list: bool,
+    ) -> (Vec<String>, Vec<Picture>, Vec<(Rect, Hit)>) {
+        let area = Rect::new(0, 0, width, 12);
+        let mut buffer = Buffer::empty(area);
+        let palette = Palette::new(MOTHER, ColorDepth::TrueColor);
+        let (mut pictures, mut hits) = (Vec::new(), Vec::new());
+        panel.draw(
+            &mut buffer,
+            area,
+            true,
+            None,
+            &palette,
+            Glyphs::of(GlyphSet::Rich),
+            Some(Stage {
+                pictures: &mut pictures,
+                hits: &mut hits,
+                list,
+            }),
+        );
+        let rows = (0..12)
+            .map(|y| {
+                (0..width)
+                    .map(|x| buffer[(x, y)].symbol())
+                    .collect::<String>()
+                    .trim_end()
+                    .to_string()
+            })
+            .collect();
+        (rows, pictures, hits)
+    }
+
+    #[test]
+    fn a_screen_of_pixels_shows_tiles_with_a_drawing_and_a_place_to_click() {
+        let panel = panel();
+        let (rows, pictures, hits) = staged(&panel, 60, false);
+        // Four tiles fit across 60 cells; ten entries with the way up.
+        assert_eq!(FilePanel::tiles_across(Rect::new(0, 0, 60, 12)), 4);
+        let icons: Vec<Icon> = pictures
+            .iter()
+            .filter_map(|picture| match picture.kind {
+                Kind::Icon { icon, .. } => Some(icon),
+                _ => None,
+            })
+            .collect();
+        assert!(icons.len() >= 8, "{icons:?}");
+        assert_eq!(
+            icons[..4],
+            [Icon::Up, Icon::Folder, Icon::Folder, Icon::File]
+        );
+        // Each tile that is shown can be clicked, and no two overlap.
+        let files: Vec<(Rect, usize)> = hits
+            .iter()
+            .filter_map(|(area, hit)| match hit {
+                Hit::File(index) => Some((*area, *index)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(files.len(), icons.len());
+        assert_eq!(
+            files.iter().map(|(_, index)| *index).collect::<Vec<_>>(),
+            (0..files.len()).collect::<Vec<_>>()
+        );
+        for (at, (area, _)) in files.iter().enumerate() {
+            assert!(area.width > 0 && area.height > 0 && area.bottom() <= 12);
+            for (other, _) in &files[at + 1..] {
+                assert!(!area.intersects(*other), "{area:?} {other:?}");
+            }
+        }
+        // The drawing of a tile is inside its place, the name under it.
+        for (picture, (area, _)) in pictures
+            .iter()
+            .filter(|picture| matches!(picture.kind, Kind::Icon { .. }))
+            .zip(&files)
+        {
+            assert_eq!(picture.area.intersection(*area), picture.area);
+        }
+        let text = rows.join("\n");
+        assert!(text.contains("src") && text.contains("note1.txt"), "{text}");
+        // The second row of tiles starts with the fifth entry.
+        assert_eq!(files[4].0.x, files[0].0.x);
+        assert!(files[4].0.y > files[0].0.y);
+
+        // As a list: the names in columns, no drawings, the same clicks.
+        let (rows, pictures, hits) = staged(&panel, 60, true);
+        assert!(pictures
+            .iter()
+            .all(|picture| !matches!(picture.kind, Kind::Icon { .. })));
+        assert!(rows.join("\n").contains("  src/"));
+        assert!(hits.iter().any(|(_, hit)| *hit == Hit::File(0)));
+    }
+
+    #[test]
+    fn a_click_chooses_a_tile_and_a_second_one_opens_it() {
+        let mut panel = panel();
+        // The way up is chosen from the start.
+        assert_eq!(panel.click(2), FileKey::Nothing);
+        assert_eq!(
+            panel.selected_entry().map(|entry| entry.name.as_str()),
+            Some("logs")
+        );
+        assert_eq!(
+            panel.click(2),
+            FileKey::OpenFolder("/home/ripley/logs".into())
+        );
+        assert_eq!(panel.click(3), FileKey::Nothing);
+        assert_eq!(
+            panel.click(3),
+            FileKey::OpenFile("/home/ripley/note1.txt".into())
+        );
+        // Beyond the last entry there is nothing to choose.
+        assert_eq!(panel.click(99), FileKey::Nothing);
+        assert_eq!(
+            panel.selected_entry().map(|entry| entry.name.as_str()),
+            Some("note1.txt")
+        );
+        // The wheel moves the choice and stops at the ends.
+        panel.step(-2);
+        assert_eq!(
+            panel.selected_entry().map(|entry| entry.name.as_str()),
+            Some("src")
+        );
+        panel.step(-9);
+        assert_eq!(
+            panel.selected_entry().map(|entry| entry.name.as_str()),
+            Some("..")
+        );
+        panel.step(99);
+        assert_eq!(
+            panel.selected_entry().map(|entry| entry.name.as_str()),
+            Some("note7.txt")
+        );
+    }
 }

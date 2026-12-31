@@ -70,6 +70,13 @@ impl Fonts {
     pub fn new(size: f32, typeface: Typeface, system: &[Vec<u8>]) -> Result<Fonts, String> {
         let mono = load(SHARE_TECH_MONO)?;
         let width = ((size * advance(&mono, 'M') / 2.0).round() * 2.0).max(4.0);
+        Fonts::of_width(width as usize, typeface, system)
+    }
+
+    /// The same for a cell exactly `width` pixels wide.
+    pub fn of_width(width: usize, typeface: Typeface, system: &[Vec<u8>]) -> Result<Fonts, String> {
+        let mono = load(SHARE_TECH_MONO)?;
+        let width = (width as f32).max(4.0);
         let size = width / advance(&mono, 'M');
         let line = mono
             .horizontal_line_metrics(size)

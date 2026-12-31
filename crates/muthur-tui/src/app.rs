@@ -156,6 +156,8 @@ pub struct Setup {
     pub power: PowerFn,
     /// The file choices are saved to; `None` keeps them for this run.
     pub path: Option<PathBuf>,
+    /// Where the globe asks for the earthquakes and for the space station.
+    pub feeds: (String, String),
 }
 
 impl Setup {
@@ -168,6 +170,7 @@ impl Setup {
             boot: false,
             power: Box::new(|_| Err("The power menu is not connected to this machine".to_string())),
             path: None,
+            feeds: (feeds::QUAKES_URL.into(), feeds::STATION_URL.into()),
         }
     }
 }
@@ -257,6 +260,7 @@ pub struct App {
     power: PowerFn,
     settings: Settings,
     path: Option<PathBuf>,
+    feeds: (String, String),
     /// The screen shows pictures as well as cells.
     pictures: bool,
     /// The pictures of the frame drawn last, for the renderer to take.
@@ -338,6 +342,7 @@ impl App {
             power: setup.power,
             settings: setup.settings,
             path: setup.path,
+            feeds: setup.feeds,
             pictures: capabilities.pictures,
             drawn: RefCell::default(),
             hits: RefCell::default(),
@@ -1179,15 +1184,16 @@ impl App {
             return;
         }
         for feed in self.globe.due(Instant::now()) {
+            let (quakes, station) = self.feeds.clone();
             self.spawn(async move {
                 match feed {
                     Feed::Quakes => Reply::Quakes(
-                        fetch::fetch_json(feeds::QUAKES_URL.to_string())
+                        fetch::fetch_json(quakes)
                             .await
                             .and_then(|raw| feeds::parse_quakes(&raw)),
                     ),
                     Feed::Station => Reply::Station(
-                        fetch::fetch_json(feeds::STATION_URL.to_string())
+                        fetch::fetch_json(station)
                             .await
                             .and_then(|raw| feeds::parse_station(&raw)),
                     ),

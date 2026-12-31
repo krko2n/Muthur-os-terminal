@@ -41,6 +41,8 @@ Options:
                         it finds, and stop
   --can-draw            say whether it could draw here, and stop: the exit
                         code is 0 where it could. Changes nothing on screen
+  --reset-console       put this console back to text and ordinary keys, and
+                        stop: for after the program was killed
   -h, --help            show this help
 
 Keys are those of `muthur shell`: Ctrl+Space, then one key; and those of the
@@ -67,6 +69,8 @@ struct Options {
     screens: bool,
     /// Only say whether drawing would work.
     can_draw: bool,
+    /// Only put the console back.
+    reset_console: bool,
     glow: Option<Glow>,
     interface: muthur_tui::Options,
 }
@@ -77,6 +81,7 @@ fn parse(arguments: impl Iterator<Item = String>) -> Result<Option<Options>, Str
         font_size: None,
         screens: false,
         can_draw: false,
+        reset_console: false,
         glow: Some(Glow::DEFAULT),
         interface: muthur_tui::Options::default(),
     };
@@ -88,6 +93,7 @@ fn parse(arguments: impl Iterator<Item = String>) -> Result<Option<Options>, Str
             "--no-boot" => options.interface.no_boot = true,
             "--screens" => options.screens = true,
             "--can-draw" => options.can_draw = true,
+            "--reset-console" => options.reset_console = true,
             "--font-size" => {
                 let size = arguments.next().and_then(|size| size.parse::<f32>().ok());
                 let size = size.filter(|size| (10.0..=64.0).contains(size));
@@ -218,6 +224,15 @@ fn main() -> ExitCode {
         }
         return ExitCode::SUCCESS;
     }
+    if options.reset_console {
+        return match Console::reset() {
+            true => ExitCode::SUCCESS,
+            false => {
+                eprintln!("muthur-kms: this is not a console of the machine itself");
+                ExitCode::FAILURE
+            }
+        };
+    }
     if options.can_draw {
         return match can_draw() {
             Ok(screen) => {
@@ -253,7 +268,11 @@ mod tests {
         assert_eq!((plain.font_size, plain.glow), (None, Some(Glow::DEFAULT)));
         assert!(!plain.screens && !plain.can_draw);
         let asked = options(&["--can-draw"]).expect("known").expect("no help");
-        assert!(asked.can_draw);
+        assert!(asked.can_draw && !asked.reset_console);
+        let reset = options(&["--reset-console"])
+            .expect("known")
+            .expect("no help");
+        assert!(reset.reset_console && !reset.can_draw);
         assert_eq!(plain.interface, muthur_tui::Options::default());
 
         let chosen = options(&[

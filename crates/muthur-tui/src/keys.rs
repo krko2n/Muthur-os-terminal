@@ -780,4 +780,90 @@ mod tests {
             b"\x1b[200~xrm -rf /\x1b[201~"
         );
     }
+
+    #[test]
+    fn the_mouse_is_reported_in_the_form_the_program_asked_for() {
+        let sgr = |mouse, column, row| String::from_utf8(encode_mouse(mouse, column, row, true));
+        // Cells are counted from 1 for the program.
+        assert_eq!(sgr(Mouse::Down(0), 0, 0).as_deref(), Ok("\x1b[<0;1;1M"));
+        assert_eq!(sgr(Mouse::Up(0), 9, 4).as_deref(), Ok("\x1b[<0;10;5m"));
+        assert_eq!(sgr(Mouse::Down(2), 9, 4).as_deref(), Ok("\x1b[<2;10;5M"));
+        assert_eq!(
+            sgr(Mouse::Drag(0), 300, 80).as_deref(),
+            Ok("\x1b[<32;301;81M")
+        );
+        assert_eq!(sgr(Mouse::WheelUp, 1, 1).as_deref(), Ok("\x1b[<64;2;2M"));
+        assert_eq!(sgr(Mouse::WheelDown, 1, 1).as_deref(), Ok("\x1b[<65;2;2M"));
+
+        // The old form: one byte each, 32 more than the number, and every
+        // button is let go the same way.
+        let old = |mouse, column, row| encode_mouse(mouse, column, row, false);
+        assert_eq!(old(Mouse::Down(0), 0, 0), b"\x1b[M !!");
+        assert_eq!(old(Mouse::Down(1), 2, 1), b"\x1b[M!#\"");
+        assert_eq!(old(Mouse::Up(1), 2, 1), b"\x1b[M##\"");
+        assert_eq!(old(Mouse::WheelUp, 0, 0), b"\x1b[M`!!");
+        // A cell it has no byte for is not reported at all.
+        assert_eq!(old(Mouse::Down(0), 222, 0), [0x1b, b'[', b'M', 32, 255, 33]);
+        assert_eq!(old(Mouse::Down(0), 223, 0), Vec::<u8>::new());
+        assert_eq!(old(Mouse::Down(0), 0, 223), Vec::<u8>::new());
+    }
+
+    #[test]
+    fn the_desktop_shortcuts_need_a_keyboard_that_tells_them_apart() {
+        let shifted = |letter| {
+            KeyEvent::new(
+                KeyCode::Char(letter),
+                KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+            )
+        };
+        let own = || Keys {
+            shortcuts: true,
+            in_shell: true,
+            ..Keys::default()
+        };
+        for (pressed, action) in [
+            (shifted('T'), Action::NewTab),
+            (shifted('w'), Action::ClosePane),
+            (shifted('D'), Action::SplitRight),
+            (shifted('S'), Action::SplitDown),
+            (shifted('C'), Action::Copy),
+            (shifted('V'), Action::Paste),
+            (shifted('L'), Action::FileView),
+            (shifted('P'), Action::Privacy),
+        ] {
+            assert_eq!(own().press(pressed), action, "{pressed:?}");
+            // On a console the same bytes are Ctrl and the letter: the
+            // shell's.
+            let mut console = Keys::default();
+            assert_eq!(console.press(pressed), Action::Forward(pressed));
+        }
+        // The commands: F1, or Ctrl+Shift+K. Ctrl+K alone cuts the line in
+        // a shell, so it opens them only where no shell has the keys.
+        let control_k = KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL);
+        for pressed in [key(KeyCode::F(1)), shifted('K')] {
+            let mut keys = own();
+            assert_eq!(keys.press(pressed), Action::Palette);
+            assert_eq!(keys.mode, Mode::Palette);
+        }
+        assert_eq!(own().press(control_k), Action::Forward(control_k));
+        let mut elsewhere = Keys {
+            in_shell: false,
+            ..own()
+        };
+        assert_eq!(elsewhere.press(control_k), Action::Palette);
+        // A full-screen program keeps its F1.
+        let mut editor = Keys {
+            full_screen: true,
+            ..own()
+        };
+        assert_eq!(
+            editor.press(key(KeyCode::F(1))),
+            Action::Forward(key(KeyCode::F(1)))
+        );
+        // What is typed in the commands goes to them, until Esc.
+        let mut keys = own();
+        keys.press(key(KeyCode::F(1)));
+        assert_eq!(keys.press(letter('s')), Action::PaletteKey(letter('s')));
+        assert_eq!(keys.mode, Mode::Palette);
+    }
 }

@@ -2,13 +2,18 @@
 //! the screen it draws. Only the terminal underneath is missing.
 
 use muthur_tui::app::{App, AppEvent, Focus, Setup};
+use muthur_tui::graphics::{Icon, Kind, Picture};
+use muthur_tui::gui::Hit;
 use muthur_tui::keys::{Confirm, Mode, PowerAction};
 use muthur_tui::layout::PaneId;
+use muthur_tui::settings::Settings;
 use muthur_tui::theme::{theme_by_id, Capabilities, ColorDepth, GlyphSet, MOTHER};
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::Rect;
 use ratatui_core::style::{Color, Modifier};
-use ratatui_crossterm::crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+use ratatui_crossterm::crossterm::event::{
+    Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
@@ -25,6 +30,12 @@ const KMSCON: Capabilities = Capabilities {
     depth: ColorDepth::TrueColor,
     glyphs: GlyphSet::Rich,
     pictures: false,
+};
+/// The light GUI: a screen of pixels with its own keyboard and mouse.
+const PIXELS: Capabilities = Capabilities {
+    depth: ColorDepth::TrueColor,
+    glyphs: GlyphSet::Rich,
+    pictures: true,
 };
 
 /// What the tests share: a home folder of their own and stand-ins for the
@@ -70,6 +81,33 @@ fn serve(listener: TcpListener) {
                 "/api/generate" => (
                     "application/json",
                     r#"{"response":"Boil it for one minute."}"#.to_string(),
+                ),
+                // The two feeds of the globe, as their services answer.
+                "/quakes" => {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |since| since.as_millis() as i64);
+                    let quake = |magnitude: f32, place: &str, minutes: i64, at: (f32, f32)| {
+                        format!(
+                            r#"{{"properties":{{"mag":{magnitude},"place":"{place}","time":{}}},"geometry":{{"coordinates":[{},{},10.0]}}}}"#,
+                            now - minutes * 60_000,
+                            at.0,
+                            at.1
+                        )
+                    };
+                    (
+                        "application/json",
+                        format!(
+                            r#"{{"features":[{},{}]}}"#,
+                            quake(4.8, "Near the stand-in coast", 50, (142.5, 38.3)),
+                            quake(6.1, "Stand-in Trench", 7, (-72.4, -33.1))
+                        ),
+                    )
+                }
+                "/station" => (
+                    "application/json",
+                    r#"{"latitude":10.52,"longitude":-20.26,"altitude":418.4,"velocity":27580.2}"#
+                        .to_string(),
                 ),
                 "/crew" => (
                     "text/html",
@@ -148,7 +186,12 @@ impl Interface {
     }
 
     fn start_with(width: u16, height: u16, setup: Setup) -> Interface {
-        world();
+        // The globe asks the stand-in for its feeds, never the network.
+        let site = &world().site;
+        let setup = Setup {
+            feeds: (format!("{site}/quakes"), format!("{site}/station")),
+            ..setup
+        };
         let (events, queue) = sync_channel(64);
         let area = Rect::new(0, 0, width, height);
         let app = App::new(events, setup, area).expect("the first shell starts");
@@ -1167,4 +1210,527 @@ fn the_start_sequence_reports_this_machine_and_any_key_skips_it() {
         None
     );
     assert!(it.screen()[2].starts_with("ready>"));
+}
+
+// ---- the light GUI: a screen of pixels with a mouse --------------------------
+
+impl Interface {
+    /// Draws the screen and returns the pictures that go with it.
+    fn pictures(&self) -> Vec<Picture> {
+        self.draw();
+        self.app.take_pictures()
+    }
+
+    fn mouse(&mut self, kind: MouseEventKind, column: u16, row: u16) {
+        self.app.handle(AppEvent::Input(Event::Mouse(MouseEvent {
+            kind,
+            column,
+            row,
+            modifiers: KeyModifiers::NONE,
+        })));
+    }
+
+    /// Presses and lets go of the left button, on the screen as it is now.
+    fn click(&mut self, column: u16, row: u16) {
+        self.draw();
+        self.mouse(MouseEventKind::Down(MouseButton::Left), column, row);
+        self.mouse(MouseEventKind::Up(MouseButton::Left), column, row);
+    }
+
+    /// Where `hit` is on the screen as it is now.
+    fn place(&self, hit: &Hit) -> Rect {
+        self.draw();
+        self.app.place_of(hit).unwrap_or_else(|| {
+            panic!(
+                "{hit:?} is not on the screen:\n{}",
+                self.screen().join("\n")
+            )
+        })
+    }
+
+    fn click_on(&mut self, hit: &Hit) {
+        let place = self.place(hit);
+        self.click(place.x + place.width / 2, place.y + place.height / 2);
+    }
+
+    /// The key of the keyboard on the screen that is `code` on a real one.
+    fn screen_key(&self, code: &str) -> Hit {
+        let layout = muthur_tui::keyboard::layout(&self.app.settings().keyboard_layout);
+        layout
+            .rows
+            .iter()
+            .enumerate()
+            .find_map(|(row, keys)| {
+                let at = keys.iter().position(|key| key.code == code)?;
+                Some(Hit::Key(row, at))
+            })
+            .unwrap_or_else(|| panic!("the layout has no {code}"))
+    }
+
+    /// The cell where `text` starts on a row of the screen that has nothing
+    /// before it but the frame: what a shell printed, not what was typed.
+    fn printed(&self, text: &str) -> (u16, u16) {
+        let screen = self.screen();
+        screen
+            .iter()
+            .enumerate()
+            .find_map(|(row, line)| {
+                let at = line.find(text)?;
+                let before: String = line[..at].chars().rev().take(3).collect();
+                (!before.contains('>')).then(|| (line[..at].chars().count() as u16, row as u16))
+            })
+            .unwrap_or_else(|| panic!("no line shows {text}:\n{}", screen.join("\n")))
+    }
+
+    /// The shells on the screen, each with a cell in its middle.
+    fn shells_shown(&self) -> Vec<(PaneId, u16, u16)> {
+        self.draw();
+        let mut shells: Vec<(PaneId, u16, u16)> = Vec::new();
+        for row in 0..self.area.height {
+            for column in 0..self.area.width {
+                if let Some(Hit::Pane(id, body)) = self.app.hit(column, row) {
+                    if shells.iter().all(|(known, _, _)| *known != id) {
+                        shells.push((id, body.x + body.width / 2, body.y + body.height / 2));
+                    }
+                }
+            }
+        }
+        shells
+    }
+
+    /// The first shell on the screen that is not `pane`, and a cell of it.
+    fn other_pane(&self, pane: PaneId) -> (PaneId, u16, u16) {
+        self.shells_shown()
+            .into_iter()
+            .find(|(id, _, _)| *id != pane)
+            .unwrap_or_else(|| panic!("no other shell:\n{}", self.screen().join("\n")))
+    }
+}
+
+fn has(pictures: &[Picture], wanted: impl Fn(&Kind) -> bool) -> bool {
+    pictures.iter().any(|picture| wanted(&picture.kind))
+}
+
+#[test]
+fn a_screen_of_pixels_gets_pictures_and_a_screen_of_characters_none() {
+    let mut it = Interface::start(160, 45, PIXELS);
+    // The core measures in the background; the clock tick picks it up.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let pictures = loop {
+        it.app.tick();
+        let pictures = it.pictures();
+        if has(&pictures, |kind| matches!(kind, Kind::Mirror { .. })) || Instant::now() > deadline {
+            break pictures;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let screen = Rect::new(0, 0, 160, 45);
+    for picture in &pictures {
+        let area = picture.area;
+        assert!(area.width > 0 && area.height > 0, "{picture:?}");
+        assert_eq!(
+            area.intersection(screen),
+            area,
+            "{picture:?} leaves the screen"
+        );
+    }
+    assert!(has(&pictures, |kind| matches!(kind, Kind::Globe(_))));
+    assert!(has(&pictures, |kind| matches!(kind, Kind::Chart { .. })));
+    assert!(has(&pictures, |kind| matches!(kind, Kind::Dots { .. })));
+    assert!(has(&pictures, |kind| matches!(kind, Kind::Mirror { .. })));
+    // The clock in large letters says what the header says.
+    let header = it.screen()[0].clone();
+    assert!(
+        has(&pictures, |kind| matches!(kind, Kind::Words { text, .. }
+            if text.len() == 8 && header.ends_with(text.as_str()))),
+        "{header}"
+    );
+    // Every key of the keyboard has a frame and its caption.
+    let keys: usize = muthur_tui::keyboard::layout("en-US")
+        .rows
+        .iter()
+        .map(Vec::len)
+        .sum();
+    let count = |wanted: fn(&Kind) -> bool| {
+        pictures
+            .iter()
+            .filter(|picture| wanted(&picture.kind))
+            .count()
+    };
+    assert_eq!(count(|kind| matches!(kind, Kind::Frame { .. })), keys);
+    assert_eq!(count(|kind| matches!(kind, Kind::Label { .. })), keys);
+    assert!(has(
+        &pictures,
+        |kind| matches!(kind, Kind::Label { text, .. } if text == "q")
+    ));
+
+    // The same size in characters: the text division, and not one picture.
+    let text = Interface::start(160, 45, KMSCON);
+    assert_eq!(text.pictures(), Vec::new());
+    assert!(!text.screen().join("\n").contains("ORBITAL DISPLAY"));
+    // A screen of pixels that is too small for the desktop keeps the text
+    // division too.
+    let small = Interface::start(100, 30, PIXELS);
+    assert!(!has(&small.pictures(), |kind| matches!(
+        kind,
+        Kind::Globe(_)
+    )));
+}
+
+#[test]
+fn the_mouse_opens_tabs_and_gives_the_focus() {
+    let mut it = Interface::start(160, 45, PIXELS);
+    it.click_on(&Hit::NewTab);
+    assert_eq!((it.app.tab_count(), it.app.active_tab()), (2, 1));
+    it.wait("the second prompt", |it| {
+        it.focused_text().contains("ready>")
+    });
+    it.click_on(&Hit::Tab(0));
+    assert_eq!(it.app.active_tab(), 0);
+
+    // Two shells side by side: a click in one gives it the focus.
+    it.letter_command('d');
+    let second = it.focused();
+    it.wait("the prompt of the second shell", |it| {
+        it.text_of(second).contains("ready>")
+    });
+    let (first, column, row) = it.other_pane(second);
+    it.click(column, row);
+    assert_eq!(it.focused(), first);
+    it.run("echo first-$((1+1))");
+    it.wait("the first shell to answer", |it| {
+        it.text_of(first).contains("first-2")
+    });
+    assert!(!it.text_of(second).contains("first-2"));
+
+    // The right button opens nothing.
+    let tab = it.place(&Hit::NewTab);
+    it.mouse(MouseEventKind::Down(MouseButton::Right), tab.x, tab.y);
+    it.mouse(MouseEventKind::Up(MouseButton::Right), tab.x, tab.y);
+    assert_eq!(it.app.tab_count(), 2);
+    // The hint in the bottom line opens the commands, as Ctrl+Space does,
+    // and a click elsewhere leaves them without doing anything.
+    it.click_on(&Hit::Commands);
+    assert_eq!(it.app.mode(), Mode::Command);
+    it.click_on(&Hit::NewTab);
+    assert_eq!((it.app.mode(), it.app.tab_count()), (Mode::Normal, 2));
+    // The assistant and the file manager take the focus on a click.
+    it.click_on(&Hit::Ask);
+    assert_eq!(it.app.focus(), Focus::Ask);
+    it.click_on(&Hit::Files);
+    assert_eq!(it.app.focus(), Focus::Files);
+    it.click(column, row);
+    assert_eq!(it.app.focus(), Focus::Tab);
+}
+
+#[test]
+fn the_desktop_shortcuts_work_where_the_keyboard_can_tell_them_apart() {
+    let shifted = |letter| {
+        KeyEvent::new(
+            KeyCode::Char(letter),
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        )
+    };
+    let mut it = Interface::start(160, 45, PIXELS);
+    it.press(shifted('T'));
+    assert_eq!(it.app.tab_count(), 2);
+    it.wait("the second prompt", |it| {
+        it.focused_text().contains("ready>")
+    });
+    it.press(shifted('D'));
+    assert_eq!(it.app.panes().len(), 2);
+    it.press(shifted('W'));
+    assert_eq!(it.app.panes().len(), 1);
+    it.key(KeyCode::F(1));
+    assert_eq!(it.app.mode(), Mode::Palette);
+    it.key(KeyCode::Esc);
+    assert_eq!(it.app.mode(), Mode::Normal);
+    // Ctrl+K belongs to the shell: it cuts the line there.
+    it.press(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
+    assert_eq!(it.app.mode(), Mode::Normal);
+
+    // A console cannot tell Ctrl+Shift+T from Ctrl+T: nothing opens there.
+    let mut console = Interface::start(160, 45, KMSCON);
+    console.press(shifted('T'));
+    console.press(shifted('D'));
+    assert_eq!((console.app.tab_count(), console.app.panes().len()), (1, 1));
+    // The commands are behind Ctrl+Space and K there: F1 is the shell's.
+    console.key(KeyCode::F(1));
+    assert_eq!(console.app.mode(), Mode::Normal);
+    console.letter_command('k');
+    assert_eq!(console.app.mode(), Mode::Palette);
+}
+
+#[test]
+fn the_wheel_scrolls_back_and_a_drag_copies_what_it_covers() {
+    let mut it = Interface::start(160, 45, PIXELS);
+    it.run("seq 1 200; echo alpha beta$((1+1)) gamma");
+    it.wait("the output", |it| {
+        it.focused_text().contains("alpha beta2 gamma\n")
+    });
+    let (column, row) = it.printed("alpha beta2 gamma");
+
+    // Dragging over part of a line selects it; letting go copies it.
+    it.draw();
+    it.mouse(MouseEventKind::Down(MouseButton::Left), column, row);
+    it.mouse(MouseEventKind::Drag(MouseButton::Left), column + 4, row);
+    it.mouse(MouseEventKind::Drag(MouseButton::Left), column + 10, row);
+    it.mouse(MouseEventKind::Up(MouseButton::Left), column + 10, row);
+    assert_eq!(it.app.clipboard(), "alpha beta2");
+    // Two clicks on a word select the word.
+    it.click(column + 14, row);
+    it.click(column + 14, row);
+    assert_eq!(it.app.clipboard(), "gamma");
+    // One click selects nothing and keeps what was copied.
+    it.click(column + 2, row);
+    assert_eq!(it.app.clipboard(), "gamma");
+
+    // The middle button types what was copied.
+    it.run("clear");
+    it.wait("a clear screen", |it| {
+        !it.screen().join("\n").contains("alpha")
+    });
+    for letter in "echo got-".chars() {
+        it.key(KeyCode::Char(letter));
+    }
+    it.draw();
+    it.mouse(MouseEventKind::Down(MouseButton::Middle), column, row);
+    it.mouse(MouseEventKind::Up(MouseButton::Middle), column, row);
+    it.key(KeyCode::Enter);
+    it.wait("the pasted word", |it| {
+        it.focused_text().contains("\ngot-gamma\n")
+    });
+
+    // The wheel over the shell shows older output, and newer again.
+    it.run("seq 1 200");
+    it.wait("the numbers", |it| it.focused_text().contains("\n200\n"));
+    let shown = |it: &Interface, line: &str| {
+        it.screen()
+            .iter()
+            .any(|row| row.split('│').any(|part| part.trim() == line))
+    };
+    assert!(shown(&it, "200") && !shown(&it, "150"));
+    for _ in 0..12 {
+        it.mouse(MouseEventKind::ScrollUp, column, row);
+    }
+    assert!(
+        shown(&it, "150") && !shown(&it, "200"),
+        "{}",
+        it.screen().join("\n")
+    );
+    for _ in 0..20 {
+        it.mouse(MouseEventKind::ScrollDown, column, row);
+    }
+    assert!(shown(&it, "200"));
+}
+
+#[test]
+fn the_keyboard_on_the_screen_types_into_the_shell() {
+    let mut it = Interface::start(160, 45, PIXELS);
+    for code in ["KeyE", "KeyC", "KeyH", "KeyO", "Space", "KeyK", "Digit7"] {
+        let key = it.screen_key(code);
+        it.click_on(&key);
+    }
+    // Shift holds for one key.
+    for code in ["ShiftLeft", "KeyA", "KeyB", "Enter"] {
+        let key = it.screen_key(code);
+        it.click_on(&key);
+    }
+    it.wait("what the keys typed", |it| {
+        it.focused_text().contains("ready> echo k7Ab\nk7Ab\n")
+    });
+
+    // The button beside it changes the layout, here and in the settings.
+    assert_eq!(it.app.settings().keyboard_layout, "en-US");
+    it.click_on(&Hit::KeyboardLayout);
+    let layout = it.app.settings().keyboard_layout.clone();
+    assert_ne!(layout, "en-US");
+    assert!(
+        it.screen()
+            .join("\n")
+            .to_lowercase()
+            .contains(&layout.to_lowercase()),
+        "the panel names {layout}"
+    );
+}
+
+#[test]
+fn the_file_manager_shows_tiles_that_the_mouse_opens() {
+    let mut it = Interface::start(160, 45, PIXELS);
+    let work = world().home.join("work");
+    it.run(&format!("cd {}", work.display()));
+    it.wait_for("notes.txt");
+    let icons = |it: &Interface| -> Vec<Icon> {
+        it.pictures()
+            .iter()
+            .filter_map(|picture| match picture.kind {
+                Kind::Icon { icon, .. } => Some(icon),
+                _ => None,
+            })
+            .collect()
+    };
+    // The way up, the folder and the file, each with its drawing.
+    assert_eq!(icons(&it), vec![Icon::Up, Icon::Folder, Icon::File]);
+
+    // The first click chooses a tile, the second opens it.
+    it.click_on(&Hit::File(1));
+    assert_eq!(it.app.focus(), Focus::Files);
+    assert!(!it.screen().join("\n").contains("main.rs"));
+    it.click_on(&Hit::File(1));
+    it.wait_for("main.rs");
+    assert_eq!(icons(&it), vec![Icon::Up, Icon::Tagged("Rs")]);
+    // The shell went along.
+    let (_, column, row) = it.shells_shown()[0];
+    it.click(column, row);
+    assert_eq!(it.app.focus(), Focus::Tab);
+    it.run(&format!(
+        "test \"$PWD\" = '{}/src' && echo in-$((40+2))",
+        work.display()
+    ));
+    it.wait("the shell to be in the opened folder", |it| {
+        it.focused_text().contains("in-42\n")
+    });
+
+    // The way up is chosen already: one click takes it.
+    it.click_on(&Hit::File(0));
+    it.wait_for("notes.txt");
+    assert!(!it.screen().join("\n").contains(".hidden"));
+    it.click_on(&Hit::FilesHidden);
+    it.wait_for(".hidden");
+    assert!(it.app.settings().show_hidden);
+    // As a list there are no tiles.
+    it.click_on(&Hit::FilesView);
+    it.wait("the list", |it| icons(it).is_empty());
+    assert!(it.screen().join("\n").contains("notes.txt"));
+}
+
+#[test]
+fn the_settings_are_reached_from_the_commands_and_kept_with_the_tabs() {
+    let file = world().home.join("gui-test/interface.toml");
+    let work = world().home.join("work");
+    let setup = || {
+        let mut setup = Setup::new(PIXELS);
+        setup.path = Some(file.clone());
+        setup.settings = Settings::load(&file);
+        setup
+    };
+    {
+        let mut it = Interface::start_with(160, 45, setup());
+        // A second tab in another folder.
+        it.click_on(&Hit::NewTab);
+        it.wait("the second prompt", |it| {
+            it.focused_text().contains("ready>")
+        });
+        it.run(&format!("cd {}/src", work.display()));
+        it.wait_for("main.rs");
+
+        it.key(KeyCode::F(1));
+        for letter in "sett".chars() {
+            it.key(KeyCode::Char(letter));
+        }
+        it.key(KeyCode::Enter);
+        let screen = it.wait_for("< MOTHER >");
+        assert!(screen.contains("3 SETTINGS"), "{screen}");
+        assert_eq!(it.app.mode(), Mode::Normal);
+        // The first line is the theme: the arrow takes the next one, at
+        // once and in the file.
+        it.key(KeyCode::Right);
+        let theme = it.app.theme();
+        assert_ne!(theme.id, "mother");
+        assert_eq!(Settings::load(&file).theme, theme.id);
+        // A click on a line does what Enter does there.
+        let before = it.app.settings().clone();
+        it.click_on(&Hit::Setting(1));
+        assert_ne!(*it.app.settings(), before);
+        assert_eq!(Settings::load(&file), *it.app.settings());
+        // A command chosen with the mouse.
+        it.key(KeyCode::F(1));
+        for letter in "layout cinema".chars() {
+            it.key(KeyCode::Char(letter));
+        }
+        it.click_on(&Hit::Command(0));
+        assert_eq!(it.app.mode(), Mode::Normal);
+        assert_eq!(Settings::load(&file).layout, "cinema");
+    }
+
+    // The next start: the same look, and the two shells where they were.
+    let mut it = Interface::start_with(160, 45, setup());
+    assert_ne!(it.app.theme().id, "mother");
+    assert_eq!(it.app.settings().layout, "cinema");
+    assert_eq!((it.app.tab_count(), it.app.active_tab()), (2, 0));
+    it.click_on(&Hit::Tab(1));
+    it.wait("the prompt of the second tab", |it| {
+        it.focused_text().contains("ready>")
+    });
+    it.run(&format!(
+        "test \"$PWD\" = '{}/src' && echo back-$((40+2))",
+        work.display()
+    ));
+    it.wait("the shell to be where it was", |it| {
+        it.focused_text().contains("back-42\n")
+    });
+}
+
+#[test]
+fn a_dragged_border_resizes_the_parts_and_the_shell_with_them() {
+    use muthur_tui::gui::Border;
+    let mut it = Interface::start(160, 45, PIXELS);
+    let pane = it.focused();
+    let before = (it.size_of(pane), it.app.settings().shares);
+    let border = it.place(&Hit::Border(Border::Left));
+    let (column, row) = (border.x, border.y + border.height / 2);
+    it.draw();
+    it.mouse(MouseEventKind::Down(MouseButton::Left), column, row);
+    it.mouse(MouseEventKind::Drag(MouseButton::Left), column + 8, row);
+    it.mouse(MouseEventKind::Up(MouseButton::Left), column + 8, row);
+    let after = (it.size_of(pane), it.app.settings().shares);
+    assert!(
+        after.0 .0 < before.0 .0,
+        "the shell is narrower: {before:?} {after:?}"
+    );
+    assert_ne!(after.1, before.1);
+    assert_eq!(it.app.settings().layout, "custom");
+    // The shell was told.
+    it.shell_knows_its_size();
+}
+
+#[test]
+fn the_globe_shows_what_the_feeds_say_and_turns() {
+    use muthur_tui::gui::GlobeMode;
+    let globe = |it: &Interface| {
+        it.pictures()
+            .into_iter()
+            .find_map(|picture| match picture.kind {
+                Kind::Globe(globe) => Some(globe),
+                _ => None,
+            })
+            .expect("the globe is shown")
+    };
+    let mut it = Interface::start(160, 45, PIXELS);
+    assert!(
+        globe(&it).marks.is_empty(),
+        "nothing is claimed before an answer"
+    );
+    // The strongest earthquake of the feed, and a mark for each.
+    let screen = it.wait_for("M6.1 Stand-in Trench");
+    assert!(
+        screen.contains("7 min ago") || screen.contains("8 min ago"),
+        "{screen}"
+    );
+    assert_eq!(globe(&it).marks.len(), 2);
+    // It turns with the time.
+    let now = Instant::now();
+    assert!(it.app.advance(now).is_some(), "the next frame is asked for");
+    let turn = globe(&it).turn;
+    it.app.advance(now + Duration::from_millis(500));
+    assert!(globe(&it).turn > turn);
+
+    it.click_on(&Hit::Globe(GlobeMode::Station));
+    let screen = it.wait_for("ISS 10.5N 20.3W");
+    assert!(screen.contains("418 km up"), "{screen}");
+    let station = globe(&it);
+    assert_eq!(station.marks.len(), 1);
+    assert!((station.marks[0].latitude - 10.52).abs() < 0.01);
+    it.click_on(&Hit::GlobeRefresh);
+    it.wait_for("ISS 10.5N 20.3W");
 }

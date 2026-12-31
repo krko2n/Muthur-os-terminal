@@ -2,11 +2,13 @@
 //! file instead of a screen. For looking at the renderer's work on a machine
 //! where it cannot run, and for timing it:
 //!
-//!   cargo run --release -p muthur-kms --example picture -- out.ppm [width height [font-size]]
+//!   cargo run --release -p muthur-kms --example picture -- out.ppm [width height [font-size [settings.toml]]]
 
 use muthur_kms::backend::{Memory, PixelBackend};
 use muthur_kms::raster::{Glow, Raster};
 use muthur_tui::app::{App, Setup};
+use muthur_tui::graphics::Surface;
+use muthur_tui::settings::Settings;
 use muthur_tui::theme::{Capabilities, ColorDepth, GlyphSet};
 use ratatui_core::layout::Rect;
 use ratatui_core::terminal::Terminal;
@@ -18,7 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let path = arguments
         .first()
-        .ok_or("usage: picture <file.ppm> [width height [font-size]]")?;
+        .ok_or("usage: picture <file.ppm> [width height [font-size [settings.toml]]]")?;
     let number = |at: usize, default: f32| -> Result<f32, Box<dyn std::error::Error>> {
         Ok(match arguments.get(at) {
             Some(text) => text.parse()?,
@@ -28,6 +30,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (width, height) = (number(1, 1600.0)? as usize, number(2, 900.0)? as usize);
     let raster = Raster::new(width, height, number(3, 16.0)?, &[], Some(Glow::DEFAULT))?;
     let mut terminal = Terminal::new(PixelBackend::new(raster, Memory::new(width, height)))?;
+    // The look of a first start, or of the settings file that was named.
+    let settings = arguments
+        .get(4)
+        .map(|file| Settings::load(std::path::Path::new(file)))
+        .unwrap_or_default();
+    terminal
+        .backend_mut()
+        .prepare(&muthur_tui::app::look_of(&settings));
+    terminal.autoresize()?;
     let size = terminal.size()?;
 
     let (events, queue) = sync_channel(64);
@@ -37,7 +48,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pictures: true,
     };
     let screen = Rect::new(0, 0, size.width, size.height);
-    let mut app = App::new(events, Setup::new(capabilities), screen)?;
+    let setup = Setup {
+        settings,
+        ..Setup::new(capabilities)
+    };
+    let mut app = App::new(events, setup, screen)?;
     // Time for the shell to print its prompt and the core to measure.
     let until = Instant::now() + Duration::from_millis(2500);
     while Instant::now() < until {

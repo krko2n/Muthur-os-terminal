@@ -760,6 +760,22 @@ impl Console {
         }
     }
 
+    /// Puts the console this is started on back to text and to passing on
+    /// keys, whatever it was left in: for after a renderer that was killed
+    /// together with the process that watches over it. False where this is
+    /// not a console of the machine.
+    pub fn reset() -> bool {
+        let mut mode: libc::c_int = -1;
+        // SAFETY: KDGETMODE writes one int through the pointer, which points
+        // to an int that lives until the call returns.
+        if unsafe { libc::ioctl(Self::descriptor(), KDGETMODE, &mut mode) } != 0 {
+            return false;
+        }
+        Console::give_back();
+        Console::keys_on(K_UNICODE);
+        true
+    }
+
     /// Stops the console from passing on keys, for a program that reads
     /// the keyboard itself: what is typed would otherwise also wait in the
     /// console for the shell that comes after. Dropping the console puts

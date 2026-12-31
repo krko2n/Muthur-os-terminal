@@ -333,7 +333,9 @@ impl Raster {
     /// Takes over a new look. Returns true when the number of cells changed
     /// with it: everything has to be drawn again then.
     pub fn restyle(&mut self, look: &Look) -> bool {
-        if *look == self.look {
+        // A new picture has no scan lines until a look asks for them, so
+        // the same look as the first one may still change that.
+        if *look == self.look && look.effects == self.lines {
             return false;
         }
         let before = std::mem::replace(&mut self.look, *look);
@@ -351,9 +353,29 @@ impl Raster {
             Some(letter) => (self.letter * f32::from(letter) / 15.0).clamp(8.0, 72.0),
             None => self.letter,
         };
-        let Ok(fonts) = Fonts::new(size, look.typeface, &self.system_fonts) else {
+        let Ok(mut fonts) = Fonts::new(size, look.typeface, &self.system_fonts) else {
             return false;
         };
+        // Cells are an even number of pixels wide, so a profile that is a
+        // little larger or smaller could come out the same: it is made one
+        // step wider or narrower then.
+        if let (Some(letter), Ok(plain)) = (
+            look.letter,
+            Fonts::new(self.letter, look.typeface, &self.system_fonts),
+        ) {
+            let (usual, now) = (plain.cell.0, fonts.cell.0);
+            let wanted = match letter.cmp(&15) {
+                std::cmp::Ordering::Greater if now <= usual => Some(usual + 2),
+                std::cmp::Ordering::Less if now >= usual && usual > 6 => Some(usual - 2),
+                _ => None,
+            };
+            if let Some(width) = wanted {
+                match Fonts::of_width(width, look.typeface, &self.system_fonts) {
+                    Ok(stepped) => fonts = stepped,
+                    Err(_) => return false,
+                }
+            }
+        }
         let grid = (self.fonts.cell, self.grid());
         self.fonts = fonts;
         let cells = std::mem::take(&mut self.cells);
@@ -1507,6 +1529,373 @@ mod tests {
         // A cursor outside the grid is no cursor.
         raster.set_cursor(Some((500, 1)));
         assert_eq!(screen.show(&mut raster), None);
+    }
+
+    use muthur_tui::graphics::{CursorShape, Kind, Typeface};
+
+    const GREEN: muthur_tui::theme::Rgb = muthur_tui::theme::Rgb(0, 255, 0);
+
+    /// The pixels the cells of `cells` cover.
+    fn pixels_of(raster: &Raster, cells: Rect) -> Area {
+        let first = raster.cell_area(cells.x, cells.y, usize::from(cells.width));
+        Area {
+            height: first.height * usize::from(cells.height),
+            ..first
+        }
+    }
+
+    fn within(inner: Area, outer: Area) -> bool {
+        inner.x >= outer.x
+            && inner.y >= outer.y
+            && inner.right() <= outer.right()
+            && inner.bottom() <= outer.bottom()
+    }
+
+    #[test]
+    fn a_picture_is_drawn_over_its_cells_and_goes_with_the_frame_that_lacks_it() {
+        let mut raster = raster(None);
+        let mut screen = Screen::new(&raster);
+        raster.draw_cell(3, 1, "a", RED, BLACK, Ink::default());
+        screen.show(&mut raster);
+        let cells = Rect::new(2, 1, 6, 2);
+        let place = pixels_of(&raster, cells);
+        let letter = raster.cell_area(3, 1, 1);
+        let with_letter = screen.others(letter, BLACK);
+        assert!(with_letter > 0);
+
+        let bar = || Picture {
+            area: cells,
+            kind: Kind::Bar {
+                share: 1.0,
+                color: GREEN,
+                track: GREEN,
+            },
+        };
+        raster.show(vec![bar()]);
+        let written = screen.show(&mut raster).expect("the picture is new");
+        assert!(within(written, place), "{written:?} is outside {place:?}");
+        let green = (place.y..place.bottom())
+            .flat_map(|y| (place.x..place.right()).map(move |x| (x, y)))
+            .filter(|(x, y)| screen.at(*x, *y) == [0, 255, 0])
+            .count();
+        // A bar across all of the width, a quarter of a row thick.
+        assert_eq!(green % place.width, 0);
+        assert!((2..=6).contains(&(green / place.width)), "{green}");
+        // The letter under it is still there, the bar lies over it.
+        assert!(screen.others(letter, BLACK) >= with_letter);
+
+        // The same picture in the next frame: nothing is sent again.
+        raster.show(vec![bar()]);
+        assert_eq!(screen.show(&mut raster), None);
+        // A cell under it changes: the picture is drawn over it again.
+        raster.draw_cell(4, 2, "b", RED, BLACK, Ink::default());
+        raster.show(vec![bar()]);
+        let again = screen.show(&mut raster).expect("the cell changed");
+        assert!(within(again, place));
+
+        // A frame without it: the cells show through again.
+        raster.show(Vec::new());
+        screen.show(&mut raster);
+        let green = (place.y..place.bottom())
+            .flat_map(|y| (place.x..place.right()).map(move |x| (x, y)))
+            .filter(|(x, y)| screen.at(*x, *y) == [0, 255, 0])
+            .count();
+        assert_eq!(green, 0);
+        assert_eq!(screen.others(letter, BLACK), with_letter);
+    }
+
+    #[test]
+    fn a_picture_beyond_the_grid_is_cut_and_never_drawn_outside() {
+        let mut raster = raster(None);
+        let mut screen = Screen::new(&raster);
+        screen.show(&mut raster);
+        let (columns, rows) = raster.grid();
+        raster.show(vec![Picture {
+            area: Rect::new(columns - 2, rows - 1, 40, 9),
+            kind: Kind::Frame {
+                color: GREEN,
+                fill: 1.0,
+            },
+        }]);
+        let written = screen.show(&mut raster).expect("part of it is on the grid");
+        let last = pixels_of(&raster, Rect::new(columns - 2, rows - 1, 2, 1));
+        assert!(within(written, last), "{written:?} is outside {last:?}");
+        // All of it outside: nothing to draw, and nothing breaks.
+        raster.show(vec![Picture {
+            area: Rect::new(columns + 5, rows + 5, 4, 4),
+            kind: Kind::Frame {
+                color: GREEN,
+                fill: 1.0,
+            },
+        }]);
+        screen.show(&mut raster);
+        assert_eq!(screen.others(last, BLACK), 0);
+    }
+
+    #[test]
+    fn the_pointer_lies_over_everything_and_leaves_no_trace() {
+        let mut raster = raster(None);
+        let mut screen = Screen::new(&raster);
+        screen.show(&mut raster);
+        let (width, height) = raster.size();
+        let all = Area {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        };
+        assert_eq!(screen.others(all, BLACK), 0);
+
+        raster.set_pointer(Some((50, 40)));
+        let first = screen.show(&mut raster).expect("the pointer appears");
+        assert!(first.contains(50, 40));
+        assert!(first.width <= POINTER_SIZE && first.height <= POINTER_SIZE);
+        let drawn = screen.others(first, BLACK);
+        assert!(drawn > 20, "an arrow, not a dot: {drawn}");
+        assert_eq!(screen.others(all, BLACK), drawn, "nothing beside it");
+
+        // It moves: the old place is as it was.
+        raster.set_pointer(Some((120, 70)));
+        screen.show(&mut raster);
+        assert_eq!(screen.others(first, BLACK), 0);
+        assert_eq!(screen.others(all, BLACK), drawn, "the same arrow elsewhere");
+        // Where it stays, nothing is sent.
+        raster.set_pointer(Some((120, 70)));
+        assert_eq!(screen.show(&mut raster), None);
+
+        // In the corner it is cut; beyond the screen it is in the corner.
+        raster.set_pointer(Some((5000, 5000)));
+        screen.show(&mut raster);
+        let cut = screen.others(all, BLACK);
+        assert!(cut > 0 && cut < drawn, "{cut} of {drawn}");
+        raster.set_pointer(None);
+        screen.show(&mut raster);
+        assert_eq!(screen.others(all, BLACK), 0);
+    }
+
+    #[test]
+    fn the_pointer_has_the_colour_of_the_theme() {
+        let look = |accent| Look {
+            accent,
+            ..Look::default()
+        };
+        let colours = |raster: &mut Raster| {
+            let mut screen = Screen::new(raster);
+            raster.set_pointer(Some((50, 40)));
+            screen.show(raster);
+            let mut most = [0u8; 3];
+            for y in 30..70 {
+                for x in 40..80 {
+                    let pixel = screen.at(x, y);
+                    for (part, value) in most.iter_mut().zip(pixel) {
+                        *part = (*part).max(value);
+                    }
+                }
+            }
+            most
+        };
+        let mut raster = raster(None);
+        raster.restyle(&look(muthur_tui::theme::Rgb(255, 0, 0)));
+        let red = colours(&mut raster);
+        assert!(red[0] > 200 && red[1] < 60 && red[2] < 60, "{red:?}");
+        raster.restyle(&look(muthur_tui::theme::Rgb(0, 0, 255)));
+        let blue = colours(&mut raster);
+        assert!(blue[2] > 200 && blue[0] < 60 && blue[1] < 60, "{blue:?}");
+    }
+
+    #[test]
+    fn the_cursor_takes_the_shape_of_the_profile() {
+        let shown = |shape: CursorShape| {
+            let mut raster = raster(None);
+            raster.restyle(&Look {
+                cursor: shape,
+                ..Look::default()
+            });
+            let mut screen = Screen::new(&raster);
+            raster.draw_cell(5, 1, " ", RED, BLACK, Ink::default());
+            raster.set_cursor(Some((5, 1)));
+            screen.show(&mut raster);
+            let cell = raster.cell_area(5, 1, 1);
+            let lit = |x: usize, y: usize| screen.at(cell.x + x, cell.y + y) != BLACK;
+            let count = screen.others(cell, BLACK);
+            let (right, bottom) = (cell.width - 1, cell.height - 1);
+            (
+                count,
+                cell.width * cell.height,
+                [lit(0, 0), lit(right, 0), lit(0, bottom), lit(right, bottom)],
+            )
+        };
+        let (count, all, corners) = shown(CursorShape::Block);
+        assert_eq!((count, corners), (all, [true; 4]));
+        // A line under the letter.
+        let (count, all, corners) = shown(CursorShape::Underline);
+        assert!(count > 0 && count <= all / 4, "{count} of {all}");
+        assert_eq!(corners, [false, false, true, true]);
+        // A line before the letter.
+        let (count, all, corners) = shown(CursorShape::Bar);
+        assert!(count > 0 && count <= all / 3, "{count} of {all}");
+        assert_eq!(corners, [true, false, true, false]);
+    }
+
+    #[test]
+    fn another_typeface_or_profile_changes_the_letters_and_the_grid() {
+        let mut raster = Raster::new(800, 400, 16.0, &[], None).expect("it loads");
+        let plain = (raster.cell(), raster.grid());
+        let ink_of = |raster: &mut Raster| {
+            let mut screen = Screen::new(raster);
+            raster.draw_cell(1, 1, "R", RED, BLACK, Ink::default());
+            screen.show(raster);
+            let cell = raster.cell_area(1, 1, 1);
+            (cell.y..cell.bottom())
+                .flat_map(|y| (cell.x..cell.right()).map(move |x| (x, y)))
+                .map(|(x, y)| screen.at(x, y)[0] > 100)
+                .collect::<Vec<bool>>()
+        };
+        let share_tech = ink_of(&mut raster);
+
+        // Another typeface: the same cells, other letters.
+        let changed = raster.restyle(&Look {
+            typeface: Typeface::Orbitron,
+            ..Look::default()
+        });
+        assert!(!changed, "the grid stays");
+        assert_eq!((raster.cell(), raster.grid()), plain);
+        let orbitron = ink_of(&mut raster);
+        assert_ne!(orbitron, share_tech);
+        assert!(orbitron.iter().any(|lit| *lit));
+
+        // The same look again changes nothing.
+        assert!(!raster.restyle(&Look {
+            typeface: Typeface::Orbitron,
+            ..Look::default()
+        }));
+    }
+
+    #[test]
+    fn a_profile_with_other_letters_always_changes_the_grid() {
+        // Cells are an even number of pixels wide: at some sizes one pixel
+        // more or less of letter would round to the same cell.
+        for size in [14.0, 15.0, 16.0, 17.0, 18.0, 19.0, 20.0, 22.0] {
+            let mut raster = Raster::new(800, 400, size, &[], None).expect("it loads");
+            let plain = (raster.cell(), raster.grid());
+            let with = |letter| Look {
+                letter: Some(letter),
+                ..Look::default()
+            };
+            // Larger letters: fewer, larger cells.
+            assert!(raster.restyle(&with(16)), "{size}: the grid changes");
+            let larger = (raster.cell(), raster.grid());
+            assert!(larger.0 .0 > plain.0 .0, "{size}: {larger:?} {plain:?}");
+            assert!(larger.1 .0 < plain.1 .0, "{size}: {larger:?} {plain:?}");
+            // Smaller letters: more cells.
+            assert!(raster.restyle(&with(14)));
+            let smaller = (raster.cell(), raster.grid());
+            assert!(smaller.0 .0 < plain.0 .0, "{size}: {smaller:?} {plain:?}");
+            assert!(smaller.1 .0 > plain.1 .0, "{size}: {smaller:?} {plain:?}");
+            // The usual 15 pixels are the size that suits the screen.
+            assert!(raster.restyle(&with(15)));
+            assert_eq!((raster.cell(), raster.grid()), plain, "{size}");
+            assert!(raster.restyle(&Look::default()) || raster.cell() == plain.0);
+            assert_eq!((raster.cell(), raster.grid()), plain, "{size}");
+        }
+    }
+
+    #[test]
+    fn scan_lines_come_with_the_effects_and_go_in_performance_mode() {
+        let dark_rows = |effects: bool| {
+            let mut raster = raster(None);
+            raster.restyle(&Look {
+                effects,
+                ..Look::default()
+            });
+            let mut screen = Screen::new(&raster);
+            raster.draw_cell(3, 2, "█", RED, BLACK, Ink::default());
+            screen.show(&mut raster);
+            let cell = raster.cell_area(3, 2, 1);
+            (cell.y..cell.bottom())
+                .filter(|y| screen.at(cell.x + 1, *y)[0] < RED[0])
+                .count()
+        };
+        assert_eq!(dark_rows(false), 0, "a full block is all of one colour");
+        assert!(dark_rows(true) > 0, "every few rows are a little darker");
+    }
+
+    #[test]
+    fn a_screen_of_another_shape_shows_the_whole_picture_between_bars() {
+        let area = |x, y, width, height| Area {
+            x,
+            y,
+            width,
+            height,
+        };
+        assert_eq!(fit((200, 100), (200, 100)), area(0, 0, 200, 100));
+        assert_eq!(fit((200, 100), (100, 100)), area(0, 25, 100, 50));
+        assert_eq!(fit((200, 100), (400, 200)), area(0, 0, 400, 200));
+        assert_eq!(fit((100, 100), (200, 100)), area(50, 0, 100, 100));
+        // A part of the picture covers every pixel that shows any of it.
+        assert_eq!(
+            fitted((200, 100), (100, 100), area(101, 51, 19, 9)),
+            area(50, 50, 10, 5)
+        );
+        assert_eq!(
+            fitted((200, 100), (100, 100), area(0, 0, 200, 100)),
+            area(0, 25, 100, 50)
+        );
+
+        // Left half red, right half blue, on a screen half as wide.
+        let pixel = |red: u8, blue: u8| [blue, 0, red, 0];
+        let mut frame = Vec::new();
+        for _ in 0..100 {
+            for x in 0..200 {
+                frame.extend(if x < 100 {
+                    pixel(255, 0)
+                } else {
+                    pixel(0, 255)
+                });
+            }
+        }
+        let pitch = 100 * 4 + 8;
+        let mut screen = vec![0x55u8; pitch * 100];
+        copy_fitted(
+            &frame,
+            (200, 100),
+            &mut screen,
+            pitch,
+            (100, 100),
+            area(0, 0, 100, 100),
+        );
+        let at = |screen: &[u8], x: usize, y: usize| -> [u8; 4] {
+            let start = y * pitch + x * 4;
+            [
+                screen[start],
+                screen[start + 1],
+                screen[start + 2],
+                screen[start + 3],
+            ]
+        };
+        assert_eq!(at(&screen, 10, 50), pixel(255, 0));
+        assert_eq!(at(&screen, 49, 26), pixel(255, 0));
+        assert_eq!(at(&screen, 50, 74), pixel(0, 255));
+        // Above and below the picture the screen is black.
+        assert_eq!(at(&screen, 10, 24), [0; 4]);
+        assert_eq!(at(&screen, 90, 75), [0; 4]);
+        // The bytes after each row are not the picture's.
+        assert_eq!(screen[100 * 4], 0x55);
+
+        // Only the part that is asked for is written.
+        let mut screen = vec![0x55u8; pitch * 100];
+        copy_fitted(
+            &frame,
+            (200, 100),
+            &mut screen,
+            pitch,
+            (100, 100),
+            area(50, 50, 10, 5),
+        );
+        assert_eq!(at(&screen, 55, 52), pixel(0, 255));
+        assert_eq!(at(&screen, 49, 52), [0x55; 4]);
+        assert_eq!(at(&screen, 55, 49), [0x55; 4]);
+        assert_eq!(at(&screen, 60, 52), [0x55; 4]);
     }
 
     #[test]

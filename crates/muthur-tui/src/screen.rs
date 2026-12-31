@@ -78,6 +78,8 @@ pub struct Screen {
     term: Term<Answers>,
     parser: Processor,
     answers: Answers,
+    /// Where the selection was started, and whether by words.
+    anchor: Option<(Point, SelectionType)>,
 }
 
 impl Screen {
@@ -97,6 +99,7 @@ impl Screen {
             term,
             parser: Processor::new(),
             answers,
+            anchor: None,
         }
     }
 
@@ -197,18 +200,29 @@ impl Screen {
             selection.update(point, Side::Right);
         }
         self.term.selection = Some(selection);
+        self.anchor = Some((point, kind));
     }
 
-    /// Extends the selection to a cell of the view.
+    /// Extends the selection to a cell of the view. The cell it started at
+    /// and this one are both part of it, whichever comes first.
     pub fn select_to(&mut self, column: u16, row: u16) {
         let point = self.point(column, row);
-        if let Some(selection) = self.term.selection.as_mut() {
-            selection.update(point, Side::Right);
-        }
+        let Some((anchor, kind)) = self.anchor else {
+            return;
+        };
+        let (from, to) = if point < anchor {
+            (Side::Right, Side::Left)
+        } else {
+            (Side::Left, Side::Right)
+        };
+        let mut selection = Selection::new(kind, anchor, from);
+        selection.update(point, to);
+        self.term.selection = Some(selection);
     }
 
     pub fn clear_selection(&mut self) {
         self.term.selection = None;
+        self.anchor = None;
     }
 
     /// The selected text, if any is selected.
@@ -520,5 +534,60 @@ mod tests {
         assert_eq!(screen.finish_overdue_update(deadline), None);
         assert_eq!(screen.text().trim_end(), "half");
         assert_eq!(screen.finish_overdue_update(Instant::now()), None);
+    }
+
+    #[test]
+    fn a_program_that_asks_for_the_mouse_is_told_in_its_form() {
+        let mut screen = screen(20, 5);
+        assert_eq!(screen.mouse_reports(), None);
+        // Clicks only, in the old form.
+        screen.feed(b"\x1b[?1000h");
+        assert_eq!(screen.mouse_reports(), Some((false, false)));
+        // The newer form, and movement with a button held.
+        screen.feed(b"\x1b[?1006h\x1b[?1002h");
+        assert_eq!(screen.mouse_reports(), Some((true, true)));
+        screen.feed(b"\x1b[?1000l\x1b[?1002l");
+        assert_eq!(screen.mouse_reports(), None);
+    }
+
+    #[test]
+    fn text_is_selected_by_cells_by_words_and_across_lines() {
+        let mut screen = screen(20, 5);
+        screen.feed(b"open the pod-bay\r\ndoors please\r\n");
+        assert_eq!(screen.selected_text(), None);
+        // From a cell to a cell, both of them in it.
+        screen.select_from(5, 0, false);
+        assert_eq!(screen.selected_text(), None, "a click selects nothing");
+        screen.select_to(11, 0);
+        assert_eq!(screen.selected_text().as_deref(), Some("the pod"));
+        // On to the next line: the end of the first comes along.
+        screen.select_to(4, 1);
+        assert_eq!(
+            screen.selected_text().as_deref(),
+            Some("the pod-bay\ndoors")
+        );
+        // Backwards works the same.
+        screen.select_from(4, 1, false);
+        screen.select_to(9, 0);
+        assert_eq!(screen.selected_text().as_deref(), Some("pod-bay\ndoors"));
+        // A word at once.
+        screen.select_from(7, 1, true);
+        assert_eq!(screen.selected_text().as_deref(), Some("please"));
+        screen.clear_selection();
+        assert_eq!(screen.selected_text(), None);
+    }
+
+    #[test]
+    fn what_is_selected_is_what_the_view_shows_there() {
+        let mut screen = screen(20, 3);
+        for number in 1..=20 {
+            screen.feed(format!("line {number}\r\n").as_bytes());
+        }
+        screen.scroll(ScrollBy::Lines(5));
+        let top = screen.row_text(0);
+        screen.select_from(0, 0, false);
+        screen.select_to(19, 0);
+        assert_eq!(screen.selected_text().as_deref(), Some(top.trim_end()));
+        assert!(top.starts_with("line 1"), "{top}");
     }
 }
