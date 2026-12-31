@@ -12,6 +12,11 @@ if command -v muthur >/dev/null 2>&1; then
   printf '  muthur --help     all commands\n'
   printf '  muthur doctor     check this machine\n'
   printf '  muthur wiki <w>   offline manual\n'
+  if [ -e /run/archiso ]; then
+    printf '  muthur-install    put MUTHUR OS on a disk\n'
+  else
+    printf '  muthur-update     update, or take an update back (--undo)\n'
+  fi
   printf '  Wi-Fi: iwctl station wlan0 connect "<network name>"\n'
   printf '  Ctrl+Alt+F2: a second, plain login\n\n'
 fi

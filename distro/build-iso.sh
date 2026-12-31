@@ -45,8 +45,10 @@ command -v grub-install >/dev/null || die "grub is not installed; the UEFI boot 
 [ -d "$BASELINE" ] || die "archiso baseline profile not found at $BASELINE"
 [ -n "$PACKAGES_DIR" ] || die "--packages <dir> is required (build them with makepkg in packaging/arch)"
 PACKAGES_DIR="$(cd "$PACKAGES_DIR" && pwd)"
-compgen -G "$PACKAGES_DIR/muthur-cli-git-*.pkg.tar.zst" >/dev/null \
-    || die "no muthur-cli-git package in $PACKAGES_DIR"
+for package in muthur-cli-git muthur-console-git; do
+    compgen -G "$PACKAGES_DIR/$package-[0-9]*.pkg.tar.zst" >/dev/null \
+        || die "no $package package in $PACKAGES_DIR"
+done
 case "$PRESET" in
     bare-core) ISO_NAME="muthur-os"; ISO_APP="MUTHUR OS live (Bare Core)" ;;
     session)
@@ -79,6 +81,11 @@ cp -a "$PROFILE_SRC/airootfs"/. "$PROFILE/airootfs"/
 sed -i '/^cloud-init$/d' "$PROFILE/packages.x86_64"
 find "$PROFILE/airootfs/etc/systemd/system" \( -name 'sshd*' -o -name 'cloud-*' \) -prune -exec rm -rf {} +
 grep -v '^\s*#' "$PROFILE_SRC/packages.x86_64.extra" | sed '/^\s*$/d' >> "$PROFILE/packages.x86_64"
+if compgen -G "$REPO/muthur-keyring-[0-9]*.pkg.tar.zst" >/dev/null; then
+    echo muthur-keyring >> "$PROFILE/packages.x86_64"
+else
+    echo ">> No muthur-keyring package: systems installed from this image cannot update MUTHUR itself"
+fi
 if [ "$PRESET" != "bare-core" ]; then
     # Kiosk builds on the session preset.
     PRESET_DIR="$SCRIPT_DIR/presets/session"
@@ -104,6 +111,14 @@ if [ "$PRESET" = "kiosk" ]; then
     sed -i 's/^root::/root:!*:/' "$PROFILE/airootfs/etc/shadow"
     grep -q '^root:!\*:' "$PROFILE/airootfs/etc/shadow" || die "could not lock the root password"
 fi
+# The packages themselves, for muthur-install to keep on the disk: the way back
+# from the first update. Only signed ones are of use there.
+for file in "$REPO"/muthur-*.pkg.tar.zst; do
+    case "$PRESET $file" in "bare-core "*/muthur-os-terminal-*) continue ;; esac
+    if [ -f "$PACKAGES_DIR/$(basename "$file").sig" ]; then
+        install -Dm644 -t "$PROFILE/airootfs/usr/share/muthur/packages" "$file" "$PACKAGES_DIR/$(basename "$file").sig"
+    fi
+done
 sort -u -o "$PROFILE/packages.x86_64" "$PROFILE/packages.x86_64"
 
 # Local repo first so pacman resolves muthur-* from it.
@@ -124,10 +139,8 @@ sed -i "s|^\(\s*APPEND .*\)$|\1 $CONSOLE_ARGS|" "$PROFILE"/syslinux/*.cfg
 sed -i "s|^\(\s*linux .*vmlinuz.*\)$|\1 $CONSOLE_ARGS|" "$PROFILE"/grub/*.cfg
 sed -i "s|^\(options .*\)$|\1 $CONSOLE_ARGS|" "$PROFILE"/efiboot/loader/entries/*.conf
 
-# Executables in the overlay.
-for script in bin/muthur-install lib/muthur/console lib/muthur/console-login; do
-    sed -i "s|^file_permissions=(|file_permissions=(\n  [\"/usr/local/$script\"]=\"0:0:755\"|" "$PROFILE/profiledef.sh"
-done
+# The executable in the overlay.
+sed -i "s|^file_permissions=(|file_permissions=(\n  [\"/usr/local/bin/muthur-install\"]=\"0:0:755\"|" "$PROFILE/profiledef.sh"
 
 echo ">> mkarchiso"
 mkarchiso -v -w "$WORK_DIR/build" -o "$OUT_DIR" "$PROFILE"
