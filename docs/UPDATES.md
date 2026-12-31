@@ -38,8 +38,9 @@ starts. With UEFI: press `e` in the boot menu, add ` muthur.console=text` at the
 end of the line, Enter. With BIOS: at `boot:`, within three seconds, start
 typing `muthur muthur.console=text`, Enter.
 
-**3. The computer does not start.** Start the MUTHUR OS live medium. As root in
-its shell:
+**3. The computer does not start.** Start the MUTHUR OS live medium (choose it in
+the boot menu of the computer, often F12, F9 or Esc right after switching on; by
+itself the computer starts its disk again). As root in its shell:
 
 ```bash
 mount LABEL=MUTHUR /mnt

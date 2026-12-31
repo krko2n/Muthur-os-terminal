@@ -247,7 +247,9 @@ if [ -n "$UPDATES" ]; then
 set timeout 900
 log_file -noappend $env(LOG)
 source $env(LIB)
-computer -cdrom $env(ISO) -boot d
+# UEFI remembers the installed system and would start that; bootindex is what
+# choosing the medium in the boot menu does.
+computer -drive file=$env(ISO),if=none,id=live,media=cdrom,readonly=on -device ide-cd,drive=live,bootindex=0
 live_shell
 # Word for word what docs/UPDATES.md says.
 if {[run "mount LABEL=MUTHUR /mnt" RESCUE_MOUNT] != 0} { fail "the installed system could not be mounted" }
