@@ -42,7 +42,7 @@ Goal: `muthur` works from a TTY after install, with no display server.
 - [x] Installer builds the CLI, installs it as `muthur-cli`, and `muthur <command>` runs it without starting the GUI.
 - [x] PKGBUILD builds from source (no release binaries exist) and runs the tests in `check()`.
 - [x] CLI and GUI read the same `~/.config/muthur/config.toml`.
-- [x] PKGBUILD split into `muthur-cli-git` (Node only: CLI, packs, tools) and
+- [x] PKGBUILD split into `muthur-cli-git` (CLI, packs, tools) and
   `muthur-os-terminal-git` (desktop, depends on the CLI).
 - [x] Installer installs content packs; uninstaller honours `--prefix`.
 - [x] Decided the long-term CLI runtime: Rust. The backend is a library
@@ -50,9 +50,11 @@ Goal: `muthur` works from a TTY after install, with no display server.
   program (`crates/muthur-cli`).
 - [x] `muthur shell`: the full-screen text interface (shells in tabs and split
   panes, system panels), see [TEXT_INTERFACE.md](TEXT_INTERFACE.md). First
-  version; AI, file and web panels and start at boot come later.
-- Ship the native program in the Debian and Arch packages and the live ISO,
-  then remove `src/cli` and the Node.js dependency.
+  version; AI, file and web panels come later.
+- [x] The terminal-only ISO and systems installed from it open `muthur shell`
+  on the first screen.
+- [x] The Debian and Arch packages and the live ISO ship the native program.
+- Remove `src/cli` (listed in its README).
 
 ## Phase 4: GUI hardening
 

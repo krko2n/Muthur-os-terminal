@@ -539,7 +539,7 @@ src/                      React frontend
   theme.ts                Themes, fonts, layouts, status colours
   audio.ts                Sound packs
   core/                   Logic shared by the GUI and the CLI
-  cli/                    Node.js version of the muthur commands, still in the packages
+  cli/                    Node.js version of the muthur commands, no longer shipped (see its README)
   components/
     Terminal.tsx          Tabs: shells, browser, settings
     terminal/             Shell, browser and game tabs
@@ -596,8 +596,8 @@ MIT - see [LICENSE](LICENSE).
 ---
 
 <!-- MUTHUR-STATS:START -->
-![Lines of Code](https://img.shields.io/badge/lines%20of%20code-37%2C634-c9d1d9?style=flat-square&labelColor=161b22)
-![Project Files](https://img.shields.io/badge/project%20files-279-c9d1d9?style=flat-square&labelColor=161b22)
+![Lines of Code](https://img.shields.io/badge/lines%20of%20code-37%2C968-c9d1d9?style=flat-square&labelColor=161b22)
+![Project Files](https://img.shields.io/badge/project%20files-283-c9d1d9?style=flat-square&labelColor=161b22)
 <!-- MUTHUR-STATS:END -->
 
 </div>

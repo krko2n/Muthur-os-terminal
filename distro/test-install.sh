@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # End-to-end install test: boots a MUTHUR OS ISO in QEMU with a blank disk,
 # runs muthur-install unattended, then boots the installed disk on its own and
-# checks the result (real login, muthur doctor, root on the disk, root locked,
+# checks the result (real login, the text interface after a password on the first
+# screen of the terminal edition, muthur doctor, root on the disk, root locked,
 # SSH and cloud-init off). It then runs a full Arch update with a kernel
 # reinstall, which needs the network, and boots the disk once more.
 #
@@ -105,6 +106,32 @@ proc run {cmd marker} {
         timeout { fail "no result from: $cmd" }
     }
 }
+# Types on the first screen through QEMU's monitor (Ctrl-A C switches to it).
+proc type_on_screen {text} {
+    send "\001c"
+    expect "(qemu)"
+    foreach char [split $text ""] {
+        set key [string map [list - minus \n ret] $char]
+        send "sendkey $key\r"
+        expect "(qemu)"
+        sleep 0.3
+    }
+    send "\001c\r"
+    expect -re {\$ }
+}
+# The password is asked first; only then does the interface open, as that user.
+proc check_first_screen {} {
+    if {[run "for i in \$(seq 90); do pgrep -t pts/0 -x agetty >/dev/null && break; sleep 1; done; pgrep -x kmscon >/dev/null && pgrep -x agetty >/dev/null" SCREEN_LOGIN] != 0} { fail "no login in kmscon on the first screen" }
+    if {[run "pgrep -f 'muthur shell\$' >/dev/null" EARLY] == 0} { fail "the interface started before anyone logged in" }
+    type_on_screen "tester\n"
+    sleep 5
+    type_on_screen "muthur-test-pw\n"
+    if {[run "for i in \$(seq 90); do pgrep -u tester -f 'muthur shell\$' >/dev/null && break; sleep 1; done; pgrep -u tester -f 'muthur shell\$' >/dev/null" INTERFACE] != 0} {
+        fail "the interface did not open after logging in on the first screen"
+    }
+    # A session on the seat: the user can power off without a password.
+    if {[run "loginctl list-sessions --no-legend | grep -E ' tester +seat0 ' >/dev/null" SEAT] != 0} { fail "the session on the first screen has no seat" }
+}
 if {[run "muthur doctor" DOCTOR_EXIT] != 0} { fail "muthur doctor failed on the installed system" }
 if {[run "findmnt -no SOURCE / | grep -q '^/dev/vda'" ROOT_ON_DISK] != 0} { fail "/ is not on the installed disk" }
 if {[run "echo | su -c true root >/dev/null 2>&1; test \$? -ne 0" ROOT_LOCKED] != 0} { fail "root accepts an empty password" }
@@ -119,7 +146,9 @@ if {$env(EXPECTED) eq "terminal"} {
         if {[run "pacman -Q $package >/dev/null 2>&1" GONE] == 0} { fail "$package is still installed on the terminal edition" }
     }
     if {[run "systemctl cat display-manager.service >/dev/null 2>&1" NO_GRAPHICAL] == 0} { fail "the terminal edition starts a graphical session" }
-    if {[run "systemctl is-active -q getty@tty1" SCREEN_LOGIN] != 0} { fail "no login prompt on the screen" }
+    if {[run "pacman -Q nodejs >/dev/null 2>&1" NODE] == 0} { fail "Node.js is on the terminal edition" }
+    if {[run "test -e /etc/muthur/live-autologin" LIVE_LOGIN] == 0} { fail "the live autologin was copied to the disk" }
+    check_first_screen
 } else {
     if {[run "for i in \$(seq 90); do pgrep -u tester muthur-os-termi >/dev/null && break; sleep 5; done; pgrep -u tester muthur-os-termi >/dev/null" APP] != 0} {
         fail "MUTHUR did not start as the new user"
@@ -189,7 +218,34 @@ proc run {cmd marker} {
         timeout { fail "no result from: $cmd" }
     }
 }
+# Types on the first screen through QEMU's monitor (Ctrl-A C switches to it).
+proc type_on_screen {text} {
+    send "\001c"
+    expect "(qemu)"
+    foreach char [split $text ""] {
+        set key [string map [list - minus \n ret] $char]
+        send "sendkey $key\r"
+        expect "(qemu)"
+        sleep 0.3
+    }
+    send "\001c\r"
+    expect -re {\$ }
+}
+# The password is asked first; only then does the interface open, as that user.
+proc check_first_screen {} {
+    if {[run "for i in \$(seq 90); do pgrep -t pts/0 -x agetty >/dev/null && break; sleep 1; done; pgrep -x kmscon >/dev/null && pgrep -x agetty >/dev/null" SCREEN_LOGIN] != 0} { fail "no login in kmscon on the first screen" }
+    if {[run "pgrep -f 'muthur shell\$' >/dev/null" EARLY] == 0} { fail "the interface started before anyone logged in" }
+    type_on_screen "tester\n"
+    sleep 5
+    type_on_screen "muthur-test-pw\n"
+    if {[run "for i in \$(seq 90); do pgrep -u tester -f 'muthur shell\$' >/dev/null && break; sleep 1; done; pgrep -u tester -f 'muthur shell\$' >/dev/null" INTERFACE] != 0} {
+        fail "the interface did not open after logging in on the first screen"
+    }
+    # A session on the seat: the user can power off without a password.
+    if {[run "loginctl list-sessions --no-legend | grep -E ' tester +seat0 ' >/dev/null" SEAT] != 0} { fail "the session on the first screen has no seat" }
+}
 if {[run "muthur doctor" DOCTOR_EXIT] != 0} { fail "muthur doctor failed after the update" }
 if {[run {systemctl is-enabled -q sshd.service || systemctl list-units --state=active --no-legend 'sshd*' | grep .} SSH_ON] == 0} { fail "the update switched SSH on" }
+if {$env(EXPECTED) eq "terminal"} { check_first_screen }
 send_user "\nINSTALL TEST PASSED ($env(EXPECTED) edition)\n"
 EXPECT
