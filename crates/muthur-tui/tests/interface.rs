@@ -822,7 +822,13 @@ fn a_large_screen_is_laid_out_like_the_desktop_edition() {
     assert!(rows[0].contains("LIVE"));
     // The clock is drawn large above the date.
     assert!(rows[1].contains('█') && rows[7].contains("UP "), "{screen}");
-    assert!(rows[49].starts_with(" Ctrl+Space  commands"));
+    // The last line: the command key and what it is for, or an alert when
+    // the machine that runs the tests is busy or full. Both are right.
+    let last = rows[49];
+    assert!(
+        last.starts_with(" Ctrl+Space  commands") || last.starts_with(" Ctrl+Space  ALERT: "),
+        "{last}"
+    );
 
     // The same on 120 columns: no room at the right, so the network moves left.
     let mut narrower = Interface::start(120, 50, CONSOLE);
@@ -859,10 +865,15 @@ fn the_file_manager_follows_the_shell_and_leads_it() {
     it.wait_for("main.rs");
     it.key(KeyCode::Esc);
     assert_eq!(it.app.focus(), Focus::Tab);
-    it.run("pwd");
-    let inside = format!("{}/src\n", work.display());
+    // The shell compares the folder itself and prints a short answer: the
+    // path is long enough to be wrapped where the test runs deep in a tree,
+    // and the answer is nowhere in what was typed.
+    it.run(&format!(
+        "test \"$PWD\" = '{}/src' && echo in-$((40+2))",
+        work.display()
+    ));
     it.wait("the shell to be in the opened folder", |it| {
-        it.focused_text().contains(&inside)
+        it.focused_text().contains("in-42\n")
     });
 
     // A second shell elsewhere: the file manager shows where the focus is.
