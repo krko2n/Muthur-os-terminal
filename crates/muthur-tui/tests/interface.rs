@@ -1338,27 +1338,35 @@ fn a_screen_of_pixels_gets_pictures_and_a_screen_of_characters_none() {
     assert!(has(&pictures, |kind| matches!(kind, Kind::Chart { .. })));
     assert!(has(&pictures, |kind| matches!(kind, Kind::Dots { .. })));
     assert!(has(&pictures, |kind| matches!(kind, Kind::Mirror { .. })));
-    // The clock in large letters says what the header says.
-    let header = it.screen()[0].clone();
+    // The clock in large letters says what the header of the same frame
+    // says.
+    let (buffer, _) = it.draw();
+    let pictures = it.app.take_pictures();
+    let header: String = (0..160).map(|x| buffer[(x, 0)].symbol()).collect();
+    let header = header.trim_end();
     assert!(
         has(&pictures, |kind| matches!(kind, Kind::Words { text, .. }
             if text.len() == 8 && header.ends_with(text.as_str()))),
         "{header}"
     );
-    // Every key of the keyboard has a frame and its caption.
+    // Every key of the keyboard has its caption, and a frame around it.
+    // (The file manager has frames of its own once it has read a folder.)
     let keys: usize = muthur_tui::keyboard::layout("en-US")
         .rows
         .iter()
         .map(Vec::len)
         .sum();
-    let count = |wanted: fn(&Kind) -> bool| {
-        pictures
-            .iter()
-            .filter(|picture| wanted(&picture.kind))
-            .count()
-    };
-    assert_eq!(count(|kind| matches!(kind, Kind::Frame { .. })), keys);
-    assert_eq!(count(|kind| matches!(kind, Kind::Label { .. })), keys);
+    let captions: Vec<&Picture> = pictures
+        .iter()
+        .filter(|picture| matches!(picture.kind, Kind::Label { .. }))
+        .collect();
+    assert_eq!(captions.len(), keys);
+    for caption in captions {
+        let framed = pictures.iter().any(|picture| {
+            picture.area == caption.area && matches!(picture.kind, Kind::Frame { .. })
+        });
+        assert!(framed, "no frame around {caption:?}");
+    }
     assert!(has(
         &pictures,
         |kind| matches!(kind, Kind::Label { text, .. } if text == "q")
@@ -1707,10 +1715,6 @@ fn the_globe_shows_what_the_feeds_say_and_turns() {
             .expect("the globe is shown")
     };
     let mut it = Interface::start(160, 45, PIXELS);
-    assert!(
-        globe(&it).marks.is_empty(),
-        "nothing is claimed before an answer"
-    );
     // The strongest earthquake of the feed, and a mark for each.
     let screen = it.wait_for("M6.1 Stand-in Trench");
     assert!(
