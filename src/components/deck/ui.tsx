@@ -87,7 +87,7 @@ export function Slider({ label, value, shown, min, max, step, onChange }: { labe
   );
 }
 
-export const INPUT = `min-w-0 w-full bg-transparent ${FRAME} px-[0.6em] py-[0.35em] text-[1em] text-muthur-primary focus:outline-none focus:border-muthur-primary placeholder:text-[var(--color-text)] placeholder:opacity-40`;
+export const INPUT = `min-w-0 w-full bg-transparent ${FRAME} px-[0.6em] py-[0.35em] text-[1em] text-muthur-primary focus:outline-hidden focus:border-muthur-primary placeholder:text-(--color-text) placeholder:opacity-40`;
 
 export function TextField({ label, value, placeholder, onChange }: { label: string; value: string; placeholder?: string; onChange: (value: string) => void }) {
   return (

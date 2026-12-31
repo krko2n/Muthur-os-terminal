@@ -236,7 +236,7 @@ export default function AIPanel() {
           >
             {msg.role === 'user' && <span className="opacity-40">&gt; </span>}
             {msg.role === 'assistant' && <span className="opacity-40 text-muthur-primary">MUTHUR: </span>}
-            <span className="whitespace-pre-wrap break-words">{msg.content}</span>
+            <span className="whitespace-pre-wrap wrap-break-word">{msg.content}</span>
           </div>
         ))}
         {loading && (
@@ -265,7 +265,7 @@ export default function AIPanel() {
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={handleKeyDown}
             placeholder="Ask anything..."
-            className="flex-1 bg-transparent border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.2)] px-[0.5vh] py-[0.3vh] text-[max(10.5px,1.3vh)] text-muthur-primary focus:outline-none focus:border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.5)]"
+            className="flex-1 bg-transparent border border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.2)] px-[0.5vh] py-[0.3vh] text-[max(10.5px,1.3vh)] text-muthur-primary focus:outline-hidden focus:border-[rgba(var(--color-r),var(--color-g),var(--color-b),0.5)]"
             disabled={loading}
           />
           <button

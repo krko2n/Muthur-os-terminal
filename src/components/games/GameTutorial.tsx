@@ -47,7 +47,7 @@ export function TutorialOverlay({ tutorial, onDismiss }: { tutorial: GameTutoria
         event.preventDefault();
         dismiss();
       }}
-      className="absolute inset-0 z-50 flex items-center justify-center outline-none"
+      className="absolute inset-0 z-50 flex items-center justify-center outline-hidden"
       style={{
         background: 'rgba(2, 4, 8, 0.92)',
         backdropFilter: 'blur(2px)',

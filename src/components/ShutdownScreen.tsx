@@ -54,7 +54,7 @@ function PowerMenu({ onCancel }: { onCancel: () => void }) {
   };
 
   return (
-    <div role="dialog" aria-label="Power" className="deck fixed inset-0 z-[9700] flex items-center justify-center" style={{ background: 'var(--color-bg)' }}>
+    <div role="dialog" aria-label="Power" className="deck fixed inset-0 z-9700 flex items-center justify-center" style={{ background: 'var(--color-bg)' }}>
       <div className="w-[min(46em,90vw)] flex flex-col gap-[1.2em] border border-muthur-primary p-[2em]">
         <h2 className="text-center text-[2em] font-display tracking-[0.2em] text-muthur-primary text-glow">
           {action ? action.doing : 'POWER'}
