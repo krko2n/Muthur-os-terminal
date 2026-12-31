@@ -28,7 +28,10 @@ proc log_in {} {
         timeout { fail "no shell after login" }
     }
 }
+# $marker must not stand in $cmd followed by "=" and a digit: the terminal shows the command
+# too, and that would be taken for the answer.
 proc run {cmd marker} {
+    if {[regexp "$marker=\\d" $cmd]} { fail "the marker $marker= is part of: $cmd" }
     send "$cmd; echo $marker=\$?\r"
     expect {
         -re "$marker=(\\d+)" { return $expect_out(1,string) }
@@ -68,7 +71,7 @@ proc check_first_screen {} {
     # user may read no keyboard, not even now. In this session that would be
     # every key anyone types.
     set reads_mouse {for p in $(pgrep -u tester -x muthur-kms); do for f in /proc/$p/fd/*; do d=$(readlink $f); case $d in /dev/input/event*) udevadm info -q property $d | grep -qx ID_INPUT_MOUSE=1 && echo $d;; esac; done; done | grep .}
-    if {[run "for i in \$(seq 30); do $reads_mouse && break; sleep 1; done; $reads_mouse" MOUSE] != 0} { fail "the GUI of the user does not read the mouse" }
+    if {[run "for i in \$(seq 30); do $reads_mouse && break; sleep 1; done; $reads_mouse" POINTER_READ] != 0} { fail "the GUI of the user does not read the mouse" }
     if {[run {for d in /dev/input/event*; do udevadm info -q property $d | grep -qx ID_INPUT_KEYBOARD=1 && echo $d; done | grep .} KEYBOARDS] != 0} { fail "there is no keyboard to check" }
     if {[run {for d in /dev/input/event*; do udevadm info -q property $d | grep -qx ID_INPUT_KEYBOARD=1 && test -r $d && echo $d; done | grep .} KEYBOARD_READ] == 0} { fail "the user may read a keyboard" }
     # A session on the seat: the user can power off without a password.
