@@ -2,13 +2,24 @@
 
 Auto-generated from git log.
 
+a7e648f fix(distro): read what is on a disk from the disk before erasing it
+1341e8c docs: auto-update generated docs [skip ci]
 6e27ecf fix(terminal): transparent background and thin scrollbars after the upgrades
 d1143f8 chore(deps): update Rust crates, toml 1.1 and scraper 0.27
 5e4f7fa chore(deps): Tailwind CSS 4
+8580a2c test(distro): start the live medium for the rescue on UEFI too
 f8ac145 chore(deps): Vite 8 and @vitejs/plugin-react 6
 ed7aee9 chore(deps): TypeScript 6
 ddb34ee chore(deps): update React, three.js, xterm 6, Tauri and CSS tooling
 a566f61 ci: update GitHub actions to their current major versions
+5c51081 docs: refresh the README line counters
+fd3f6c8 test(distro): make sure the update server runs and was asked
+d703e53 ci(distro): build the test keyring where its builder may write
+a886c19 test(distro): do not take the shown command for the answer
+cea9fca ci(distro): test the updates, prepare signing and publishing, document both
+21edf26 feat(distro): signed updates of MUTHUR, and a way back
+18b78df feat(distro): the installer asks for everything and shows what it erases
+8903791 feat(kms): a mouse for ordinary users, without a right to the keyboards
 b5779c5 docs: auto-update generated docs [skip ci]
 d28a017 docs(kms): the light GUI on the trial ISO, measured and pictured
 22b7a49 test(distro): the install test expects the light GUI on the first screen
@@ -41,14 +52,3 @@ b6a31de docs: update README counters
 815aa16 chore: keep the line endings of tauri.conf.json
 9548457 docs: update README counters
 88ad55f build(deps): update field-offset to 0.3.8
-5c4fa5e chore(deps): update field-offset, 0.3.6 was yanked
-631010f fix(distro): reset the screen before falling back to the plain console
-c02e236 feat(distro): open the text interface on the first screen and drop Node.js from the packages
-82fb43d feat: add muthur shell, the full-screen text interface
-728bb1a feat: share the backend in a Rust library and add a native muthur program
-57e7993 fix(distro): make the live ISO and installed system usable on real computers
-6e2c9cc ci: temporary dump of upstream archiso files
-5e0d291 chore(release): 0.2.0
-d22c09f docs: auto-update generated docs [skip ci]
-ccc4be3 fix(install): install Xwayland on Debian, whose cage needs it
-45b26ec fix(install): boot into MUTHUR on Debian and Ubuntu
