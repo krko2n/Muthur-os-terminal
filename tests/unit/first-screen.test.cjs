@@ -1,4 +1,4 @@
-// What the first screen of a text system runs: distro/profile's console,
+// What the first screen of a text system runs: packaging/console's console,
 // console-login and profile hook, run for real with stand-ins for kmscon,
 // agetty, login and muthur. distro/test-iso.sh and test-install.sh check the
 // same on the built system in QEMU.
@@ -10,8 +10,8 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { ROOT } = require('../helpers/load-ts.cjs');
 
-const OVERLAY = path.join(ROOT, 'distro/profile/airootfs');
-const source = (file) => fs.readFileSync(path.join(OVERLAY, file), 'utf8');
+const FILES = path.join(ROOT, 'packaging/console');
+const source = (file) => fs.readFileSync(path.join(FILES, file), 'utf8');
 
 function folder(check) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'muthur-screen-'));
@@ -40,9 +40,9 @@ function console_({ kmsconStatus = 1, cmdline = 'quiet', live = false, graphics 
     stub('bin/agetty', `echo "agetty $*" >> "${at('calls')}"`);
     stub('bin/sleep', ':');
     for (const tool of ['cat', 'seq']) fs.symlinkSync(`/usr/bin/${tool}`, at(`bin/${tool}`));
-    const script = source('usr/local/lib/muthur/console')
+    const script = source('console')
       .replaceAll('/usr/bin/agetty', at('bin/agetty'))
-      .replaceAll('/usr/local/lib/muthur/console-login', 'LOGIN')
+      .replaceAll('/usr/lib/muthur/console-login', 'LOGIN')
       .replaceAll('/run/muthur-plain-console', at('gave-up'))
       .replaceAll('/etc/muthur/live-autologin', at('live-autologin'))
       .replaceAll('/proc/cmdline', at('cmdline'))
@@ -95,7 +95,7 @@ test('no kmscon, no graphics device or muthur.console=plain: straight to the pla
 test('the login is marked, keeps the screen colours and seat, and drops the rest', () => {
   folder(({ at, stub, read }) => {
     stub('bin/login', `echo "$*" > "${at('args')}"; /usr/bin/env > "${at('env')}"`);
-    const script = source('usr/local/lib/muthur/console-login').replace('/usr/bin/login', at('bin/login'));
+    const script = source('console-login').replace('/usr/bin/login', at('bin/login'));
     const result = spawnSync('/bin/sh', ['-c', script, 'console-login', '--', 'ripley'], {
       encoding: 'utf8', env: { TERM: 'kmscon', COLORTERM: 'truecolor', HOME: '/wrong', SECRET: 'x' },
     });
@@ -116,7 +116,7 @@ test('the login is marked, keeps the screen colours and seat, and drops the rest
 function login({ marked = true, interfaceStatus = 0, muthur = true }, check) {
   folder(({ at, write, stub, read }) => {
     if (muthur) stub('bin/muthur', `echo "muthur $* marker=\${MUTHUR_CONSOLE:-none}" >> "${at('calls')}"; exit ${interfaceStatus}`);
-    write('hook.sh', source('etc/profile.d/zz-muthur-console.sh'));
+    write('hook.sh', source('zz-muthur-console.sh'));
     const command = `. ${at('hook.sh')}; echo "shell-is-up marker=\${MUTHUR_CONSOLE:-none}"`;
     const env = { PATH: `${at('bin')}:/usr/bin:/bin`, ...(marked ? { MUTHUR_CONSOLE: '1' } : {}) };
     // script(1) gives the shell a terminal, as a login has.

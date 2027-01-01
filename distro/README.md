@@ -47,10 +47,15 @@ this: the desktop and kiosk editions start the desktop there.
 | The screen stays black | switch to the second screen, or add `muthur.console=text` (text interface in kmscon) or `muthur.console=plain` (plain console) to the kernel line in the boot menu |
 
 To choose for every start, write `gui`, `text` or `plain` into
-`/etc/muthur/console`. The GUI reads the keyboard and the mouse from the input
-devices, which root may always do and another user only as a member of the
-group `input`; without that it takes its keys from the console and has no
-mouse.
+`/etc/muthur/console`. All of this is the package `muthur-console-git`
+(`packaging/console/`), so updates reach it.
+
+The GUI has a mouse for every user who is logged in on the screen: a rule for
+the device manager lets that user read mice, touchpads, tablets and touch
+screens, while they are the one in front of it. Keyboards are not in the rule. A
+program that may read them sees every key, passwords included, which is what
+the group `input` allows; no user is put into it. The GUI therefore takes the
+keys from the console and cannot tell Ctrl+Shift+T from Ctrl+T, except for root.
 
 The screen's font and keyboard options are in `/etc/kmscon/kmscon.conf`.
 
@@ -79,9 +84,12 @@ On live media root has no password, and SSH refuses empty passwords.
 
 ## Updates
 
-An installed system has Arch's mirrors set up and its own package signing keys,
-made during the installation, so `sudo pacman -Syu` updates all of Arch. MUTHUR's
-own packages are not updated yet: there is no MUTHUR package server so far.
+`sudo muthur-update` updates Arch and MUTHUR, `sudo muthur-update --undo` takes
+the last update back. Everything has to be signed: by Arch's keys, or by
+MUTHUR's, which come with the image in the package `muthur-keyring`. There is no
+real MUTHUR key and no public repository yet, so for now only Arch is updated.
+[docs/UPDATES.md](../docs/UPDATES.md) has the ways back from a bad update, what
+the signatures protect against, and what the owner does to start publishing.
 
 ## Build
 
@@ -95,6 +103,9 @@ cd packaging/arch && makepkg -s
 sudo distro/build-iso.sh --packages packaging/arch --out distro/out
 sudo distro/build-iso.sh --packages packaging/arch --out distro/out --preset session
 ```
+
+With a `muthur-keyring` package in the same folder, systems installed from the
+image can update MUTHUR itself; without one the script says so and goes on.
 
 `build-iso.sh` copies the upstream archiso `baseline` profile, applies the
 overlay in `distro/profile/` (extra packages, hostname, banner, the first
@@ -137,9 +148,22 @@ distro/screenshot-iso.sh distro/out/muthur-os-session-*.iso session.ppm
 From any live image, as root:
 
 ```bash
-muthur-install                  # interactive: pick an edition, disk, user and password
-muthur-install --edition terminal --disk /dev/sda --user ripley --password-file pw.txt --yes
+muthur-install                  # asks everything, then shows it all before it starts
+muthur-install --edition terminal --disk /dev/sda --user ripley --password-file pw.txt \
+  --keymap sk-qwertz --timezone Europe/Bratislava --locale sk_SK.UTF-8 --yes
 ```
+
+It asks for the keyboard layout, the time zone, the language (how dates, numbers
+and sorting look; MUTHUR itself is in English), the computer's name, a user and
+a password, and the disk. Enter takes what is in brackets, and a part of a name
+searches: `brat` finds `Europe/Bratislava`. The disks are listed with what is on
+them, and those that cannot be used with the reason: the medium you started
+from, one that is in use, one that is smaller than 8 GiB.
+
+**Everything on the chosen disk is erased, other systems included.** The last
+question shows all the answers and what the disk holds now, and wants the name
+of the disk typed out. Until then nothing has been changed. There is no
+installing beside another system, no disk encryption and no swap.
 
 On the session and kiosk images, type it into MUTHUR's own terminal.
 
@@ -153,7 +177,7 @@ Enter, or leaving `--edition` out with `--yes`, installs the edition you booted.
 The Bare Core image has no desktop on it and installs without a network, so it
 can only install the terminal edition. It says so before it touches the disk.
 
-It erases the chosen disk (you must type its name unless `--yes`), copies the
+It copies the
 running live system onto it **offline**, removes the live-media settings
 (autologin, archiso boot hooks, the empty root password, SSH if you had started
 it), creates the package signing keys, creates your user in `wheel` with sudo,
@@ -169,15 +193,31 @@ EDITION=kiosk distro/test-install.sh distro/out/muthur-os-session-*.iso
 ```
 
 It installs onto a blank virtual disk, boots that disk without the ISO and
-fails unless there is a real login prompt, the user can log in, on the terminal
+fails unless the disk was untouched until its name was typed, there is a real login prompt, the user can log in, the answers arrived, on the terminal
 edition the first screen asks for the password and then opens the light GUI
-as that user, drawing on the graphics card (also after the update), `muthur doctor`
+as that user, drawing on the graphics card (also after the update) and reading the mouse but
+no keyboard, `muthur doctor`
 passes, `/` is on the disk, root is locked and the user is in `wheel`. It also
 checks the edition: no graphical packages on `terminal`, MUTHUR running as the
 new user on `desktop` and `kiosk`, and the power key and SysRq off only on
 `kiosk`. SSH and cloud-init must be off. Then it runs `pacman -Syu`, installs a
 package, reinstalls the kernel and boots once more, so it needs a network.
 GitHub runs it on every change to `distro/`, for BIOS and UEFI.
+
+To test the updates of MUTHUR as well, make throw-away keys and repositories
+first, and put the keyring package on the ISO:
+
+```bash
+distro/make-test-repos.sh keys /tmp/updates http://10.0.2.2:8017/current
+distro/make-test-repos.sh repos /tmp/updates packaging/arch/muthur-cli-git-[0-9]*.zst
+cp /tmp/updates/packages/muthur-{keyring-1,cli-git}-* packaging/arch/
+sudo distro/build-iso.sh --packages packaging/arch --out distro/out
+UPDATE_TEST=/tmp/updates distro/test-install.sh distro/out/muthur-os-2*.iso
+```
+
+A changed package has to be refused, a signed one to arrive, and to go back,
+also from the live system. `sudo distro/test-updates.sh` tries every way a
+package or the list can be wrong in half a minute, without a virtual machine.
 
 ## Try it in a VM
 
@@ -192,17 +232,19 @@ GitHub runs it on every change to `distro/`, for BIOS and UEFI.
 | `build-iso.sh` | builds the ISO from the baseline profile + overlay |
 | `test-iso.sh` | boots it in QEMU and checks the terminal-only promise |
 | `screenshot-iso.sh` | boots it with a virtual screen and saves a screenshot |
-| `test-install.sh` | installs to a blank virtual disk and boots the result |
+| `test-install.sh`, `.exp` | installs to a virtual disk, boots the result, updates it |
+| `test-updates.sh` | signed updates and refusals with the real pacman, in a folder |
+| `make-test-repos.sh` | throw-away keys and good and bad repositories for both |
 | `profile/airootfs/usr/local/bin/muthur-install` | the offline installer on every image |
-| `profile/airootfs/usr/local/lib/muthur/` | what runs on the first screen (with `etc/profile.d/zz-muthur-console.sh`) |
+| `../packaging/console/` | what runs on the first screen, and the rule for the mouse |
 | `presets/session/` | packages and greetd/cage config for the session preset |
 | `profile/packages.x86_64.extra` | packages added to the baseline list |
 | `profile/airootfs/` | files copied into the live system |
 
 ## Next steps
 
-Choosing the time zone, language and keyboard during the installation, and a
-prebuilt package repository, so an installed system can update MUTHUR. Nothing
+The signing key and the public package repository, which only the owner can
+start (docs/UPDATES.md). Nothing
 has been tried on a physical computer yet. Secure Boot has to be off.
 
 The kiosk image has no VT switching, SysRq, power or suspend keys, and no

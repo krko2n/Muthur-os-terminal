@@ -256,7 +256,7 @@ muthur --help                              # everything else
 
 ### Live ISO
 
-A bootable MUTHUR OS image can be built from [`distro/`](distro/README.md) in three presets: terminal-only, booting straight into the fullscreen session, or a locked-down kiosk of that session. Every image includes `muthur-install`, which copies the running live system onto a disk with no network needed; it erases the chosen disk. From the session and kiosk images you choose what to install: terminal only, desktop or kiosk.
+A bootable MUTHUR OS image can be built from [`distro/`](distro/README.md) in three presets: terminal-only, booting straight into the fullscreen session, or a locked-down kiosk of that session. Every image includes `muthur-install`, which copies the running live system onto a disk with no network needed; it erases the chosen disk. It shows what is on every disk first and wants the name of the disk typed out. `muthur-update` updates an installed system and takes a bad update back (see [`docs/UPDATES.md`](docs/UPDATES.md)). From the session and kiosk images you choose what to install: terminal only, desktop or kiosk.
 
 ### Other commands
 
@@ -601,8 +601,8 @@ MIT - see [LICENSE](LICENSE).
 ---
 
 <!-- MUTHUR-STATS:START -->
-![Lines of Code](https://img.shields.io/badge/lines%20of%20code-56%2C652-c9d1d9?style=flat-square&labelColor=161b22)
-![Project Files](https://img.shields.io/badge/project%20files-311-c9d1d9?style=flat-square&labelColor=161b22)
+![Lines of Code](https://img.shields.io/badge/lines%20of%20code-57%2C981-c9d1d9?style=flat-square&labelColor=161b22)
+![Project Files](https://img.shields.io/badge/project%20files-320-c9d1d9?style=flat-square&labelColor=161b22)
 <!-- MUTHUR-STATS:END -->
 
 </div>

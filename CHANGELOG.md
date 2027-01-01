@@ -20,7 +20,13 @@ For detailed commit history, see [VERSION_HISTORY.md](VERSION_HISTORY.md).
 - The text-only live ISO starts the light GUI on the first screen where it can draw, and the text interface where it cannot. `muthur.console=text` on the kernel command line, or `text` in `/etc/muthur/console`, starts the text interface on purpose.
 - `muthur shell`: the open tabs come back at the next start, the settings and the start presets (BIOS, CRT, silent) are reachable from the commands (Ctrl+Space, `K`).
 
+- Installed systems can update MUTHUR itself from a signed package repository: `sudo muthur-update`. Unsigned, changed and foreign packages are refused. `sudo muthur-update --undo` takes the last update back, also from the live medium when the computer does not start. There is no signing key and no public repository yet. See `docs/UPDATES.md`.
+- `muthur-install` asks for the keyboard layout, time zone, language and computer name, shows every disk with what is on it, and sums everything up before it erases anything. It refuses a disk that is in use.
+- The mouse works in the light GUI for ordinary users on installed systems, without a right to read the keyboard.
+
 ### Changed
+- What runs on the first screen is a package of its own, `muthur-console-git`, so that updates reach it.
+- The user that `muthur-install` creates is no longer in the group `input`, which let every program of that user read all keyboards.
 - The backend moved out of the desktop app into a library (`crates/muthur-core`) that both editions use and that contains nothing graphical.
 
 ### Fixed

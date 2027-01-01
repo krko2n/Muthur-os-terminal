@@ -73,6 +73,12 @@ test('package keys are made on the new disk and no agent is left running', () =>
   ]);
 }));
 
+test('the keys of MUTHUR are set up where the image has them', () => onDisk(({ at, write, run }) => {
+  write('usr/share/pacman/keyrings/muthur.gpg');
+  assert.equal(run('setup_package_keys', `chroot() { shift; echo "$*" >> "${at('commands')}"; }`).status, 0);
+  assert.match(fs.readFileSync(at('commands'), 'utf8'), /^pacman-key --populate archlinux muthur$/m);
+}));
+
 test('package keys that cannot be made stop the installation and say why', () => onDisk(({ run }) => {
   for (const step of ['--init', '--populate']) {
     const { status, stderr } = run('setup_package_keys', `chroot() { case "$*" in *${step}*) echo "gpg: no entropy"; return 1 ;; esac; }`);

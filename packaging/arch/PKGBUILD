@@ -1,15 +1,16 @@
 # Maintainer: MUTHUR Development <noreply@github.com>
 #
-# Builds MUTHUR from source (there are no prebuilt release binaries) as two
+# Builds MUTHUR from source (there are no prebuilt release binaries) as three
 # packages, so a terminal-only system never pulls in WebKit/GTK:
 #   muthur-cli-git          terminal program, content packs, tools (no runtime needed)
+#   muthur-console-git      MUTHUR OS only: MUTHUR on the first screen (tty1)
 #   muthur-os-terminal-git  the desktop app (depends on muthur-cli-git)
 #
 # Local test build from a checkout:
 #   MUTHUR_PKG_SOURCE="git+file:///path/to/Muthur-os-terminal#branch=main" makepkg -si
 
 pkgbase=muthur-os-terminal-git
-pkgname=('muthur-cli-git' 'muthur-os-terminal-git')
+pkgname=('muthur-cli-git' 'muthur-console-git' 'muthur-os-terminal-git')
 pkgver=0.2.0
 pkgrel=1
 pkgdesc="Cinematic terminal inspired by MU/TH/UR 6000 and eDEX-UI, with a terminal-only CLI"
@@ -64,6 +65,7 @@ package_muthur-cli-git() {
     "$pkgdir/usr/share/licenses/$pkgname/OFL-ShareTechMono.txt"
   install -Dm755 packaging/bin/muthur "$pkgdir/usr/bin/muthur"
   install -Dm755 packaging/bin/kys "$pkgdir/usr/bin/kys"
+  install -Dm755 packaging/bin/muthur-update "$pkgdir/usr/bin/muthur-update"
   install -Dm755 scripts/muthur-offline-pack.sh "$pkgdir/usr/bin/muthur-offline-pack"
 
   # Offline content packs read by 'muthur wiki' and 'muthur package'.
@@ -77,6 +79,24 @@ package_muthur-cli-git() {
   install -Dm644 examples/config.toml.example "$pkgdir/etc/muthur/config.toml.example"
   install -Dm644 README.md "$pkgdir/usr/share/doc/muthur-cli/README.md"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+# A package, not loose files on the ISO, so that updates reach it.
+package_muthur-console-git() {
+  pkgdesc="MUTHUR on the first screen instead of a plain login (made for MUTHUR OS)"
+  depends=('muthur-cli-git' 'bash' 'systemd' 'util-linux' 'kbd'
+           'kmscon' 'fontconfig' 'freetype2' 'ttf-dejavu')
+  provides=('muthur-console')
+  conflicts=('muthur-console')
+  backup=('etc/kmscon/kmscon.conf')
+  cd muthur/packaging/console
+
+  install -Dm755 -t "$pkgdir/usr/lib/muthur" console console-login
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/system/getty@tty1.service.d" muthur-console.conf
+  install -Dm644 -t "$pkgdir/usr/lib/udev/rules.d" 70-muthur-pointer.rules
+  install -Dm644 -t "$pkgdir/etc/profile.d" zz-muthur-console.sh
+  install -Dm644 -t "$pkgdir/etc/kmscon" kmscon.conf
+  install -Dm644 ../../LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }
 
 package_muthur-os-terminal-git() {

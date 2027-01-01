@@ -6,6 +6,11 @@
 # SSH and cloud-init off). It then runs a full Arch update with a kernel
 # reinstall, which needs the network, and boots the disk once more.
 #
+# With UPDATE_TEST=<out of distro/make-test-repos.sh> it also updates MUTHUR
+# itself from a signed test repository, checks that a changed package is
+# refused, and takes the update back, on the running system and from the live
+# one. The ISO must hold the muthur-keyring made there. Needs python3.
+#
 #   distro/test-install.sh <muthur-os.iso> [workdir]
 #   FIRMWARE=uefi distro/test-install.sh <muthur-os.iso> [workdir]
 #   EDITION=kiosk distro/test-install.sh <muthur-os-session.iso> [workdir]
@@ -21,6 +26,7 @@ set -euo pipefail
 ISO="${1:?usage: distro/test-install.sh <iso> [workdir]}"
 WORK="${2:-$(mktemp -d)}"
 mkdir -p "$WORK"
+WORK="$(cd "$WORK" && pwd)"
 DISK="$WORK/muthur-disk.qcow2"
 for tool in qemu-system-x86_64 qemu-img expect; do
     command -v "$tool" >/dev/null || { echo "test-install: $tool not installed" >&2; exit 1; }
@@ -46,23 +52,79 @@ case "$(basename "$ISO")" in
 esac
 EXPECTED="${EDITION:-$IMAGE_EDITION}"
 
+export ISO DISK ACCEL FW_ARGS EXPECTED
+export LIB="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/test-install.exp"
+export NIC="${QEMU_NIC:-user,model=virtio-net-pci}"
+
+# The repositories that the installed system updates MUTHUR from.
+export UPDATES="${UPDATE_TEST:+$UPDATE_TEST/www}"
+if [ -n "$UPDATES" ]; then
+    [ -d "$UPDATES/good" ] || { echo "test-install: no test repositories in $UPDATE_TEST" >&2; exit 1; }
+    ln -sfn tampered "$UPDATES/current"
+    (cd "$UPDATES" && exec python3 -m http.server --bind 127.0.0.1 "${UPDATE_PORT:-8017}" >"$WORK/updates.log" 2>&1) &
+    trap 'kill %1' EXIT
+    export UPDATES_LOG="$WORK/updates.log"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        (: <"/dev/tcp/127.0.0.1/${UPDATE_PORT:-8017}") 2>/dev/null && break
+        sleep 1
+    done
+    kill -0 %1 2>/dev/null || { cat "$UPDATES_LOG" >&2; echo "test-install: the update server did not start" >&2; exit 1; }
+fi
+
 rm -f "$DISK"
 qemu-img create -q -f qcow2 "$DISK" 10G
 echo ">> Stage 1: install from $ISO onto a blank disk (accel=$ACCEL, firmware=$FIRMWARE, edition=$EXPECTED)"
 
-ISO="$ISO" DISK="$DISK" ACCEL="$ACCEL" FW_ARGS="$FW_ARGS" EDITION_ARGS="${EDITION:+--edition $EDITION}" \
+EDITION_ARGS="${EDITION:+--edition $EDITION}" \
     LOG="$WORK/install.log" expect <<'EXPECT'
 set timeout 1800
 log_file -noappend $env(LOG)
-proc fail {msg} { send_user "\nTEST FAILED: $msg\n"; exit 1 }
-spawn qemu-system-x86_64 -machine accel=$env(ACCEL) -m 3072 -smp 2 -nographic {*}$env(FW_ARGS) \
-    -cdrom $env(ISO) -drive file=$env(DISK),if=virtio,format=qcow2 -boot d -no-reboot
-expect {
-    -re {root@muthur[^#]*# } {}
-    timeout { fail "live system did not reach a root shell" }
-    eof { fail "QEMU exited early" }
+source $env(LIB)
+computer -cdrom $env(ISO) -boot d
+live_shell
+if {$env(EDITION_ARGS) ne ""} {
+    send "printf 'muthur-test-pw\\n' > /tmp/pw && muthur-install --disk /dev/vda --user tester --password-file /tmp/pw --keymap uk --timezone Europe/Bratislava --locale en_IE.UTF-8 --yes $env(EDITION_ARGS); echo INSTALL_EXIT=\$?\r"
+} else {
+    # Somebody at the keyboard, who also gets things wrong.
+    proc answer {question reply} {
+        expect {
+            $question { send "$reply\r" }
+            timeout { fail "the installer did not ask: $question" }
+        }
+    }
+    # The disk held something, which has to be shown before it goes.
+    send "mkfs.ext4 -qF -L HOLIDAYS /dev/vda; muthur-install; echo INSTALL_EXIT=\$?\r"
+    set timeout 60
+    if {$env(EXPECTED) ne "terminal"} { answer "Install which edition?" "" }
+    answer "Keyboard layout" "uk"
+    answer "Time zone" "bratis"
+    expect "Europe/Bratislava" {} timeout { fail "the time zone was not found by a part of its name" }
+    answer "Time zone" "europe/bratislava"
+    answer "Language" "en_IE.UTF-8"
+    answer "Name of this computer" ""
+    answer "New user name:" "root"
+    answer "New user name:" "tester"
+    answer "Password for tester:" "muthur-test-pw"
+    answer "Repeat password:" "something-else"
+    answer "Password for tester:" "muthur-test-pw"
+    answer "Repeat password:" "muthur-test-pw"
+    answer "Install MUTHUR OS to which disk?" "7"
+    answer "Install MUTHUR OS to which disk?" "1"
+    expect "EVERYTHING ON /dev/vda WILL BE ERASED" {} timeout { fail "no warning before the disk is erased" }
+    expect "HOLIDAYS" {} timeout { fail "the warning does not say what is on the disk" }
+    answer "Type the disk name" "yes"
+    expect -re {INSTALL_EXIT=[1-9]} {} timeout { fail "the installer went on without the right answer" }
+    send "blkid -L HOLIDAYS >/dev/null; echo KEPT=\$?\r"
+    expect {
+        -re {KEPT=0} {}
+        -re {KEPT=[1-9]} { fail "the disk was changed before the last question was answered" }
+        timeout { fail "no answer about the disk" }
+    }
+    send "printf 'muthur-test-pw\\n' > /tmp/pw && muthur-install --user tester --password-file /tmp/pw --keymap uk --timezone Europe/Bratislava --locale en_IE.UTF-8 --hostname muthur --disk /dev/vda; echo INSTALL_EXIT=\$?\r"
+    if {$env(EXPECTED) ne "terminal"} { answer "Install which edition?" "" }
+    answer "Type the disk name" "/dev/vda"
+    set timeout 1800
 }
-send "printf 'muthur-test-pw\\n' > /tmp/pw && muthur-install --disk /dev/vda --user tester --password-file /tmp/pw --yes $env(EDITION_ARGS); echo INSTALL_EXIT=\$?\r"
 expect {
     -re {INSTALL_EXIT=0} {}
     -re {INSTALL_EXIT=[1-9]} { fail "muthur-install failed (see install.log)" }
@@ -80,64 +142,12 @@ expect eof
 EXPECT
 
 echo ">> Stage 2: boot the installed disk without the ISO"
-DISK="$DISK" ACCEL="$ACCEL" FW_ARGS="$FW_ARGS" EXPECTED="$EXPECTED" LOG="$WORK/firstboot.log" expect <<'EXPECT'
+LOG="$WORK/firstboot.log" expect <<'EXPECT'
 set timeout 900
 log_file -noappend $env(LOG)
-proc fail {msg} { send_user "\nTEST FAILED: $msg\n"; exit 1 }
-spawn qemu-system-x86_64 -machine accel=$env(ACCEL) -m 3072 -smp 2 -nographic {*}$env(FW_ARGS) \
-    -drive file=$env(DISK),if=virtio,format=qcow2 -boot c -no-reboot
-expect {
-    -re {root@muthur[^#]*# } { fail "installed system logged in as root by itself" }
-    "muthur login:" {}
-    timeout { fail "installed system did not reach a login prompt" }
-    eof { fail "QEMU exited before login" }
-}
-send "tester\r"
-expect "Password:" { send "muthur-test-pw\r" }
-expect {
-    -re {tester@muthur[^$]*\$ } {}
-    "Login incorrect" { fail "the new user could not log in" }
-    timeout { fail "no shell after login" }
-}
-proc run {cmd marker} {
-    send "$cmd; echo $marker=\$?\r"
-    expect {
-        -re "$marker=(\\d+)" { return $expect_out(1,string) }
-        timeout { fail "no result from: $cmd" }
-    }
-}
-# Types on the first screen through QEMU's monitor (Ctrl-A C switches to it).
-proc type_on_screen {text} {
-    send "\001c"
-    expect "(qemu)"
-    foreach char [split $text ""] {
-        set key [string map [list - minus \n ret] $char]
-        send "sendkey $key\r"
-        expect "(qemu)"
-        sleep 0.3
-    }
-    send "\001c\r"
-    expect -re {\$ }
-}
-# The password is asked first, on the console that MUTHUR's light GUI then
-# draws on; only then does the GUI open, as that user.
-proc check_first_screen {} {
-    if {[run "for i in \$(seq 90); do pgrep -t tty1 -x agetty >/dev/null && break; sleep 1; done; pgrep -t tty1 -x agetty >/dev/null && test -e /run/muthur-gui" SCREEN_LOGIN] != 0} { fail "no login for the GUI on the first screen" }
-    if {[run "pgrep -x muthur-kms >/dev/null || pgrep -f 'muthur shell\$' >/dev/null" EARLY] == 0} { fail "the interface started before anyone logged in" }
-    type_on_screen "tester\n"
-    sleep 5
-    type_on_screen "muthur-test-pw\n"
-    if {[run "for i in \$(seq 90); do pgrep -u tester -x muthur-kms >/dev/null && break; sleep 1; done; pgrep -u tester -x muthur-kms >/dev/null" INTERFACE] != 0} {
-        fail "the GUI did not open after logging in on the first screen"
-    }
-    # It draws as that user: it holds the graphics card and did not fall back
-    # to the text interface.
-    set holds_card {for p in $(pgrep -u tester -x muthur-kms); do ls -l /proc/$p/fd; done 2>/dev/null | grep -q /dev/dri/card}
-    if {[run "for i in \$(seq 30); do $holds_card && break; sleep 1; done; $holds_card" DRAWS] != 0} { fail "the GUI of the user does not draw on the graphics card" }
-    if {[run "pgrep -f 'muthur shell\$' >/dev/null || pgrep -x kmscon >/dev/null" TEXT_BESIDE] == 0} { fail "the text interface or kmscon runs beside the GUI" }
-    # A session on the seat: the user can power off without a password.
-    if {[run "loginctl list-sessions --no-legend | grep -E ' tester +seat0 ' >/dev/null" SEAT] != 0} { fail "the session on the first screen has no seat" }
-}
+source $env(LIB)
+computer -boot c
+log_in
 if {[run "muthur doctor" DOCTOR_EXIT] != 0} { fail "muthur doctor failed on the installed system" }
 if {[run "findmnt -no SOURCE / | grep -q '^/dev/vda'" ROOT_ON_DISK] != 0} { fail "/ is not on the installed disk" }
 if {[run "echo | su -c true root >/dev/null 2>&1; test \$? -ne 0" ROOT_LOCKED] != 0} { fail "root accepts an empty password" }
@@ -145,6 +155,12 @@ if {[run "test ! -e /etc/systemd/system/getty@tty1.service.d/autologin.conf" NO_
 if {[run "id -nG | grep -qw wheel" IN_WHEEL] != 0} { fail "the new user is not in wheel" }
 if {[run "test ! -e /usr/share/muthur/editions" NO_LEFTOVERS] != 0} { fail "the installer's own files were left on the disk" }
 if {[run "sudo -S -p '' true <<< muthur-test-pw" SUDO] != 0} { fail "the new user cannot use sudo" }
+
+# What was answered in the installer.
+if {[run "grep -qx KEYMAP=uk /etc/vconsole.conf" KEYMAP] != 0} { fail "the keyboard layout was not set" }
+if {[run "readlink /etc/localtime | grep -qx /usr/share/zoneinfo/Europe/Bratislava" ZONE] != 0} { fail "the time zone was not set" }
+if {[run {test "$LANG" = en_IE.UTF-8 && locale -a | grep -qix en_IE.utf8} LANGUAGE] != 0} { fail "the language was not set" }
+if {[run "id -nG | grep -qw input" INPUT_GROUP] == 0} { fail "the new user may read every keyboard (group input)" }
 
 # The edition: what is on the disk, what runs, and what is locked.
 if {$env(EXPECTED) eq "terminal"} {
@@ -159,6 +175,10 @@ if {$env(EXPECTED) eq "terminal"} {
     if {[run "for i in \$(seq 90); do pgrep -u tester muthur-os-termi >/dev/null && break; sleep 5; done; pgrep -u tester muthur-os-termi >/dev/null" APP] != 0} {
         fail "MUTHUR did not start as the new user"
     }
+    # The compositor gets the keyboard and the mouse from the login service.
+    set has_input {for p in $(pgrep -x cage); do sudo -S -p '' ls -l /proc/$p/fd <<< muthur-test-pw; done | grep -q /dev/input/event}
+    if {[run $has_input COMPOSITOR_INPUT] != 0} { fail "the desktop has no keyboard and mouse" }
+    if {[run "pacman -Q muthur-console-git >/dev/null 2>&1" TEXT_SCREEN] == 0} { fail "the text screen is still installed beside the desktop" }
 }
 set locked [expr {$env(EXPECTED) eq "kiosk"}]
 if {([run "busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager HandlePowerKey | grep -q ignore" POWER_KEY] == 0) != $locked} {
@@ -183,6 +203,28 @@ set sudo {sudo -S -p ''}
 set secret {<<< muthur-test-pw}
 if {[run "$sudo pacman-key --list-keys $secret 2>/dev/null | grep -q archlinux.org" KEYS] != 0} { fail "no Arch package signing keys" }
 set timeout 1800
+
+# MUTHUR's own updates: a changed package is refused, a signed one arrives, it
+# can be taken back, and arrives again. distro/test-updates.sh has every way a
+# package can be wrong; this is the whole path on a real installation.
+if {$env(UPDATES) ne ""} {
+    proc serve {case} { global env; exec ln -sfn $case $env(UPDATES)/current }
+    set new_version {pacman -Q muthur-cli-git | grep -q ' 99\.1-1$'}
+    if {[run "test -f /usr/share/pacman/keyrings/muthur.gpg && tail -n1 /etc/pacman.conf | grep -q muthur-repo" SOURCE] != 0} { fail "the installed system has no update source" }
+    if {[run "$sudo muthur-update --yes $secret" TAMPERED] == 0} { fail "a changed package was accepted" }
+    # Refused for what it is, not because nobody could reach the server.
+    if {[catch {exec grep -qE {GET /current/muthur-cli-git-99\.1-1-[^ ]*zst .* 200} $env(UPDATES_LOG)}]} { fail "the changed package was never fetched, so the refusal proves nothing" }
+    if {[run $new_version REFUSED] == 0} { fail "the changed package was installed" }
+    serve good
+    if {[run "$sudo muthur-update --yes $secret" MUTHUR_UPDATE] != 0} { fail "MUTHUR could not be updated" }
+    if {[run "$new_version && test -f /usr/share/muthur/update-test" ARRIVED] != 0} { fail "the update of MUTHUR did not arrive" }
+    # The version from the ISO is not on the server any more: the installer kept
+    # it, so there is a way back all the same.
+    exec sh -c "rm -f $env(UPDATES)/good/muthur-cli-git-0*"
+    if {[run "$sudo muthur-update --undo --yes $secret" UNDO] != 0} { fail "the update could not be taken back" }
+    if {[run $new_version UNDONE] == 0} { fail "the update is still there after going back" }
+    if {[run "$sudo muthur-update --yes $secret" UPDATE_AGAIN] != 0} { fail "MUTHUR could not be updated again" }
+}
 if {[run "$sudo pacman -Syu --noconfirm --needed tree $secret" UPDATE] != 0} { fail "the full Arch update failed" }
 if {[run "tree --version >/dev/null" SIGNED_PACKAGE] != 0} { fail "the package did not install" }
 if {[run "$sudo pacman -S --noconfirm linux $secret" KERNEL] != 0} { fail "reinstalling the kernel failed" }
@@ -199,65 +241,38 @@ expect { eof {} timeout { fail "did not power off" } }
 send_user "\nUPDATE PASSED\n"
 EXPECT
 
-echo ">> Stage 3: boot again after the update"
-DISK="$DISK" ACCEL="$ACCEL" FW_ARGS="$FW_ARGS" EXPECTED="$EXPECTED" LOG="$WORK/after-update.log" expect <<'EXPECT'
+if [ -n "$UPDATES" ]; then
+    echo ">> Stage 3: take the update back from the live system, as if the disk did not start"
+    LOG="$WORK/rescue.log" expect <<'EXPECT'
 set timeout 900
 log_file -noappend $env(LOG)
-proc fail {msg} { send_user "\nTEST FAILED: $msg\n"; exit 1 }
-spawn qemu-system-x86_64 -machine accel=$env(ACCEL) -m 3072 -smp 2 -nographic {*}$env(FW_ARGS) \
-    -drive file=$env(DISK),if=virtio,format=qcow2 -boot c -no-reboot
-expect {
-    "muthur login:" {}
-    timeout { fail "the updated system did not reach a login prompt" }
-    eof { fail "QEMU exited before login" }
+source $env(LIB)
+# UEFI remembers the installed system and would start that; bootindex is what
+# choosing the medium in the boot menu does.
+computer -drive file=$env(ISO),if=none,id=live,media=cdrom,readonly=on -device ide-cd,drive=live,bootindex=0
+live_shell
+# Word for word what docs/UPDATES.md says.
+if {[run "mount LABEL=MUTHUR /mnt" RESCUE_MOUNT] != 0} { fail "the installed system could not be mounted" }
+if {$env(FW_ARGS) ne ""} {
+    if {[run "mount LABEL=MUTHUR_ESP /mnt/boot" RESCUE_BOOT] != 0} { fail "the boot partition could not be mounted" }
 }
-send "tester\r"
-expect "Password:" { send "muthur-test-pw\r" }
-expect {
-    -re {tester@muthur[^$]*\$ } {}
-    timeout { fail "no shell after the update" }
-}
-proc run {cmd marker} {
-    send "$cmd; echo $marker=\$?\r"
-    expect {
-        -re "$marker=(\\d+)" { return $expect_out(1,string) }
-        timeout { fail "no result from: $cmd" }
-    }
-}
-# Types on the first screen through QEMU's monitor (Ctrl-A C switches to it).
-proc type_on_screen {text} {
-    send "\001c"
-    expect "(qemu)"
-    foreach char [split $text ""] {
-        set key [string map [list - minus \n ret] $char]
-        send "sendkey $key\r"
-        expect "(qemu)"
-        sleep 0.3
-    }
-    send "\001c\r"
-    expect -re {\$ }
-}
-# The password is asked first, on the console that MUTHUR's light GUI then
-# draws on; only then does the GUI open, as that user.
-proc check_first_screen {} {
-    if {[run "for i in \$(seq 90); do pgrep -t tty1 -x agetty >/dev/null && break; sleep 1; done; pgrep -t tty1 -x agetty >/dev/null && test -e /run/muthur-gui" SCREEN_LOGIN] != 0} { fail "no login for the GUI on the first screen" }
-    if {[run "pgrep -x muthur-kms >/dev/null || pgrep -f 'muthur shell\$' >/dev/null" EARLY] == 0} { fail "the interface started before anyone logged in" }
-    type_on_screen "tester\n"
-    sleep 5
-    type_on_screen "muthur-test-pw\n"
-    if {[run "for i in \$(seq 90); do pgrep -u tester -x muthur-kms >/dev/null && break; sleep 1; done; pgrep -u tester -x muthur-kms >/dev/null" INTERFACE] != 0} {
-        fail "the GUI did not open after logging in on the first screen"
-    }
-    # It draws as that user: it holds the graphics card and did not fall back
-    # to the text interface.
-    set holds_card {for p in $(pgrep -u tester -x muthur-kms); do ls -l /proc/$p/fd; done 2>/dev/null | grep -q /dev/dri/card}
-    if {[run "for i in \$(seq 30); do $holds_card && break; sleep 1; done; $holds_card" DRAWS] != 0} { fail "the GUI of the user does not draw on the graphics card" }
-    if {[run "pgrep -f 'muthur shell\$' >/dev/null || pgrep -x kmscon >/dev/null" TEXT_BESIDE] == 0} { fail "the text interface or kmscon runs beside the GUI" }
-    # A session on the seat: the user can power off without a password.
-    if {[run "loginctl list-sessions --no-legend | grep -E ' tester +seat0 ' >/dev/null" SEAT] != 0} { fail "the session on the first screen has no seat" }
-}
+if {[run "arch-chroot /mnt muthur-update --undo --yes" RESCUE_UNDO] != 0} { fail "the update could not be taken back from the live system" }
+if {[run "umount -R /mnt" RESCUE_UNMOUNT] != 0} { fail "the disk stayed busy" }
+send "poweroff\r"
+expect { eof {} timeout { fail "did not power off" } }
+EXPECT
+fi
+
+echo ">> Last stage: boot again after the update"
+LOG="$WORK/after-update.log" expect <<'EXPECT'
+set timeout 900
+log_file -noappend $env(LOG)
+source $env(LIB)
+computer -boot c
+log_in
 if {[run "muthur doctor" DOCTOR_EXIT] != 0} { fail "muthur doctor failed after the update" }
 if {[run {systemctl is-enabled -q sshd.service || systemctl list-units --state=active --no-legend 'sshd*' | grep .} SSH_ON] == 0} { fail "the update switched SSH on" }
+if {$env(UPDATES) ne "" && [run "test -e /usr/share/muthur/update-test" RESCUED] == 0} { fail "the update is still there after going back from the live system" }
 if {$env(EXPECTED) eq "terminal"} { check_first_screen }
 send_user "\nINSTALL TEST PASSED ($env(EXPECTED) edition)\n"
 EXPECT

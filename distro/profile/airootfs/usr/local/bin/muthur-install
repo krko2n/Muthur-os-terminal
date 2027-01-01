@@ -1,26 +1,37 @@
 #!/usr/bin/env bash
 # MUTHUR OS installer: copies the running live system onto a disk, offline.
 #
-#   muthur-install                       interactive: edition, disk, user, password
+#   muthur-install                       asks everything it needs, and once more
+#                                        before it erases the disk
 #   muthur-install --disk /dev/vda --user ripley --password-file pw.txt --yes
 #
 # Everything on the chosen disk is erased. UEFI machines get GPT + systemd-boot,
 # BIOS machines get MBR + syslinux. No network is needed: the installed system
 # is the live system you are running, minus the live-media settings and, for the
 # terminal edition, minus the desktop. SSH is off on it, and it has its own
-# package signing keys, so 'pacman -Syu' works once there is a network.
+# package signing keys, so 'muthur-update' works once there is a network.
 set -euo pipefail
 
 DISK=""
 NEW_USER=""
 PASSWORD=""
-HOSTNAME_NEW="muthur"
+HOSTNAME_NEW=""
+KEYMAP=""
+TIMEZONE=""
+LOCALE=""
 ASSUME_YES=0
 TARGET="/mnt/muthur-target"
 BOOT_MEDIUM="/run/archiso/bootmnt"
+MIN_BYTES=$((8 * 1024 * 1024 * 1024))
+# Where the choices come from.
+KEYMAPS="/usr/share/kbd/keymaps"
+ZONES="/usr/share/zoneinfo"
+LOCALES="/usr/share/i18n/SUPPORTED"
+XKB_MAP="/usr/share/systemd/kbd-model-map"
 EDITION=""
 # Written by distro/build-iso.sh on images that hold the desktop.
 EDITIONS="/usr/share/muthur/editions"
+PACKAGES="/usr/share/muthur/packages"
 KIOSK_LOGIND="/etc/systemd/logind.conf.d/muthur-kiosk.conf"
 KIOSK_SYSCTL="/etc/sysctl.d/99-muthur-kiosk.conf"
 
@@ -28,7 +39,7 @@ say() { printf '\033[32m>>\033[0m %s\n' "$*"; }
 die() { printf 'muthur-install: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
     cat <<'EOF'
 
 Options:
@@ -40,9 +51,250 @@ Options:
   --disk <device>         whole disk to install to (e.g. /dev/sda, /dev/nvme0n1)
   --user <name>           user to create (member of wheel, may use sudo)
   --password-file <file>  read the user's password from a file (first line)
-  --hostname <name>       hostname for the installed system (default: muthur)
-  --yes                   do not ask before erasing the disk
+  --hostname <name>       name of the computer (default: muthur)
+  --keymap <name>         keyboard layout, as in "localectl list-keymaps"
+                          (default: us)
+  --timezone <zone>       such as Europe/Bratislava (default: UTC)
+  --locale <name>         how dates, numbers and sorting look, such as
+                          sk_SK.UTF-8 (default: C.UTF-8). MUTHUR itself speaks
+                          English
+  --yes                   ask nothing: the disk is erased without a question
 EOF
+}
+
+# ---- questions ---------------------------------------------------------------
+
+keymaps() { find "$KEYMAPS" -name '*.map.gz' -printf '%f\n' | sed 's/\.map\.gz$//' | sort -u; }
+timezones() {
+    echo UTC
+    (cd "$ZONES" && find Africa America Antarctica Arctic Asia Atlantic Australia Europe Indian Pacific -type f) | sort
+}
+locales() {
+    { echo C.UTF-8; awk '$2 == "UTF-8" { print $1 }' "$LOCALES"; } | sort -u
+}
+
+# The entry of a list (standard input) that is meant by $1, however its letters
+# are written. An error when there is none.
+in_list() { grep -ixF -- "$1" | head -n1 | grep .; }
+
+# Settles the variable named $1. $2 is what to call it, $3 the default, $4 the
+# command that lists what there is. A part of a name lists what contains it.
+choose() {
+    local -n chosen="$1"
+    local what="$2" default="$3" list="$4" answer found
+    if [ -n "$chosen" ]; then
+        found="$("$list" | in_list "$chosen")" || die "unknown ${what,,}: $chosen"
+        chosen="$found"
+        return
+    fi
+    if [ "$ASSUME_YES" -eq 1 ]; then
+        chosen="$default"
+        return
+    fi
+    while :; do
+        read -rp "$what [$default] (a part of a name searches): " answer || die "cancelled"
+        if [ -z "$answer" ]; then
+            chosen="$default"
+            return
+        fi
+        if found="$("$list" | in_list "$answer")"; then
+            chosen="$found"
+            return
+        fi
+        found="$("$list" | grep -iF -- "$answer" || true)"
+        if [ -z "$found" ]; then
+            echo "Nothing contains \"$answer\"."
+        elif [ "$(wc -l <<< "$found")" -gt 60 ]; then
+            echo "$(wc -l <<< "$found") names contain \"$answer\". Type more of it."
+        else
+            paste -sd " " <<< "$found" | fold -s -w 78
+        fi
+    done
+}
+
+# The new layout, so that the password is typed with the keys it will be typed
+# with later. Only the plain console can be switched from here.
+use_keymap() {
+    [ "$ASSUME_YES" -ne 1 ] || return 0
+    if [[ "$(tty)" =~ ^/dev/tty[0-9]+$ ]] && loadkeys -q "$KEYMAP" 2>/dev/null; then
+        return 0
+    fi
+    [ "$KEYMAP" != us ] || return 0
+    echo "Note: $KEYMAP is used on the installed system, not here. For the password use"
+    echo "only characters that are on the same keys in both, or change it afterwards."
+}
+
+valid_user() { [[ "$1" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; }
+# useradd refuses a name the system has already, which must not come out only
+# after the disk is erased.
+taken_user() { getent passwd "$1" >/dev/null || getent group "$1" >/dev/null; }
+valid_hostname() { [[ "$1" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$ ]]; }
+
+choose_hostname() {
+    if [ -z "$HOSTNAME_NEW" ] && [ "$ASSUME_YES" -ne 1 ]; then
+        while :; do
+            read -rp "Name of this computer [muthur]: " HOSTNAME_NEW || die "cancelled"
+            valid_hostname "${HOSTNAME_NEW:-muthur}" && break
+            echo "Letters, digits and hyphens, please."
+        done
+    fi
+    HOSTNAME_NEW="${HOSTNAME_NEW:-muthur}"
+    valid_hostname "$HOSTNAME_NEW" || die "invalid computer name: $HOSTNAME_NEW"
+}
+
+choose_user() {
+    local again
+    while [ -z "$NEW_USER" ]; do
+        [ "$ASSUME_YES" -ne 1 ] || die "--user is needed with --yes"
+        read -rp "New user name: " NEW_USER || die "cancelled"
+        if ! valid_user "$NEW_USER"; then
+            echo "Small letters, digits, - and _, starting with a letter."
+            NEW_USER=""
+        elif taken_user "$NEW_USER"; then
+            echo "The system uses the name $NEW_USER itself. Choose another one."
+            NEW_USER=""
+        fi
+    done
+    valid_user "$NEW_USER" || die "invalid user name: $NEW_USER"
+    ! taken_user "$NEW_USER" || die "the system uses the name $NEW_USER itself"
+    while [ -z "$PASSWORD" ]; do
+        [ "$ASSUME_YES" -ne 1 ] || die "--password-file is needed with --yes"
+        read -rsp "Password for $NEW_USER: " PASSWORD || die "cancelled"; echo
+        read -rsp "Repeat password: " again || die "cancelled"; echo
+        if [ "$PASSWORD" != "$again" ]; then
+            echo "The two are not the same. Once more."
+            PASSWORD=""
+        elif [ "${#PASSWORD}" -lt 4 ]; then
+            echo "At least 4 characters, please."
+            PASSWORD=""
+        fi
+    done
+    [ "${#PASSWORD}" -ge 4 ] || die "password must be at least 4 characters"
+}
+
+# ---- the disk ----------------------------------------------------------------
+
+# The disks the running system was started from, through any number of layers.
+medium_disks() {
+    local source
+    source="$(findmnt -no SOURCE "$BOOT_MEDIUM" 2>/dev/null)" || return 0
+    lsblk -snpro NAME,TYPE "$source" 2>/dev/null | awk '$2 == "disk" || $2 == "rom" { print $1 }'
+}
+
+# Why $1 cannot be installed to; nothing when it can.
+disk_problem() {
+    local disk="$1" used
+    [ -b "$disk" ] || { echo "$disk is not a block device"; return; }
+    [ "$(lsblk -dno TYPE "$disk")" = disk ] || { echo "$disk is not a whole disk"; return; }
+    if medium_disks | grep -qxF -- "$(readlink -f "$disk")"; then
+        echo "$disk holds the live medium you booted from"
+        return
+    fi
+    [ "$(lsblk -dbno SIZE "$disk")" -ge "$MIN_BYTES" ] || { echo "$disk is smaller than 8 GiB"; return; }
+    [ "$(lsblk -dno RO "$disk" | tr -d ' ')" = 0 ] || { echo "$disk is write-protected"; return; }
+    used="$(lsblk -nro MOUNTPOINTS "$disk" | sed '/^$/d' | head -n1)"
+    [ -z "$used" ] || { echo "$disk is in use ($used)"; return; }
+    # Unlocked encryption, LVM or RAID on it.
+    used="$(lsblk -nro NAME,TYPE "$disk" | awk '$2 != "disk" && $2 != "part" { print $1; exit }')"
+    [ -z "$used" ] || echo "$disk is in use ($used)"
+}
+
+# File system and label on $1, read from the disk itself: what lsblk knows comes
+# from udev, which can be a moment behind, and "nothing" would then be wrong.
+file_system() {
+    local type label
+    type="$(blkid -p -s TYPE -o value "$1" 2>/dev/null || true)"
+    label="$(blkid -p -s LABEL -o value "$1" 2>/dev/null || true)"
+    if [ -n "$type" ]; then echo "$type${label:+ $label}"; else lsblk -dno FSTYPE,LABEL "$1" | sed 's/  */ /g; s/^ //; s/ $//'; fi
+}
+
+# What is on a disk, for the person who has to decide whether it may go.
+disk_contents() {
+    local parts part size whole
+    parts="$(lsblk -lnpo NAME,SIZE,TYPE "$1" | awk '$3 == "part" { print $1, $2 }')"
+    if [ -n "$parts" ]; then
+        while read -r part size; do
+            echo "     ${part##*/} $size $(file_system "$part")"
+        done <<< "$parts"
+    else
+        whole="$(file_system "$1")"
+        echo "     ${whole:-nothing that is recognised}"
+    fi
+}
+
+describe_disk() { lsblk -dno PATH,SIZE,TRAN,MODEL "$1" | sed 's/  */ /g; s/ *$//'; }
+
+choose_disk() {
+    local disk problem answer
+    local -a usable=()
+    if [ -n "$DISK" ]; then
+        # /dev/disk/by-id/... and the like: the partitions have other names there.
+        DISK="$(readlink -f -- "$DISK")"
+        problem="$(disk_problem "$DISK")"
+        [ -z "$problem" ] || die "$problem"
+        return
+    fi
+    [ "$ASSUME_YES" -ne 1 ] || die "--disk is needed with --yes"
+    echo
+    echo "Disks:"
+    while read -r disk; do
+        problem="$(disk_problem "$disk")"
+        if [ -n "$problem" ]; then
+            echo "  -  $(describe_disk "$disk"): not possible, $problem"
+            continue
+        fi
+        usable+=("$disk")
+        echo "  ${#usable[@]}) $(describe_disk "$disk"), now holding:"
+        disk_contents "$disk"
+    done < <(lsblk -dnpro NAME,TYPE | awk '$2 == "disk" && $1 !~ /\/(zram|ram|fd|nbd)[0-9]/ { print $1 }')
+    [ "${#usable[@]}" -gt 0 ] || die "there is no disk to install to (8 GiB or more is needed)"
+    while :; do
+        read -rp "Install MUTHUR OS to which disk? (number or name) " answer || die "cancelled"
+        if [[ "$answer" =~ ^[1-9][0-9]?$ ]] && [ "$answer" -le "${#usable[@]}" ]; then
+            DISK="${usable[answer - 1]}"
+            return
+        fi
+        for disk in "${usable[@]}"; do
+            if [ "$answer" = "$disk" ] || [ "/dev/$answer" = "$disk" ]; then
+                DISK="$disk"
+                return
+            fi
+        done
+        echo "Please type one of the numbers above."
+    done
+}
+
+# The last question. Nothing has been changed until here.
+confirm() {
+    local answer
+    echo
+    echo "MUTHUR OS will be installed like this:"
+    echo "  edition    $EDITION"
+    echo "  user       $NEW_USER (may use sudo)"
+    echo "  computer   $HOSTNAME_NEW"
+    echo "  keyboard   $KEYMAP"
+    echo "  time zone  $TIMEZONE"
+    echo "  language   $LOCALE"
+    echo "  disk       $(describe_disk "$DISK")"
+    echo
+    printf '\033[1;31m  EVERYTHING ON %s WILL BE ERASED.\033[0m It cannot be brought back.\n' "$DISK"
+    echo "  It holds now:"
+    disk_contents "$DISK"
+    echo
+    [ "$ASSUME_YES" -ne 1 ] || return 0
+    read -rp "Type the disk name ($DISK) to erase it and install: " answer || die "cancelled, nothing was changed"
+    [ "$answer" = "$DISK" ] || die "cancelled, nothing was changed"
+}
+
+# ---- the edition -------------------------------------------------------------
+
+# The packages of MUTHUR as they are installed, for going back to them after the
+# first update.
+keep_packages() {
+    [ -d "$TARGET$PACKAGES" ] || return 0
+    mkdir -p "$TARGET/var/cache/pacman/pkg"
+    mv "$TARGET$PACKAGES"/* "$TARGET/var/cache/pacman/pkg/"
+    rmdir "$TARGET$PACKAGES"
 }
 
 # What this image can install without a network.
@@ -129,8 +381,10 @@ apply_edition() {
     # The terminal edition opens the interface on the first screen. The others
     # leave that screen to greetd.
     if [ "$EDITION" != "terminal" ]; then
-        rm -rf "$TARGET/etc/systemd/system/getty@tty1.service.d"
-        rm -f "$TARGET/etc/profile.d/zz-muthur-console.sh"
+        output="$(chroot "$TARGET" pacman -R --noconfirm muthur-console-git 2>&1)" || {
+            printf '%s\n' "$output" >&2
+            die "could not remove the text screen, the installation on $DISK is not complete"
+        }
     fi
     rm -rf "${TARGET:?}$EDITIONS"
 }
@@ -154,12 +408,39 @@ default_image="/boot/initramfs-linux.img"
 EOF
 }
 
-# Arch's package signing keys, made on this computer so that its own signing key
+# Keyboard, time zone and language, for every place that has its own setting.
+write_choices() {
+    local layout="" variant=""
+    # The console, and with it the text screens and the keys of the light GUI.
+    sed -i '/^KEYMAP=/d; /^XKB/d' "$TARGET/etc/vconsole.conf"
+    echo "KEYMAP=$KEYMAP" >> "$TARGET/etc/vconsole.conf"
+    # The same layout by the name that graphical programs use: kmscon and the
+    # desktop. "-" in the table means none; of "cz,us" the first one is meant.
+    read -r layout variant < <(awk -v map="$KEYMAP" '$1 == map { print $2, $4; exit }' "$XKB_MAP") || true
+    layout="${layout%%,*}"; variant="${variant%%,*}"; variant="${variant#-}"
+    if [ -n "$layout" ] && [ "$KEYMAP" != us ]; then
+        if [ -f "$TARGET/etc/kmscon/kmscon.conf" ]; then
+            printf '%s\n' "xkb-layout=$layout" ${variant:+"xkb-variant=$variant"} >> "$TARGET/etc/kmscon/kmscon.conf"
+        fi
+        printf '%s\n' "XKB_DEFAULT_LAYOUT=$layout" ${variant:+"XKB_DEFAULT_VARIANT=$variant"} >> "$TARGET/etc/environment"
+    fi
+    ln -sfn "/usr/share/zoneinfo/$TIMEZONE" "$TARGET/etc/localtime"
+    echo "LANG=$LOCALE" > "$TARGET/etc/locale.conf"
+    if [ "$LOCALE" != C.UTF-8 ]; then
+        grep -qxF "$LOCALE UTF-8" "$TARGET/etc/locale.gen" 2>/dev/null || echo "$LOCALE UTF-8" >> "$TARGET/etc/locale.gen"
+        chroot "$TARGET" locale-gen >/dev/null || die "could not prepare the language $LOCALE, the installation on $DISK is not complete"
+    fi
+}
+
+# The package signing keys of Arch, and of MUTHUR where the image has them
+# (package muthur-keyring), set up on this computer so that its own signing key
 # is nobody else's. Without them pacman refuses every package.
 setup_package_keys() {
     local output
+    local -a keyrings=(archlinux)
+    [ ! -f "$TARGET/usr/share/pacman/keyrings/muthur.gpg" ] || keyrings+=(muthur)
     rm -rf "$TARGET/etc/pacman.d/gnupg"
-    output="$({ chroot "$TARGET" pacman-key --init && chroot "$TARGET" pacman-key --populate archlinux; } 2>&1)" || {
+    output="$({ chroot "$TARGET" pacman-key --init && chroot "$TARGET" pacman-key --populate "${keyrings[@]}"; } 2>&1)" || {
         printf '%s\n' "$output" >&2
         die "could not set up the package keys, the installation on $DISK is not complete"
     }
@@ -174,6 +455,9 @@ while [ "$#" -gt 0 ]; do
         --user) NEW_USER="$2"; shift 2 ;;
         --password-file) PASSWORD="$(head -n1 "$2")"; shift 2 ;;
         --hostname) HOSTNAME_NEW="$2"; shift 2 ;;
+        --keymap) KEYMAP="$2"; shift 2 ;;
+        --timezone) TIMEZONE="$2"; shift 2 ;;
+        --locale) LOCALE="$2"; shift 2 ;;
         --yes) ASSUME_YES=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) die "unknown option: $1 (see --help)" ;;
@@ -185,42 +469,29 @@ done
 KERNEL="$(ls "$BOOT_MEDIUM"/arch/boot/x86_64/vmlinuz-linux 2>/dev/null || true)"
 [ -n "$KERNEL" ] || die "kernel not found on the boot medium"
 
-# ---- choose the edition and the disk ----------------------------------------
+# ---- ask everything, change nothing ------------------------------------------
 choose_edition
-if [ -z "$DISK" ]; then
-    echo "Disks:"
-    lsblk -dpno NAME,SIZE,MODEL,TYPE | awk '$NF=="disk"' | sed 's/ disk$//'
-    read -rp "Install MUTHUR OS to which disk? " DISK
-fi
-[ -b "$DISK" ] || die "$DISK is not a block device"
-[ "$(lsblk -dno TYPE "$DISK")" = "disk" ] || die "$DISK is not a whole disk"
-MEDIUM_DEV="$(findmnt -no SOURCE "$BOOT_MEDIUM" 2>/dev/null || true)"
-case "$MEDIUM_DEV" in "$DISK"*) die "$DISK holds the live medium you booted from" ;; esac
-SIZE_BYTES="$(lsblk -bdno SIZE "$DISK")"
-[ "$SIZE_BYTES" -ge $((8 * 1024 * 1024 * 1024)) ] || die "$DISK is smaller than 8 GiB"
-
-if [ "$ASSUME_YES" -ne 1 ]; then
-    echo "MUTHUR OS, $EDITION edition: everything on $DISK ($(lsblk -dno SIZE,MODEL "$DISK")) will be erased."
-    read -rp "Type the disk name ($DISK) to continue: " confirm
-    [ "$confirm" = "$DISK" ] || die "cancelled"
-fi
-
-# ---- user ------------------------------------------------------------------
-if [ -z "$NEW_USER" ]; then
-    read -rp "New user name: " NEW_USER
-fi
-[[ "$NEW_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || die "invalid user name: $NEW_USER"
-if [ -z "$PASSWORD" ]; then
-    read -rsp "Password for $NEW_USER: " PASSWORD; echo
-    read -rsp "Repeat password: " again; echo
-    [ "$PASSWORD" = "$again" ] || die "passwords do not match"
-fi
-[ "${#PASSWORD}" -ge 4 ] || die "password must be at least 4 characters"
+choose KEYMAP "Keyboard layout" us keymaps
+use_keymap
+choose TIMEZONE "Time zone" UTC timezones
+choose LOCALE "Language" C.UTF-8 locales
+choose_hostname
+choose_user
+choose_disk
+confirm
 
 # ---- partition and format --------------------------------------------------
 UEFI=0
 [ -d /sys/firmware/efi ] && UEFI=1
 part() { case "$DISK" in *[0-9]) echo "${DISK}p$1" ;; *) echo "${DISK}$1" ;; esac; }
+
+DONE=0
+cleanup() {
+    sync
+    umount -R "$TARGET" 2>/dev/null || true
+    [ "$DONE" -eq 1 ] || printf '\nmuthur-install: stopped before the end. %s does not start yet: run muthur-install again.\n' "$DISK" >&2
+}
+trap cleanup EXIT
 
 say "Partitioning $DISK ($([ "$UEFI" -eq 1 ] && echo UEFI/GPT || echo BIOS/MBR))"
 wipefs -aq "$DISK"
@@ -244,11 +515,6 @@ mkdir -p "$TARGET"
 mount "$ROOT" "$TARGET"
 mkdir -p "$TARGET/boot"
 [ -n "$ESP" ] && mount "$ESP" "$TARGET/boot"
-cleanup() {
-    sync
-    umount -R "$TARGET" 2>/dev/null || true
-}
-trap cleanup EXIT
 
 # ---- copy the live system --------------------------------------------------
 say "Copying the system (a few minutes)"
@@ -283,7 +549,10 @@ for m in dev sys; do
 done
 mount -t tmpfs tmpfs "$TARGET/run"
 apply_edition
+keep_packages
 disable_ssh
+say "Setting the keyboard, time zone and language"
+write_choices
 say "Setting up the package signing keys"
 setup_package_keys
 say "Building the initramfs"
@@ -298,10 +567,10 @@ if [ -d "$TARGET/etc/sudoers.d" ]; then
     chmod 440 "$TARGET/etc/sudoers.d/10-wheel"
 fi
 # The desktop and kiosk editions run MUTHUR from greetd; on an installed system
-# it runs as the new user, not root.
+# it runs as the new user, not root. That user is in no group for the screen,
+# the keyboard or the mouse: the login service hands them to the compositor.
 if [ -f "$TARGET/etc/greetd/config.toml" ]; then
     sed -i "s/^user = \"root\"/user = \"$NEW_USER\"/" "$TARGET/etc/greetd/config.toml"
-    chroot "$TARGET" usermod -aG seat,video,input "$NEW_USER" 2>/dev/null || true
 fi
 
 # ---- bootloader --------------------------------------------------------------
@@ -319,6 +588,7 @@ else
     cat > "$TARGET/boot/syslinux/syslinux.cfg" <<EOF
 SERIAL 0 115200
 DEFAULT muthur
+PROMPT 1
 TIMEOUT 30
 LABEL muthur
     LINUX ../vmlinuz-linux
@@ -329,6 +599,7 @@ EOF
 fi
 
 sync
+DONE=1
 say "MUTHUR OS, $EDITION edition, installed on $DISK. Remove the live medium and reboot."
 if [ "$EDITION" = "kiosk" ]; then
     say "Used by several people? Turn off Settings > System > REOPEN TABS AT START once."

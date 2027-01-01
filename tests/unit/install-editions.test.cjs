@@ -12,8 +12,6 @@ const { ROOT } = require('../helpers/load-ts.cjs');
 const INSTALLER = fs.readFileSync(path.join(ROOT, 'distro/profile/airootfs/usr/local/bin/muthur-install'), 'utf8');
 const LOGIND = 'etc/systemd/logind.conf.d/muthur-kiosk.conf';
 const SYSCTL = 'etc/sysctl.d/99-muthur-kiosk.conf';
-const CONSOLE_UNIT = 'etc/systemd/system/getty@tty1.service.d/muthur-console.conf';
-const CONSOLE_HOOK = 'etc/profile.d/zz-muthur-console.sh';
 const DESKTOP_FILES = [
   'etc/greetd/config.toml',
   'etc/systemd/system/default.target',
@@ -29,8 +27,6 @@ function live(image) {
     fs.writeFileSync(at(file), text);
   };
   write('etc/hostname', 'muthur\n');
-  write(CONSOLE_UNIT, '[Service]\n');
-  write(CONSOLE_HOOK, 'muthur shell\n');
   if (image !== 'bare-core') {
     write('usr/share/muthur/editions/desktop-packages', 'muthur-os-terminal-git\ncage\ngreetd\n');
     write('usr/share/muthur/editions/kiosk/muthur-kiosk.conf', 'NAutoVTs=0\n');
@@ -142,13 +138,13 @@ onImage('session', 'pacman notes do not worry the user when all is well', (syste
 });
 
 onImage('session', 'desktop keeps the desktop and adds no locks', (system) => {
-  assert.deepEqual(system.apply('desktop').commands, []);
+  assert.deepEqual(system.apply('desktop').commands, ['pacman -R --noconfirm muthur-console-git'], 'the desktop has the first screen');
   for (const file of DESKTOP_FILES) assert.ok(system.has(file), file);
   assert.equal(system.has(LOGIND), false);
 });
 
 onImage('session', 'kiosk is the desktop with the locks', (system) => {
-  assert.deepEqual(system.apply('kiosk').commands, []);
+  assert.deepEqual(system.apply('kiosk').commands, ['pacman -R --noconfirm muthur-console-git']);
   for (const file of [...DESKTOP_FILES, LOGIND, SYSCTL]) assert.ok(system.has(file), file);
 });
 
@@ -170,19 +166,8 @@ for (const edition of ['terminal', 'desktop', 'kiosk']) {
   });
 }
 
-for (const image of ['session', 'kiosk']) {
-  for (const edition of ['terminal', 'desktop', 'kiosk']) {
-    onImage(image, `the ${edition} edition ${edition === 'terminal' ? 'opens' : 'does not open'} the text interface on the first screen`, (system) => {
-      const { status, output } = system.apply(edition);
-      assert.equal(status, 0, output);
-      assert.equal(system.has(CONSOLE_UNIT), edition === 'terminal');
-      assert.equal(system.has(CONSOLE_HOOK), edition === 'terminal');
-    });
-  }
-}
-
-onImage('bare-core', 'the installed system keeps the text interface on the first screen', (system) => {
-  const { status, output } = system.apply('terminal');
-  assert.equal(status, 0, output);
-  assert.ok(system.has(CONSOLE_UNIT) && system.has(CONSOLE_HOOK));
+onImage('session', 'a text screen that cannot be removed stops the installation and says why', (system) => {
+  const { status, output } = system.apply('desktop', 'echo "error: database is locked"; false');
+  assert.notEqual(status, 0);
+  assert.match(output, /database is locked[\s\S]*could not remove the text screen.*\/dev\/vda is not complete/);
 });

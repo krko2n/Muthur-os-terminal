@@ -655,6 +655,8 @@ struct Device {
     path: String,
     file: File,
     kind: Kind,
+    /// It has an Escape key.
+    keyboard: bool,
     /// The reports since the last complete set.
     reports: Vec<Report>,
 }
@@ -724,6 +726,7 @@ impl Device {
             path: path.to_string(),
             file,
             kind,
+            keyboard: has_key(1),
             reports: Vec::new(),
         }))
     }
@@ -798,18 +801,35 @@ pub struct Reader {
     away: Box<dyn Fn() -> bool + Send>,
     was_away: bool,
     switch: Box<dyn Fn(u8) + Send>,
+    /// Whether the keys are read here, or left to the console.
+    keys: bool,
+}
+
+/// Whether the keys can be read from the devices: there is a keyboard among
+/// them, and none of the others was refused. An ordinary user may read the
+/// mice but not the keyboards (see 70-muthur-pointer.rules), and some mice
+/// have keys too: such a mouse must not pass for the keyboard, which would
+/// leave the user without one.
+fn all_keys(keyboards: usize, refused: bool) -> bool {
+    keyboards > 0 && !refused
+}
+
+/// Whether the interface gets this event from the devices.
+fn wanted(event: &Event, keys: bool) -> bool {
+    keys || !matches!(event, Event::Key(_))
 }
 
 impl Reader {
-    /// Opens the devices. Fails, with the reason for the user, where they
-    /// may not be read: the keys then have to come from the console.
+    /// Opens the devices that may be read. Where the keyboard is not among
+    /// them, [`Reader::has_keys`] says so and the keys have to come from the
+    /// console; the mice are read all the same.
     /// `away` says whether another console has the keyboard; `switch` is
     /// called when the user asks for another console.
     pub fn open(
         desk: std::sync::Arc<Desk>,
         away: Box<dyn Fn() -> bool + Send>,
         switch: Box<dyn Fn(u8) + Send>,
-    ) -> Result<Reader, String> {
+    ) -> Reader {
         let mut reader = Reader {
             devices: Vec::new(),
             passed: Vec::new(),
@@ -820,19 +840,22 @@ impl Reader {
             away,
             was_away: false,
             switch,
+            keys: false,
         };
         let refused = reader.look();
-        let keyboard = reader
-            .devices
-            .iter()
-            .any(|device| device.kind == Kind::Plain);
-        match refused {
-            Some(error) if !keyboard => Err(format!(
-                "the input devices may not be read ({error}): the user has to be in the group `input`"
-            )),
-            _ if !keyboard => Err("no keyboard was found among the input devices".into()),
-            _ => Ok(reader),
-        }
+        let keyboards = reader.devices.iter().filter(|device| device.keyboard);
+        reader.keys = all_keys(keyboards.count(), refused);
+        reader
+    }
+
+    /// Whether the keys are read from the devices.
+    pub fn has_keys(&self) -> bool {
+        self.keys
+    }
+
+    /// Leaves the keys to the console.
+    pub fn leave_keys(&mut self) {
+        self.keys = false;
     }
 
     /// How many devices are read, for the tests on a real machine.
@@ -840,14 +863,14 @@ impl Reader {
         self.devices.len()
     }
 
-    /// Opens the devices that are new. Gives the error of one that may not
+    /// Opens the devices that are new. Says whether there is one that may not
     /// be opened.
-    fn look(&mut self) -> Option<io::Error> {
+    fn look(&mut self) -> bool {
         self.looked = Instant::now();
         let paths = device_paths();
         self.devices.retain(|device| paths.contains(&device.path));
         self.passed.retain(|path| paths.contains(path));
-        let mut refused = None;
+        let mut refused = false;
         for path in paths {
             let known = self.devices.iter().any(|device| device.path == path);
             if known || self.passed.contains(&path) {
@@ -856,7 +879,7 @@ impl Reader {
             match Device::open(&path) {
                 Ok(Some(device)) => self.devices.push(device),
                 Ok(None) => self.passed.push(path),
-                Err(error) => refused = Some(error),
+                Err(_) => refused = true,
             }
         }
         refused
@@ -933,8 +956,12 @@ impl Reader {
                     }
                     for out in self.hands.take(device.kind, &reports, &grid, layout, now) {
                         match out {
-                            Out::Event(event) => self.waiting.push_back(event),
-                            Out::Console(number) => (self.switch)(number),
+                            Out::Event(event) if wanted(&event, self.keys) => {
+                                self.waiting.push_back(event);
+                            }
+                            // The console acts on its own keys itself.
+                            Out::Console(number) if self.keys => (self.switch)(number),
+                            Out::Event(_) | Out::Console(_) => {}
                         }
                     }
                 }
@@ -973,6 +1000,28 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mouse_with_keys_does_not_pass_for_the_keyboard_that_was_refused() {
+        assert!(all_keys(1, false), "root, or a member of the group input");
+        assert!(!all_keys(1, true), "a mouse with an Escape key");
+        assert!(!all_keys(0, true), "an ordinary user");
+        assert!(!all_keys(0, false), "no keyboard is plugged in");
+    }
+
+    #[test]
+    fn keys_come_from_the_devices_or_the_console_but_never_from_both() {
+        let key = Event::Key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
+        let mouse = Event::Mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: 1,
+            row: 1,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert!(wanted(&key, true) && wanted(&mouse, true));
+        assert!(!wanted(&key, false));
+        assert!(wanted(&mouse, false) && wanted(&Event::Resize(80, 25), false));
+    }
 
     const GRID: Grid = Grid {
         size: (1600, 900),

@@ -112,9 +112,12 @@ runs, so that nothing typed in MUTHUR reaches the login behind it.
 - **Mice.** Mice, tablets and touch screens (a touch is the left button), and
   touchpads (a tap clicks, two fingers scroll). New devices are found within
   two seconds of being plugged in.
-- **Permissions.** Root may read the devices. Another user needs to be in the
-  group `input`. Without that the keys come from the console as before, there
-  is no mouse, and the program says so when it ends. The screen needs no
+- **Permissions.** Root may read all devices. The user who is logged in on the
+  screen may read the mice, touchpads, tablets and touch screens
+  (`packaging/console/70-muthur-pointer.rules`), and gets the keys from the
+  console. Keyboards are kept from ordinary users on purpose: who may read them
+  sees what everybody types. A member of the group `input` has both from the
+  devices, and that risk. The screen needs no
   group: the user who is logged in on the console may use the graphics card.
 
 ## Screens
@@ -223,8 +226,7 @@ kernel drivers `bochs-drm` and `virtio_gpu`). Not tried, and so not known:
 - **An installed system on a real computer.** `distro/test-install.sh`
   installs the ISO onto a virtual disk, with BIOS and with UEFI, and checks
   that the GUI opens for the new user after the password and draws on the
-  graphics card. That user is not in the group `input` (see below), so it has
-  the console's keys and no mouse.
+  graphics card, and that it reads the mouse while no keyboard may be read.
 
 ## What is still missing
 
@@ -234,14 +236,12 @@ kernel drivers `bochs-drm` and `virtio_gpu`). Not tried, and so not known:
   from DejaVu, Liberation or Noto Sans Mono if installed, else they are a
   hollow box. No bold face (bold is the letter drawn twice), no marks that
   combine with a letter, no right-to-left text, no emoji.
-- Taking the screen and the input devices through the login service, as
-  desktops do, instead of needing root or the group `input`.
+- Taking the keyboard through the login service, as desktops do. Until then an
+  ordinary user has the console's keys, which cannot tell Ctrl+Shift+T from
+  Ctrl+T, and the layout chosen during the installation instead of the one in
+  the settings.
 - The Debian package and `install.sh` do not install `muthur-kms`; the Arch
   package and the ISO do.
-- `muthur-install` puts the user it creates into the group `input` only for
-  the desktop and kiosk editions. On an installed text-only system that user
-  therefore gets the GUI with the console's keys and without a mouse, until
-  `sudo usermod -aG input <user>` and a new login.
 - The features marked "Not built" in the table above.
 
 ## Testing

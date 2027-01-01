@@ -1,0 +1,66 @@
+# Maintainer: MUTHUR Development <noreply@github.com>
+#
+# The public key(s) that MUTHUR's own packages are signed with, and the address
+# they are updated from. See docs/UPDATES.md.
+#
+# keys/*.asc     public keys that are trusted, one file each
+# keys/revoked   fingerprints that are not trusted any more, one on each line
+#
+# Until keys/ holds a key this package cannot be built, and an ISO made without
+# it has no update source for MUTHUR.
+#   MUTHUR_KEYS_DIR       other keys, for tests
+#   MUTHUR_UPDATE_SERVER  another address, for tests
+pkgname=muthur-keyring
+pkgver=1
+pkgrel=1
+pkgdesc="Signing keys and update address of MUTHUR's packages"
+arch=('any')
+url="https://github.com/krko2n/Muthur-os-terminal"
+license=('MIT')
+depends=('pacman')
+makedepends=('gnupg')
+backup=('etc/pacman.d/muthur-repo.conf')
+install=muthur-keyring.install
+_keys="${MUTHUR_KEYS_DIR:-$startdir/keys}"
+_server="${MUTHUR_UPDATE_SERVER:-https://github.com/krko2n/Muthur-os-terminal/releases/download/packages}"
+
+build() {
+  local key home fingerprints
+  compgen -G "$_keys/*.asc" >/dev/null || {
+    error "There is no signing key in $_keys yet: see docs/UPDATES.md"
+    return 1
+  }
+  home="$(mktemp -d)"
+  : > muthur-trusted
+  for key in "$_keys"/*.asc; do
+    # Never let a private key into a package.
+    if grep -q 'PRIVATE KEY' "$key"; then
+      error "$key holds a private key"
+      return 1
+    fi
+    gpg --homedir "$home" --quiet --import "$key"
+  done
+  # The primary keys. 3 is "not to be trusted to vouch for other keys": pacman
+  # accepts what these keys sign because of the local signature it adds, and a
+  # key that they have only signed stays unknown.
+  fingerprints="$(gpg --homedir "$home" --with-colons --list-keys |
+    awk -F: '$1 == "pub" { want = 1 } $1 == "fpr" && want { print $10; want = 0 }')"
+  sed 's/$/:3:/' <<< "$fingerprints" > muthur-trusted
+  gpg --homedir "$home" --export-options export-minimal --export > muthur.gpg
+  cat "$_keys/revoked" > muthur-revoked 2>/dev/null || : > muthur-revoked
+  gpgconf --homedir "$home" --kill all
+  rm -rf "$home"
+
+  cat > muthur-repo.conf <<END
+# Updates of MUTHUR itself, read by pacman through /etc/pacman.conf.
+# Both the packages and the list of them must be signed by MUTHUR's key.
+[muthur]
+SigLevel = Required TrustedOnly
+Server = $_server
+END
+}
+
+package() {
+  install -Dm644 -t "$pkgdir/usr/share/pacman/keyrings" muthur.gpg muthur-trusted muthur-revoked
+  install -Dm644 -t "$pkgdir/etc/pacman.d" muthur-repo.conf
+}

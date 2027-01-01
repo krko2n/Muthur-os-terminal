@@ -1,0 +1,140 @@
+name: Packages - Sign and Publish
+
+# Builds MUTHUR's Arch packages, signs them and puts them into the release named
+# "packages", from where installed systems update. Only ever started by hand, on
+# main. The signing key is a secret of the environment "package-signing", which
+# asks the owner before it hands it out. Without that key nothing is published.
+# See docs/UPDATES.md.
+on:
+  workflow_dispatch:
+    inputs:
+      old_key:
+        description: "Only when the signing key changed: fingerprint of the one before it"
+        required: false
+
+permissions:
+  contents: read
+
+# Two runs at once would overwrite each other's list of packages.
+concurrency: packages
+
+env:
+  KEYS: packaging/arch/muthur-keyring/keys
+
+jobs:
+  build:
+    name: Build the packages
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # The number of commits is part of the version: it has to grow.
+          fetch-depth: 0
+
+      - name: Is there a signing key?
+        run: |
+          compgen -G "$KEYS/*.asc" >/dev/null || {
+            echo "::error::There is no public key in $KEYS yet. See docs/UPDATES.md."
+            exit 1
+          }
+
+      - name: Build
+        run: |
+          docker run -d --name arch --privileged -v "$PWD":/src -w /src archlinux:latest sleep infinity
+          docker exec arch pacman -Syu --noconfirm --needed git sudo base-devel nodejs npm rust webkit2gtk-4.1 gtk3
+          docker exec -e COMMIT="$(git rev-parse HEAD)" arch bash -euxc '
+            useradd -m builder
+            git config --system --add safe.directory "*"
+            install -d -o builder /home/builder/pkg /home/builder/keyring
+            cp packaging/arch/PKGBUILD /home/builder/pkg/
+            cp -r packaging/arch/muthur-keyring/. /home/builder/keyring/
+            chown -R builder /home/builder/keyring
+            runuser -u builder -- env MUTHUR_PKG_SOURCE="git+file:///src#commit=$COMMIT" \
+              bash -c "cd /home/builder/pkg && makepkg --noconfirm"
+            runuser -u builder -- bash -c "cd /home/builder/keyring && makepkg --noconfirm"
+            mkdir /src/packages
+            cp /home/builder/pkg/muthur-*.pkg.tar.zst /home/builder/keyring/muthur-*.pkg.tar.zst /src/packages/
+          '
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages
+          path: packages/
+          if-no-files-found: error
+
+  publish:
+    name: Sign and publish
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: package-signing
+    permissions:
+      contents: write
+    steps:
+      # No program from the packages runs here, beside the key.
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: new
+
+      - name: Fetch what is published now
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir repo
+          if [ -n "$(gh release view packages --json assets --jq '.assets[].name' 2>/dev/null)" ]; then
+            gh release download packages --dir repo
+          fi
+          (cd repo && find . -type f -exec sha256sum {} +) | sort > before.txt
+
+      - name: Sign
+        env:
+          SIGNING_KEY: ${{ secrets.MUTHUR_SIGNING_KEY }}
+          MUTHUR_SIGNING_PASSPHRASE: ${{ secrets.MUTHUR_SIGNING_PASSPHRASE }}
+          OLD_KEY: ${{ inputs.old_key }}
+        run: |
+          [ -n "$SIGNING_KEY" ] || { echo "::error::The secret MUTHUR_SIGNING_KEY is missing. See docs/UPDATES.md."; exit 1; }
+          docker run --rm -i -v "$PWD":/src -w /src -e SIGNING_KEY -e MUTHUR_SIGNING_PASSPHRASE -e OLD_KEY \
+            archlinux:latest bash -euo pipefail -s <<'SIGN'
+          export GNUPGHOME="$(mktemp -d)"
+          gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 --import 3<<< "$MUTHUR_SIGNING_PASSPHRASE" <<< "$SIGNING_KEY"
+          key="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
+          # The public keys too: they hold a renewed end date, and the key that
+          # was there before. The signing key has to be among them.
+          mkdir -m 700 /tmp/public
+          for home in "$GNUPGHOME" /tmp/public; do gpg --homedir "$home" --quiet --import packaging/arch/muthur-keyring/keys/*.asc; done
+          gpg --homedir /tmp/public --batch --list-keys "$key" >/dev/null
+          packaging/arch/make-repo.sh --packages new --out repo --key "$key" --old-key "$OLD_KEY"
+          SIGN
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view packages >/dev/null 2>&1 || gh release create packages --prerelease --target "$GITHUB_SHA" \
+            --title "Package repository" --notes "Installed MUTHUR OS systems update from here. Not for downloading by hand."
+          (cd repo && find . -type f -exec sha256sum {} +) | sort > after.txt
+          # gh takes the old file away before it uploads the new one, so for a
+          # moment there is none. Computers that ask just then try again later.
+          # If it stays that way, run this job again: it repairs the rest.
+          upload() {
+            local try
+            for try in 1 2 3 4 5; do
+              gh release upload packages --clobber "$@" && return
+              sleep $((try * 5))
+            done
+            echo "::error::The upload failed. Run this job again NOW: until then systems may be unable to update."
+            return 1
+          }
+          # The packages first, the list of them last: a list never names a
+          # package that is not there.
+          comm -13 before.txt after.txt | awk '{ print $2 }' | grep -v '^\./muthur\.' > changed.txt || true
+          while read -r file; do upload "repo/$file"; done < changed.txt
+          upload repo/muthur.files repo/muthur.files.sig repo/muthur.db repo/muthur.db.sig
+          comm -23 <(awk '{ print $2 }' before.txt | sort) <(awk '{ print $2 }' after.txt | sort) |
+            sed 's|^\./||' | while read -r file; do gh release delete-asset packages "$file" --yes; done

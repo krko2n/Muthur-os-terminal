@@ -2,13 +2,17 @@ name: Distro ISO
 
 # Builds the Arch packages and the Bare Core live ISO, boots it in QEMU and
 # checks the terminal-only promise (distro/test-iso.sh), then installs it to a
-# blank disk under BIOS and under UEFI (distro/test-install.sh).
+# blank disk under BIOS and under UEFI (distro/test-install.sh). The updates are
+# tested with keys that are made here and thrown away: the ISO of this workflow
+# trusts them and is not for use.
 on:
   workflow_dispatch:
   pull_request:
     paths:
       - 'distro/**'
       - 'packaging/arch/**'
+      - 'packaging/bin/muthur-update'
+      - 'packaging/console/**'
       - '.github/workflows/distro.yml'
   schedule:
     - cron: '17 3 * * 1'
@@ -35,7 +39,7 @@ jobs:
         run: |
           docker run -d --name arch --privileged -v "$PWD":/src -w /src archlinux:latest sleep infinity
           docker exec arch pacman -Syu --noconfirm --needed git sudo base-devel nodejs npm rust \
-            webkit2gtk-4.1 gtk3 archiso grub qemu-system-x86 qemu-img edk2-ovmf expect
+            webkit2gtk-4.1 gtk3 archiso grub qemu-system-x86 qemu-img edk2-ovmf expect python
 
       - name: Build packages and ISO
         run: |
@@ -49,20 +53,27 @@ jobs:
             # Tests already run in the main CI workflow; skip check() here.
             sudo -u builder env MUTHUR_PKG_SOURCE="git+file:///src#commit=$COMMIT" \
               bash -c "cd /home/builder/pkg && makepkg --noconfirm --nocheck"
+            # 10.0.2.2 is this container, seen from the virtual machine.
+            distro/make-test-repos.sh keys /srv/updates http://10.0.2.2:8017/current
+            distro/make-test-repos.sh repos /srv/updates /home/builder/pkg/muthur-cli-git-[0-9]*.zst
+            cp /srv/updates/packages/muthur-{keyring-1,cli-git}-* /home/builder/pkg/
             distro/build-iso.sh --packages /home/builder/pkg --out /src/distro/out
           '
           stat -c '%n: %s bytes' distro/out/*.iso | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Refuse unsigned and changed updates, accept signed ones
+        run: docker exec arch distro/test-updates.sh
 
       - name: Boot the live ISO
         run: docker exec arch bash -c 'distro/test-iso.sh distro/out/muthur-os-2*.iso distro/out/boot.log'
 
       - name: Install to disk and update (BIOS)
         if: success() || failure()
-        run: docker exec -e FIRMWARE=bios arch bash -c 'distro/test-install.sh distro/out/muthur-os-2*.iso distro/out/bios'
+        run: docker exec -e FIRMWARE=bios -e UPDATE_TEST=/srv/updates arch bash -c 'distro/test-install.sh distro/out/muthur-os-2*.iso distro/out/bios'
 
       - name: Install to disk and update (UEFI)
         if: success() || failure()
-        run: docker exec -e FIRMWARE=uefi arch bash -c 'distro/test-install.sh distro/out/muthur-os-2*.iso distro/out/uefi'
+        run: docker exec -e FIRMWARE=uefi -e UPDATE_TEST=/srv/updates arch bash -c 'distro/test-install.sh distro/out/muthur-os-2*.iso distro/out/uefi'
 
       - name: Upload console transcripts
         if: always()
